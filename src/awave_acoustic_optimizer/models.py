@@ -1,8 +1,8 @@
 """Validated, UI-independent domain models."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
+import math
 
 import numpy as np
 
@@ -76,7 +76,7 @@ class A10DEmitterState:
 
     def __post_init__(self) -> None:
         if isinstance(self.delay_ms, bool) or not isinstance(self.delay_ms, (int, float)):
-            raise ValueError("delay must be a real number")
+            raise TypeError("delay must be a real number")
         if not math.isfinite(self.delay_ms) or not 0.0 <= self.delay_ms <= A10D_MAX_DELAY_MS:
             raise ValueError("A10D delay must be finite and within 0..15 ms")
         if type(self.polarity_deg) is not int or self.polarity_deg not in (0, 180):
