@@ -1,0 +1,55 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.models import A10DBaseline, A10DEmitterState, FrequencyResponse
+from awave_acoustic_optimizer.rew_import import REWImportError, parse_rew_text
+
+
+def test_import_three_column_rew_export():
+    response = parse_rew_text(
+        "# REW export\nFrequency(Hz) SPL(dB) Phase(degrees)\n"
+        "20 72 -170\n40 75 -90\n80 78 0\n"
+    )
+    assert response.has_phase
+    assert response.frequency_hz.tolist() == [20.0, 40.0, 80.0]
+    assert response.complex_response.shape == (3,)
+
+
+def test_import_magnitude_only_without_fabricating_phase():
+    response = parse_rew_text("20 -3\n40 -2\n80 -1\n")
+    assert not response.has_phase
+    with pytest.raises(ValueError, match="no phase"):
+        _ = response.complex_response
+
+
+@pytest.mark.parametrize("payload", [
+    "",
+    "20 1\n40 2",
+    "20 1\n40 2\n40 3",
+    "0 1\n20 2\n40 3",
+    "20 nan\n40 2\n80 3",
+    "20 1 0 4\n40 2 0 5\n80 3 0 6",
+])
+def test_reject_invalid_or_ambiguous_data(payload):
+    with pytest.raises(REWImportError):
+        parse_rew_text(payload)
+
+
+def test_response_arrays_are_immutable():
+    response = FrequencyResponse(np.array([20, 40, 80]), np.array([1, 2, 3]))
+    with pytest.raises(ValueError):
+        response.frequency_hz[0] = 30
+
+
+def test_a10d_state_constraints_and_confirmation():
+    state = A10DEmitterState(5.0, 0, 6)
+    baseline = A10DBaseline((state,) * 7, user_confirmed=False)
+    assert baseline.complete
+    with pytest.raises(ValueError, match="confirmed"):
+        baseline.require_usable()
+    assert len(A10DBaseline((state,) * 7, user_confirmed=True).require_usable()) == 7
+
+
+def test_subwoofer_is_one_physical_emitter():
+    from awave_acoustic_optimizer.models import A10D_CHANNEL_GROUPS
+    assert A10D_CHANNEL_GROUPS[6] == (7, 8)

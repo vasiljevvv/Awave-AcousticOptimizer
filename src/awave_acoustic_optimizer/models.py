@@ -1,0 +1,114 @@
+"""Validated, UI-independent domain models."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+import numpy as np
+
+
+A10D_CHANNEL_GROUPS = ((1,), (2,), (3,), (4,), (5,), (6,), (7, 8))
+A10D_REFERENCE_EMITTER = 1
+A10D_MAX_DELAY_MS = 15.0
+
+
+@dataclass(frozen=True)
+class FrequencyResponse:
+    """One REW-exported response. Phase is optional; magnitude alone is not complex FRF."""
+
+    frequency_hz: np.ndarray
+    magnitude_db: np.ndarray
+    phase_deg: np.ndarray | None = None
+    source_name: str = ""
+
+    def __post_init__(self) -> None:
+        f = np.asarray(self.frequency_hz, dtype=np.float64).copy()
+        mag = np.asarray(self.magnitude_db, dtype=np.float64).copy()
+        phase = None if self.phase_deg is None else np.asarray(self.phase_deg, dtype=np.float64).copy()
+        if f.ndim != 1 or len(f) < 3 or mag.shape != f.shape:
+            raise ValueError("frequency and magnitude must be matching 1D arrays with at least 3 bins")
+        if not np.all(np.isfinite(f)) or np.any(f <= 0) or np.any(np.diff(f) <= 0):
+            raise ValueError("frequency grid must be finite, positive and strictly increasing")
+        if not np.all(np.isfinite(mag)):
+            raise ValueError("magnitude values must be finite")
+        if phase is not None and (phase.shape != f.shape or not np.all(np.isfinite(phase))):
+            raise ValueError("phase must be finite and match the frequency grid")
+        f.setflags(write=False)
+        mag.setflags(write=False)
+        if phase is not None:
+            phase.setflags(write=False)
+        object.__setattr__(self, "frequency_hz", f)
+        object.__setattr__(self, "magnitude_db", mag)
+        object.__setattr__(self, "phase_deg", phase)
+
+    @property
+    def has_phase(self) -> bool:
+        return self.phase_deg is not None
+
+    @property
+    def complex_response(self) -> np.ndarray:
+        if self.phase_deg is None:
+            raise ValueError("complex response unavailable: imported file has no phase column")
+        amplitude = np.power(10.0, self.magnitude_db / 20.0)
+        result = amplitude * np.exp(1j * np.deg2rad(self.phase_deg))
+        result.setflags(write=False)
+        return result
+
+
+@dataclass(frozen=True)
+class EmitterAssignment:
+    physical_index: int
+    name: str
+    channel_group: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.physical_index < 7:
+            raise ValueError("physical_index must be in range 0..6")
+        if self.channel_group != A10D_CHANNEL_GROUPS[self.physical_index]:
+            raise ValueError("channel group does not match the fixed A10D physical map")
+
+
+@dataclass(frozen=True)
+class A10DEmitterState:
+    delay_ms: float
+    polarity_deg: int
+    phase_rotation_deg: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.delay_ms, bool) or not math.isfinite(self.delay_ms):
+            raise ValueError("delay must be finite")
+        if not 0.0 <= self.delay_ms <= A10D_MAX_DELAY_MS:
+            raise ValueError("A10D delay must be within 0..15 ms")
+        if type(self.polarity_deg) is not int or self.polarity_deg not in (0, 180):
+            raise ValueError("polarity must be 0 or 180 degrees")
+        if (type(self.phase_rotation_deg) is not int
+                or not 0 <= self.phase_rotation_deg <= 360
+                or self.phase_rotation_deg % 6):
+            raise ValueError("Phase Rotation must be 0..360 degrees in 6-degree steps")
+
+
+@dataclass(frozen=True)
+class A10DBaseline:
+    """User-entered state; the DSP provides no read-back telemetry."""
+
+    emitters: tuple[A10DEmitterState | None, ...]
+    user_confirmed: bool = False
+
+    def __post_init__(self) -> None:
+        if len(self.emitters) != 7:
+            raise ValueError("A10D baseline must contain exactly seven physical emitters")
+        if any(value is not None and not isinstance(value, A10DEmitterState)
+               for value in self.emitters):
+            raise TypeError("baseline entries must be A10DEmitterState or None")
+
+    @property
+    def complete(self) -> bool:
+        return all(item is not None for item in self.emitters)
+
+    def require_usable(self) -> tuple[A10DEmitterState, ...]:
+        if not self.user_confirmed or not self.complete:
+            raise ValueError("DSP baseline must be complete and explicitly user-confirmed")
+        result = tuple(item for item in self.emitters if item is not None)
+        if result[6] != result[6]:
+            raise AssertionError("unreachable")
+        return result
