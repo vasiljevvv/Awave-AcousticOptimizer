@@ -13,6 +13,35 @@ A10D_MAX_DELAY_MS = 15.0
 
 
 @dataclass(frozen=True)
+class DSPProfile:
+    """Declared DSP capabilities; unsupported controls are absent, not emulated."""
+
+    profile_id: str
+    supports_phase_rotation: bool
+    phase_rotation_angles_deg: tuple[int, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.profile_id.strip():
+            raise ValueError("DSP profile_id must not be empty")
+        if self.supports_phase_rotation:
+            if (not self.phase_rotation_angles_deg
+                    or self.phase_rotation_angles_deg[0] != 0
+                    or any(type(v) is not int or not 0 <= v <= 360 or v % 6
+                           for v in self.phase_rotation_angles_deg)
+                    or tuple(sorted(set(self.phase_rotation_angles_deg))
+                               ) != self.phase_rotation_angles_deg):
+                raise ValueError("supported Phase Rotation angles must be unique, sorted A10D 6-degree steps")
+        elif self.phase_rotation_angles_deg:
+            raise ValueError("a DSP without Phase Rotation cannot declare rotation angles")
+
+
+GENERIC_DSP_PROFILE = DSPProfile("generic", False)
+AWAVE_A10D_PROFILE = DSPProfile(
+    "awave_a10d", True, tuple(range(0, 361, 6))
+)
+
+
+@dataclass(frozen=True)
 class FrequencyResponse:
     """One REW-exported response. Phase is optional; magnitude alone is not complex FRF."""
 
