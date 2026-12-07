@@ -1,0 +1,253 @@
+"""Staged, dependency-aware alignment workflow for the seven-emitter A10D system.
+
+This module defines the product's approved optimization sequence. It contains
+no GUI, audio I/O, REW capture, or DSP write operations.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Mapping
+
+import numpy as np
+
+from .models import A10DAcousticCrossoverSet, FrequencyResponse
+
+
+@dataclass(frozen=True)
+class CrossoverPair:
+    """A low-band emitter LPF meeting a high-band emitter HPF."""
+
+    low_band_emitter: int
+    high_band_emitter: int
+
+
+@dataclass(frozen=True)
+class OptimizationStage:
+    stage_id: str
+    title: str
+    required_emitters: tuple[int, ...]
+    dependencies: tuple[str, ...]
+    fixed_emitters: tuple[int, ...] = ()
+    adjustable_emitters: tuple[int, ...] = ()
+    crossover_pairs: tuple[CrossoverPair, ...] = ()
+    mode: str = "pair"
+
+
+STAGED_ALIGNMENT_PLAN: tuple[OptimizationStage, ...] = (
+    OptimizationStage(
+        stage_id="cdt_pair",
+        title="CDT ES-02A: left / right",
+        required_emitters=(0, 1),
+        dependencies=(),
+        fixed_emitters=(1,),
+        adjustable_emitters=(0,),
+        mode="pair",
+    ),
+    OptimizationStage(
+        stage_id="r6_pair",
+        title="Best Balance R6: left / right",
+        required_emitters=(2, 3),
+        dependencies=("cdt_pair",),
+        fixed_emitters=(2,),
+        adjustable_emitters=(3,),
+        mode="pair",
+    ),
+    OptimizationStage(
+        stage_id="front_joint",
+        title="Joint front: both CDT + both R6",
+        required_emitters=(0, 1, 2, 3),
+        dependencies=("cdt_pair", "r6_pair"),
+        fixed_emitters=(1,),
+        adjustable_emitters=(0, 2, 3),
+        crossover_pairs=(CrossoverPair(2, 0), CrossoverPair(3, 1)),
+        mode="front_group",
+    ),
+    OptimizationStage(
+        stage_id="sub_front",
+        title="Recoil PW10D2 + front system",
+        required_emitters=(0, 1, 2, 3, 6),
+        dependencies=("front_joint",),
+        fixed_emitters=(0, 1, 2, 3),
+        adjustable_emitters=(6,),
+        crossover_pairs=(CrossoverPair(6, 2), CrossoverPair(6, 3)),
+        mode="subwoofer_integration",
+    ),
+    OptimizationStage(
+        stage_id="rear_pair",
+        title="Tonemix ICN-6MW: left / right",
+        required_emitters=(4, 5),
+        dependencies=("sub_front",),
+        fixed_emitters=(5,),
+        adjustable_emitters=(4,),
+        mode="pair",
+    ),
+    OptimizationStage(
+        stage_id="rear_fill",
+        title="Rear Fill integration",
+        required_emitters=(0, 1, 2, 3, 4, 5, 6),
+        dependencies=("rear_pair",),
+        fixed_emitters=(0, 1, 2, 3, 6),
+        adjustable_emitters=(4, 5),
+        mode="rear_fill",
+    ),
+)
+
+_STAGE_BY_ID = {stage.stage_id: stage for stage in STAGED_ALIGNMENT_PLAN}
+
+
+def get_stage(stage_id: str) -> OptimizationStage:
+    """Return a stage by stable ID, raising KeyError for unknown stages."""
+    return _STAGE_BY_ID[stage_id]
+
+
+@dataclass(frozen=True)
+class AlignmentProgress:
+    """Immutable record of completed stages; stages cannot be skipped."""
+
+    completed_stage_ids: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        unknown = self.completed_stage_ids - _STAGE_BY_ID.keys()
+        if unknown:
+            raise ValueError(f"unknown completed stages: {sorted(unknown)}")
+
+    def can_start(self, stage_id: str) -> bool:
+        stage = get_stage(stage_id)
+        return set(stage.dependencies).issubset(self.completed_stage_ids)
+
+    def mark_completed(self, stage_id: str) -> AlignmentProgress:
+        if not self.can_start(stage_id):
+            stage = get_stage(stage_id)
+            missing = sorted(set(stage.dependencies) - self.completed_stage_ids)
+            raise ValueError(f"stage {stage_id!r} is blocked by incomplete stages: {missing}")
+        return AlignmentProgress(self.completed_stage_ids | {stage_id})
+
+
+def validate_stage_measurements(
+    stage_id: str,
+    responses: Mapping[int, FrequencyResponse],
+) -> None:
+    """Require phase-bearing, grid-compatible REW FRFs for a stage's emitters."""
+    stage = get_stage(stage_id)
+    missing = set(stage.required_emitters) - responses.keys()
+    if missing:
+        raise ValueError(f"stage {stage_id!r} is missing REW responses for emitters: {sorted(missing)}")
+    selected = [responses[index] for index in stage.required_emitters]
+    if any(not response.has_phase for response in selected):
+        raise ValueError("all stage measurements must contain phase; magnitude-only data are insufficient")
+    reference_grid = selected[0].frequency_hz
+    if any(not np.array_equal(reference_grid, item.frequency_hz) for item in selected[1:]):
+        raise ValueError("all measurements in a stage must share the same REW frequency grid")
+
+
+def declared_crossover_hint_hz(
+    crossovers: A10DAcousticCrossoverSet,
+    pair: CrossoverPair,
+) -> float:
+    """Return the geometric-mean search hint from the declared acoustic LPF/HPF.
+
+    This is only a search hint. The measured acoustic junction must be found
+    from the REW magnitude responses and is never assumed to equal this value.
+    """
+    low = crossovers.emitters[pair.low_band_emitter].low_pass
+    high = crossovers.emitters[pair.high_band_emitter].high_pass
+    if low is None or high is None:
+        raise ValueError(
+            "crossover optimization requires an active low-band LPF and high-band HPF declaration"
+        )
+    return float(np.sqrt(low.frequency_hz * high.frequency_hz))
+
+
+@dataclass(frozen=True)
+class CrossoverJunction:
+    frequency_hz: float
+    low_band_level_db: float
+    high_band_level_db: float
+    bracket_frequency_hz: tuple[float, float]
+    hint_offset_octaves: float
+
+
+def find_measured_acoustic_junction(
+    low_band: FrequencyResponse,
+    high_band: FrequencyResponse,
+    *,
+    hint_frequency_hz: float,
+    search_half_width_octaves: float = 1.0,
+) -> CrossoverJunction | None:
+    """Find a measured magnitude intersection near a declared crossover hint.
+
+    Interpolation is linear in dB over log-frequency. If there is no crossing
+    in the bounded search region, return None rather than substituting the
+    nominal filter frequency.
+    """
+    if not np.array_equal(low_band.frequency_hz, high_band.frequency_hz):
+        raise ValueError("crossover responses must share the same frequency grid")
+    if (not np.isfinite(hint_frequency_hz) or hint_frequency_hz <= 0
+            or not np.isfinite(search_half_width_octaves)
+            or search_half_width_octaves <= 0):
+        raise ValueError("junction hint and search width must be finite and positive")
+
+    f = low_band.frequency_hz
+    lo = hint_frequency_hz / (2.0 ** search_half_width_octaves)
+    hi = hint_frequency_hz * (2.0 ** search_half_width_octaves)
+    mask = (f >= lo) & (f <= hi)
+    indices = np.flatnonzero(mask)
+    if len(indices) < 2:
+        return None
+
+    difference = low_band.magnitude_db - high_band.magnitude_db
+    candidates: list[tuple[float, float, float, float, float]] = []
+    for left, right in zip(indices[:-1], indices[1:]):
+        y0, y1 = difference[left], difference[right]
+        if y0 == 0.0:
+            fraction = 0.0
+        elif y1 == 0.0:
+            fraction = 1.0
+        elif y0 * y1 > 0.0:
+            continue
+        else:
+            fraction = -y0 / (y1 - y0)
+        x0, x1 = np.log(f[left]), np.log(f[right])
+        crossing_hz = float(np.exp(x0 + fraction * (x1 - x0)))
+        low_level = float(
+            low_band.magnitude_db[left]
+            + fraction * (low_band.magnitude_db[right] - low_band.magnitude_db[left])
+        )
+        high_level = float(
+            high_band.magnitude_db[left]
+            + fraction * (high_band.magnitude_db[right] - high_band.magnitude_db[left])
+        )
+        offset = float(np.log2(crossing_hz / hint_frequency_hz))
+        candidates.append((abs(offset), crossing_hz, low_level, high_level, float(f[left])))
+    if not candidates:
+        return None
+
+    _, crossing, low_level, high_level, bracket_low = min(candidates, key=lambda item: item[0])
+    right_index = int(np.searchsorted(f, bracket_low, side="left")) + 1
+    bracket_high = float(f[min(right_index, len(f) - 1)])
+    return CrossoverJunction(
+        frequency_hz=crossing,
+        low_band_level_db=low_level,
+        high_band_level_db=high_level,
+        bracket_frequency_hz=(bracket_low, bracket_high),
+        hint_offset_octaves=float(np.log2(crossing / hint_frequency_hz)),
+    )
+
+
+def stage_crossover_junctions(
+    stage_id: str,
+    responses: Mapping[int, FrequencyResponse],
+    crossovers: A10DAcousticCrossoverSet,
+) -> dict[CrossoverPair, CrossoverJunction | None]:
+    """Resolve each stage crossover from REW data, retaining missing crossings."""
+    stage = get_stage(stage_id)
+    validate_stage_measurements(stage_id, responses)
+    results: dict[CrossoverPair, CrossoverJunction | None] = {}
+    for pair in stage.crossover_pairs:
+        hint = declared_crossover_hint_hz(crossovers, pair)
+        results[pair] = find_measured_acoustic_junction(
+            responses[pair.low_band_emitter],
+            responses[pair.high_band_emitter],
+            hint_frequency_hz=hint,
+        )
+    return results
