@@ -6,18 +6,70 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .models import FrequencyResponse
+from .models import AWAVE_A10D_PROFILE, DSPProfile, FrequencyResponse, GENERIC_DSP_PROFILE
+
+
+@dataclass(frozen=True)
+class PhaseRotationTransferModel:
+    """Measured complex transfer response of an Awave DSP Phase Rotation control.
+
+    Rows correspond to the listed hardware settings; columns correspond to
+    frequency_hz. Values must describe the DSP transfer at each setting.
+    The optimizer uses the ratio to the measured 0-degree row, so the input
+    REW measurements remain the 0-degree baseline.
+    """
+
+    frequency_hz: np.ndarray
+    angles_deg: tuple[int, ...]
+    transfer: np.ndarray
+    validated: bool = False
+    provenance: str = ""
+
+    def __post_init__(self) -> None:
+        f = np.asarray(self.frequency_hz, dtype=np.float64).copy()
+        h = np.asarray(self.transfer, dtype=np.complex128).copy()
+        if f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f)):
+            raise ValueError("Phase Rotation model needs a finite frequency grid")
+        if np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0):
+            raise ValueError("Phase Rotation model frequency grid must be positive and increasing")
+        if (not self.angles_deg or 0 not in self.angles_deg
+                or any(type(a) is not int or not 0 <= a <= 360 or a % 6
+                       for a in self.angles_deg)
+                or len(set(self.angles_deg)) != len(self.angles_deg)):
+            raise ValueError("Phase Rotation model angles must include unique 6-degree settings and 0")
+        if h.shape != (len(self.angles_deg), len(f)):
+            raise ValueError("transfer matrix shape must be (angle_count, frequency_count)")
+        if not np.all(np.isfinite(h.real)) or not np.all(np.isfinite(h.imag)):
+            raise ValueError("Phase Rotation transfer values must be finite")
+        if np.any(np.abs(h) <= 0.0):
+            raise ValueError("Phase Rotation transfer values must be non-zero")
+        f.setflags(write=False)
+        h.setflags(write=False)
+        object.__setattr__(self, "frequency_hz", f)
+        object.__setattr__(self, "transfer", h)
+
+    def relative_response(self, angle_deg: int) -> np.ndarray:
+        """Return the complex change from the 0-degree DSP setting."""
+        try:
+            row = self.angles_deg.index(angle_deg)
+            zero_row = self.angles_deg.index(0)
+        except ValueError as exc:
+            raise ValueError(f"Phase Rotation model has no {angle_deg}-degree row") from exc
+        result = self.transfer[row] / self.transfer[zero_row]
+        result.setflags(write=False)
+        return result
 
 
 @dataclass(frozen=True)
 class PairAlignmentResult:
     delay_correction_ms: float
     polarity_deg: int
-    phase_rotation_deg: int
+    phase_rotation_deg: int | None
     score: float
     overlap_bins: int
     evaluated_candidates: int
     phase_model_verified: bool = False
+    phase_rotation_optimized: bool = False
     optimization_method: str = "exhaustive_pair_grid"
 
 
@@ -37,14 +89,20 @@ def optimize_pair(
     target: FrequencyResponse,
     *,
     delay_candidates_ms: np.ndarray,
+    dsp_profile: DSPProfile = GENERIC_DSP_PROFILE,
+    phase_rotation_model: PhaseRotationTransferModel | None = None,
 ) -> PairAlignmentResult:
-    """Find a delay and A10D phase state maximizing pairwise summation efficiency.
+    """Find delay/polarity and, when supported and modeled, Phase Rotation.
 
-    Both FRFs must share an identical frequency grid and contain phase. The
-    supplied delay grid is explicit: this function does not assume an
-    undocumented A10D delay increment. Phase Rotation is modeled as a
-    frequency-independent phase offset; that provisional model is flagged
-    unverified in every result.
+    REW input FRFs are treated as the measured baseline. For Awave A10D the
+    baseline Phase Rotation is 0 degrees; the optimizer may search the
+    discrete hardware settings only when a frequency-dependent complex DSP
+    transfer model is supplied. No constant-phase approximation is used.
+
+    Generic DSP profiles do not expose or optimize Phase Rotation. Without a
+    transfer model, A10D Phase Rotation remains at 0 degrees and is explicitly
+    reported as not optimized. The supplied delay grid is explicit because
+    the A10D delay increment is not assumed here.
     """
     if not reference.has_phase or not target.has_phase:
         raise ValueError("both REW exports must contain phase; magnitude-only data cannot be aligned")
@@ -60,6 +118,22 @@ def optimize_pair(
         raise ValueError("delay candidates must be finite and strictly increasing")
     if not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0)):
         raise ValueError("delay candidate grid must include zero")
+
+    if phase_rotation_model is not None and not dsp_profile.supports_phase_rotation:
+        raise ValueError("selected DSP profile does not support Phase Rotation")
+    if phase_rotation_model is not None:
+        if not np.array_equal(f, phase_rotation_model.frequency_hz):
+            raise ValueError("Phase Rotation model must use the same frequency grid as the REW FRFs")
+        rotation_angles = tuple(
+            a for a in dsp_profile.phase_rotation_angles_deg if a in phase_rotation_model.angles_deg
+        )
+        if 0 not in rotation_angles:
+            raise ValueError("Phase Rotation model and DSP profile must share the 0-degree baseline")
+    elif dsp_profile.supports_phase_rotation:
+        rotation_angles = (0,)
+    else:
+        rotation_angles = ()
+
     h_ref = reference.complex_response
     h_target = target.complex_response
     usable = (
@@ -82,29 +156,39 @@ def optimize_pair(
 
     best_score = -1.0
     best_delay = 0.0
-    best_phase = 0
+    best_polarity = 0
+    best_rotation: int | None = 0 if dsp_profile.supports_phase_rotation else None
     evaluated = 0
+    polarities = (0, 180)
     for delay_ms in delays:
         delayed = b * np.exp(-2j * np.pi * f * delay_ms / 1000.0)
-        for phase_deg in range(0, 360, 6):
-            adjusted = delayed * np.exp(1j * np.deg2rad(phase_deg))
-            score = float(
-                np.sum(weights * np.square(np.abs(a + adjusted))) / denominator
-            )
-            score = min(1.0, max(0.0, score))
-            evaluated += 1
-            if score > best_score + 1e-12:
-                best_score = score
-                best_delay = float(delay_ms)
-                best_phase = phase_deg
+        for polarity_deg in polarities:
+            polarity_factor = -1.0 if polarity_deg == 180 else 1.0
+            for rotation_deg in rotation_angles or (None,):
+                if rotation_deg is None or phase_rotation_model is None:
+                    rotation_response = 1.0
+                else:
+                    rotation_response = phase_rotation_model.relative_response(rotation_deg)[usable]
+                adjusted = delayed * polarity_factor * rotation_response
+                score = float(
+                    np.sum(weights * np.square(np.abs(a + adjusted))) / denominator
+                )
+                score = min(1.0, max(0.0, score))
+                evaluated += 1
+                if score > best_score + 1e-12:
+                    best_score = score
+                    best_delay = float(delay_ms)
+                    best_polarity = polarity_deg
+                    if rotation_deg is not None:
+                        best_rotation = rotation_deg
 
-    polarity = 180 if best_phase >= 180 else 0
-    rotation = best_phase - 180 if polarity else best_phase
     return PairAlignmentResult(
         delay_correction_ms=best_delay,
-        polarity_deg=polarity,
-        phase_rotation_deg=rotation,
+        polarity_deg=best_polarity,
+        phase_rotation_deg=best_rotation,
         score=best_score,
         overlap_bins=len(f),
         evaluated_candidates=evaluated,
+        phase_model_verified=bool(phase_rotation_model and phase_rotation_model.validated),
+        phase_rotation_optimized=bool(phase_rotation_model),
     )
