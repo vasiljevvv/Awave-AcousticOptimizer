@@ -1,8 +1,16 @@
 import numpy as np
 import pytest
 
-from awave_acoustic_optimizer.alignment import optimize_pair
-from awave_acoustic_optimizer.models import FrequencyResponse
+from awave_acoustic_optimizer.alignment import (
+    PhaseRotationTransferModel,
+    optimize_pair,
+)
+from awave_acoustic_optimizer.models import (
+    AWAVE_A10D_PROFILE,
+    DSPProfile,
+    FrequencyResponse,
+    GENERIC_DSP_PROFILE,
+)
 
 
 def response(freq, phase):
@@ -13,17 +21,76 @@ def response(freq, phase):
     )
 
 
-def test_pair_optimizer_finds_known_phase_offset():
+def test_generic_dsp_does_not_expose_or_optimize_phase_rotation():
     f = np.geomspace(100, 1000, 31)
     ref = response(f, np.zeros(len(f)))
     target = response(f, np.full(len(f), -60.0))
     result = optimize_pair(ref, target, delay_candidates_ms=np.array([-1.0, 0.0, 1.0]))
     assert result.delay_correction_ms == 0.0
     assert result.polarity_deg == 0
-    assert result.phase_rotation_deg == 60
-    assert result.score == pytest.approx(1.0)
+    assert result.phase_rotation_deg is None
+    assert result.phase_rotation_optimized is False
+    assert result.score < 1.0
+    assert result.evaluated_candidates == 3 * 2
+
+
+def test_a10d_without_transfer_model_keeps_measurement_rotation_at_zero():
+    f = np.geomspace(100, 1000, 31)
+    ref = response(f, np.zeros(len(f)))
+    target = response(f, np.full(len(f), -60.0))
+    result = optimize_pair(
+        ref, target, delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert result.phase_rotation_deg == 0
+    assert result.phase_rotation_optimized is False
     assert result.phase_model_verified is False
-    assert result.evaluated_candidates == 3 * 60
+    assert result.evaluated_candidates == 3 * 2 * 2
+
+
+def test_a10d_uses_frequency_dependent_complex_phase_rotation_model():
+    f = np.geomspace(100, 1000, 31)
+    phase_curve = np.linspace(20.0, 110.0, len(f))
+    transfer = np.stack([
+        np.ones(len(f), dtype=complex),
+        np.exp(1j * np.deg2rad(phase_curve)),
+    ])
+    model = PhaseRotationTransferModel(
+        frequency_hz=f,
+        angles_deg=(0, 60),
+        transfer=transfer,
+        validated=True,
+        provenance="independent A10D transfer characterization",
+    )
+    ref = response(f, np.zeros(len(f)))
+    target = response(f, -phase_curve)
+    result = optimize_pair(
+        ref, target, delay_candidates_ms=np.array([0.0]),
+        dsp_profile=AWAVE_A10D_PROFILE,
+        phase_rotation_model=model,
+    )
+    assert result.delay_correction_ms == 0.0
+    assert result.polarity_deg == 0
+    assert result.phase_rotation_deg == 60
+    assert result.phase_rotation_optimized is True
+    assert result.phase_model_verified is True
+    assert result.score == pytest.approx(1.0)
+
+
+def test_phase_rotation_model_is_rejected_for_generic_dsp():
+    f = np.array([100.0, 200.0, 400.0])
+    model = PhaseRotationTransferModel(
+        frequency_hz=f,
+        angles_deg=(0, 6),
+        transfer=np.ones((2, 3), dtype=complex),
+    )
+    ref = response(f, [0, 0, 0])
+    with pytest.raises(ValueError, match="does not support Phase Rotation"):
+        optimize_pair(
+            ref, ref, delay_candidates_ms=np.array([0.0]),
+            dsp_profile=GENERIC_DSP_PROFILE,
+            phase_rotation_model=model,
+        )
 
 
 def test_pair_optimizer_rejects_magnitude_only():
@@ -43,6 +110,5 @@ def test_pair_optimizer_rejects_mismatched_frequency_grid():
 
 def test_pair_optimizer_requires_zero_candidate():
     a = response([100, 200, 400], [0, 0, 0])
-    b = response([100, 200, 400], [0, 0, 0])
     with pytest.raises(ValueError, match="include zero"):
-        optimize_pair(a, b, delay_candidates_ms=np.array([0.1, 0.2]))
+        optimize_pair(a, a, delay_candidates_ms=np.array([0.1, 0.2]))
