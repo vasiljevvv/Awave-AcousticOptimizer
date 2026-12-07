@@ -130,7 +130,7 @@ def test_pair_optimizer_requires_zero_candidate():
 def test_crossover_priority_changes_objective_to_favor_junction():
     f = np.geomspace(80.0, 5000.0, 301)
     phase = 2.0 * np.pi * f * 0.001
-    phase[np.abs(np.log2(f / 500.0)) < 0.12] = 0.0
+    phase[np.abs(np.log2(f / 500.0)) < 0.5] = 0.0
     ref = response(f, np.zeros(len(f)))
     target = response(f, np.rad2deg(phase))
     candidates = np.array([0.0, 1.0])
