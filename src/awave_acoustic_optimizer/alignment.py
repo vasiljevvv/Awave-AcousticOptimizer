@@ -91,6 +91,7 @@ def optimize_pair(
     delay_candidates_ms: np.ndarray,
     dsp_profile: DSPProfile = GENERIC_DSP_PROFILE,
     phase_rotation_model: PhaseRotationTransferModel | None = None,
+    measurement_phase_rotation_deg: int = 0,
 ) -> PairAlignmentResult:
     """Find delay/polarity and, when supported and modeled, Phase Rotation.
 
@@ -119,16 +120,17 @@ def optimize_pair(
     if not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0)):
         raise ValueError("delay candidate grid must include zero")
 
+    if type(measurement_phase_rotation_deg) is not int or measurement_phase_rotation_deg != 0:
+        raise ValueError("REW baseline must have been measured with Phase Rotation at 0 degrees")
     if phase_rotation_model is not None and not dsp_profile.supports_phase_rotation:
         raise ValueError("selected DSP profile does not support Phase Rotation")
     if phase_rotation_model is not None:
         if not np.array_equal(f, phase_rotation_model.frequency_hz):
             raise ValueError("Phase Rotation model must use the same frequency grid as the REW FRFs")
-        rotation_angles = tuple(
-            a for a in dsp_profile.phase_rotation_angles_deg if a in phase_rotation_model.angles_deg
-        )
-        if 0 not in rotation_angles:
-            raise ValueError("Phase Rotation model and DSP profile must share the 0-degree baseline")
+        missing_angles = set(dsp_profile.phase_rotation_angles_deg) - set(phase_rotation_model.angles_deg)
+        if missing_angles:
+            raise ValueError("Phase Rotation model must cover every supported A10D setting")
+        rotation_angles = dsp_profile.phase_rotation_angles_deg
     elif dsp_profile.supports_phase_rotation:
         rotation_angles = (0,)
     else:
