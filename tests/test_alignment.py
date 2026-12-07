@@ -121,3 +121,31 @@ def test_pair_optimizer_requires_zero_candidate():
     a = response([100, 200, 400], [0, 0, 0])
     with pytest.raises(ValueError, match="include zero"):
         optimize_pair(a, a, delay_candidates_ms=np.array([0.1, 0.2]))
+
+
+
+def test_crossover_priority_changes_objective_to_favor_junction():
+    f = np.geomspace(80.0, 5000.0, 301)
+    phase = 2.0 * np.pi * f * 0.001
+    phase[np.abs(np.log2(f / 500.0)) < 0.12] = 0.0
+    ref = response(f, np.zeros(len(f)))
+    target = response(f, np.rad2deg(phase))
+    candidates = np.array([0.0, 1.0])
+    broadband = optimize_pair(ref, target, delay_candidates_ms=candidates)
+    crossover_focused = optimize_pair(
+        ref, target, delay_candidates_ms=candidates,
+        crossover_priority_hz=500.0,
+    )
+    assert broadband.delay_correction_ms == 1.0
+    assert crossover_focused.delay_correction_ms == 0.0
+    assert crossover_focused.crossover_priority_hz == 500.0
+
+
+def test_crossover_priority_frequency_must_be_positive():
+    f = np.array([100.0, 200.0, 400.0])
+    a = response(f, [0, 0, 0])
+    with pytest.raises(ValueError, match="crossover priority frequency"):
+        optimize_pair(
+            a, a, delay_candidates_ms=np.array([0.0]),
+            crossover_priority_hz=0.0,
+        )
