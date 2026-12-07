@@ -62,8 +62,8 @@ def test_stage_measurements_require_phase_and_common_grid():
 
 def test_measured_junction_is_interpolated_and_not_assumed_from_hint():
     f = np.geomspace(100.0, 1600.0, 101)
-    low = make_response(f, 6.0 - 20.0 * np.log2(f / 400.0), np.zeros(101))
-    high = make_response(f, -6.0 + 20.0 * np.log2(f / 400.0), np.zeros(101))
+    low = make_response(f, -20.0 * np.log2(f / 400.0), np.zeros(101))
+    high = make_response(f, 20.0 * np.log2(f / 400.0), np.zeros(101))
     junction = find_measured_acoustic_junction(
         low, high, hint_frequency_hz=500.0, search_half_width_octaves=1.0
     )
