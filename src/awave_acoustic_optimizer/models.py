@@ -1,8 +1,8 @@
 """Validated, UI-independent domain models."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -75,10 +75,10 @@ class A10DEmitterState:
     phase_rotation_deg: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.delay_ms, bool) or not math.isfinite(self.delay_ms):
-            raise ValueError("delay must be finite")
-        if not 0.0 <= self.delay_ms <= A10D_MAX_DELAY_MS:
-            raise ValueError("A10D delay must be within 0..15 ms")
+        if isinstance(self.delay_ms, bool) or not isinstance(self.delay_ms, (int, float)):
+            raise ValueError("delay must be a real number")
+        if not math.isfinite(self.delay_ms) or not 0.0 <= self.delay_ms <= A10D_MAX_DELAY_MS:
+            raise ValueError("A10D delay must be finite and within 0..15 ms")
         if type(self.polarity_deg) is not int or self.polarity_deg not in (0, 180):
             raise ValueError("polarity must be 0 or 180 degrees")
         if (type(self.phase_rotation_deg) is not int
@@ -108,5 +108,4 @@ class A10DBaseline:
     def require_usable(self) -> tuple[A10DEmitterState, ...]:
         if not self.user_confirmed or not self.complete:
             raise ValueError("DSP baseline must be complete and explicitly user-confirmed")
-        result = tuple(item for item in self.emitters if item is not None)
-        return result
+        return tuple(item for item in self.emitters if item is not None)
