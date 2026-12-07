@@ -7,7 +7,6 @@ from awave_acoustic_optimizer.alignment import (
 )
 from awave_acoustic_optimizer.models import (
     AWAVE_A10D_PROFILE,
-    DSPProfile,
     FrequencyResponse,
     GENERIC_DSP_PROFILE,
 )
@@ -51,16 +50,15 @@ def test_a10d_without_transfer_model_keeps_measurement_rotation_at_zero():
 def test_a10d_uses_frequency_dependent_complex_phase_rotation_model():
     f = np.geomspace(100, 1000, 31)
     phase_curve = np.linspace(20.0, 110.0, len(f))
-    transfer = np.stack([
-        np.ones(len(f), dtype=complex),
-        np.exp(1j * np.deg2rad(phase_curve)),
-    ])
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    transfer[angles.index(60)] = np.exp(1j * np.deg2rad(phase_curve))
     model = PhaseRotationTransferModel(
         frequency_hz=f,
-        angles_deg=(0, 60),
+        angles_deg=angles,
         transfer=transfer,
-        validated=True,
-        provenance="independent A10D transfer characterization",
+        validated=False,
+        provenance="synthetic unit-test transfer data",
     )
     ref = response(f, np.zeros(len(f)))
     target = response(f, -phase_curve)
@@ -73,7 +71,7 @@ def test_a10d_uses_frequency_dependent_complex_phase_rotation_model():
     assert result.polarity_deg == 0
     assert result.phase_rotation_deg == 60
     assert result.phase_rotation_optimized is True
-    assert result.phase_model_verified is True
+    assert result.phase_model_verified is False
     assert result.score == pytest.approx(1.0)
 
 
@@ -90,6 +88,17 @@ def test_phase_rotation_model_is_rejected_for_generic_dsp():
             ref, ref, delay_candidates_ms=np.array([0.0]),
             dsp_profile=GENERIC_DSP_PROFILE,
             phase_rotation_model=model,
+        )
+
+
+def test_pair_optimizer_rejects_nonzero_measurement_rotation_baseline():
+    f = np.array([100.0, 200.0, 400.0])
+    a = response(f, [0, 0, 0])
+    with pytest.raises(ValueError, match="baseline must have been measured"):
+        optimize_pair(
+            a, a, delay_candidates_ms=np.array([0.0]),
+            dsp_profile=AWAVE_A10D_PROFILE,
+            measurement_phase_rotation_deg=6,
         )
 
 
