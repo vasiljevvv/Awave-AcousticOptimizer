@@ -105,6 +105,6 @@ def optimize_pair(
         polarity_deg=polarity,
         phase_rotation_deg=rotation,
         score=best_score,
-        overlap_bins=int(len(f)),
+        overlap_bins=len(f),
         evaluated_candidates=evaluated,
     )
