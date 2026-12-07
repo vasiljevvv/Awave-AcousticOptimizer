@@ -1,8 +1,8 @@
 """Strict text importer for REW FRD/TXT exports."""
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 import numpy as np
 
@@ -27,12 +27,10 @@ def parse_rew_text(text: str, *, source_name: str = "") -> FrequencyResponse:
         line = raw.strip().lstrip("\ufeff")
         if not line or line.startswith(("#", "!", "*", "//")):
             continue
-        # REW exports commonly use whitespace; accept CSV/semicolon as well.
         fields = [part for part in re.split(r"[\s,;]+", line) if part]
         try:
             values = tuple(float(part.replace(",", ".")) for part in fields)
         except ValueError:
-            # Textual column headings and metadata are not measurement rows.
             continue
         if len(values) < 2:
             continue
