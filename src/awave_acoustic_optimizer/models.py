@@ -109,6 +109,4 @@ class A10DBaseline:
         if not self.user_confirmed or not self.complete:
             raise ValueError("DSP baseline must be complete and explicitly user-confirmed")
         result = tuple(item for item in self.emitters if item is not None)
-        if result[6] != result[6]:
-            raise AssertionError("unreachable")
         return result
