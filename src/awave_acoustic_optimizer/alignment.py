@@ -71,6 +71,7 @@ class PairAlignmentResult:
     phase_model_verified: bool = False
     phase_rotation_optimized: bool = False
     optimization_method: str = "exhaustive_pair_grid"
+    crossover_priority_hz: float | None = None
 
 
 def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
@@ -92,6 +93,8 @@ def optimize_pair(
     dsp_profile: DSPProfile = GENERIC_DSP_PROFILE,
     phase_rotation_model: PhaseRotationTransferModel | None = None,
     measurement_phase_rotation_deg: int = 0,
+    crossover_priority_hz: float | None = None,
+    crossover_priority_multiplier: float = 4.0,
 ) -> PairAlignmentResult:
     """Find delay/polarity and, when supported and modeled, Phase Rotation.
 
@@ -104,6 +107,13 @@ def optimize_pair(
     transfer model, A10D Phase Rotation remains at 0 degrees and is explicitly
     reported as not optimized. The supplied delay grid is explicit because
     the A10D delay increment is not assumed here.
+
+    When crossover_priority_hz is supplied, the objective gives the
+    crossover neighborhood additional weight (Gaussian in log-frequency,
+    0.35-octave sigma, with the supplied multiplier at the center). Broadband
+    agreement remains in the objective as a secondary constraint. The
+    crossover anchor must come from the user-declared acoustic crossover
+    configuration; it is not inferred from DSP electrical filter settings.
     """
     if not reference.has_phase or not target.has_phase:
         raise ValueError("both REW exports must contain phase; magnitude-only data cannot be aligned")
@@ -119,6 +129,14 @@ def optimize_pair(
         raise ValueError("delay candidates must be finite and strictly increasing")
     if not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0)):
         raise ValueError("delay candidate grid must include zero")
+    if crossover_priority_hz is not None:
+        if (isinstance(crossover_priority_hz, bool)
+                or not isinstance(crossover_priority_hz, (int, float))
+                or not math.isfinite(crossover_priority_hz)
+                or crossover_priority_hz <= 0):
+            raise ValueError("crossover priority frequency must be finite and positive")
+        if not math.isfinite(crossover_priority_multiplier) or crossover_priority_multiplier < 0:
+            raise ValueError("crossover priority multiplier must be finite and non-negative")
 
     if type(measurement_phase_rotation_deg) is not int or measurement_phase_rotation_deg != 0:
         raise ValueError("REW baseline must have been measured with Phase Rotation at 0 degrees")
@@ -152,6 +170,10 @@ def optimize_pair(
     a = h_ref[usable]
     b = h_target[usable]
     weights = _log_frequency_weights(f)
+    if crossover_priority_hz is not None:
+        octave_distance = np.log2(f / crossover_priority_hz)
+        crossover_emphasis = np.exp(-0.5 * np.square(octave_distance / 0.35))
+        weights = weights * (1.0 + crossover_priority_multiplier * crossover_emphasis)
     denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
     if not math.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("pair overlap has no usable energy")
@@ -193,4 +215,5 @@ def optimize_pair(
         evaluated_candidates=evaluated,
         phase_model_verified=bool(phase_rotation_model and phase_rotation_model.validated),
         phase_rotation_optimized=bool(phase_rotation_model),
+        crossover_priority_hz=crossover_priority_hz,
     )
