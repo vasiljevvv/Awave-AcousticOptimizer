@@ -6,6 +6,9 @@ from awave_acoustic_optimizer.alignment import (
     optimize_pair,
 )
 from awave_acoustic_optimizer.models import (
+    A10DAcousticCrossoverSet,
+    AcousticFilterEdge,
+    EmitterAcousticCrossover,
     AWAVE_A10D_PROFILE,
     FrequencyResponse,
     GENERIC_DSP_PROFILE,
@@ -149,3 +152,41 @@ def test_crossover_priority_frequency_must_be_positive():
             a, a, delay_candidates_ms=np.array([0.0]),
             crossover_priority_hz=0.0,
         )
+
+
+
+def test_acoustic_crossover_configuration_is_required_for_all_seven_emitters():
+    edge = AcousticFilterEdge(400.0, 24.0)
+    declarations = tuple(
+        EmitterAcousticCrossover(
+            physical_index=index,
+            high_pass=edge if index in (0, 1, 2, 3) else None,
+            low_pass=edge if index in (2, 3, 4, 5) else None,
+        )
+        for index in range(7)
+    )
+    config = A10DAcousticCrossoverSet(declarations)
+    assert len(config.require_usable()) == 7
+    assert config.emitters[0].high_pass == edge
+    assert config.emitters[0].low_pass is None
+
+
+def test_acoustic_crossover_configuration_rejects_missing_emitter():
+    with pytest.raises(ValueError, match="all seven emitters"):
+        A10DAcousticCrossoverSet(tuple(
+            EmitterAcousticCrossover(i, None, None) for i in range(6)
+        ))
+
+
+def test_acoustic_crossover_configuration_rejects_wrong_emitter_order():
+    declarations = tuple(
+        EmitterAcousticCrossover(i, None, None) for i in range(7)
+    )
+    reordered = (declarations[1], declarations[0], *declarations[2:])
+    with pytest.raises(ValueError, match="fixed physical emitter order"):
+        A10DAcousticCrossoverSet(reordered)
+
+
+def test_acoustic_filter_edge_rejects_invalid_slope():
+    with pytest.raises(ValueError, match="acoustic slope"):
+        AcousticFilterEdge(400.0, 0.0)
