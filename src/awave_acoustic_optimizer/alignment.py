@@ -94,7 +94,7 @@ def optimize_pair(
     phase_rotation_model: PhaseRotationTransferModel | None = None,
     measurement_phase_rotation_deg: int = 0,
     crossover_priority_hz: float | None = None,
-    crossover_priority_multiplier: float = 4.0,
+    crossover_priority_multiplier: float = 8.0,
 ) -> PairAlignmentResult:
     """Find delay/polarity and, when supported and modeled, Phase Rotation.
 
@@ -110,7 +110,7 @@ def optimize_pair(
 
     When crossover_priority_hz is supplied, the objective gives the
     crossover neighborhood additional weight (Gaussian in log-frequency,
-    0.35-octave sigma, with the supplied multiplier at the center). Broadband
+    0.5-octave sigma, with the supplied multiplier at the center). Broadband
     agreement remains in the objective as a secondary constraint. The
     crossover anchor must come from the user-declared acoustic crossover
     configuration; it is not inferred from DSP electrical filter settings.
@@ -172,7 +172,7 @@ def optimize_pair(
     weights = _log_frequency_weights(f)
     if crossover_priority_hz is not None:
         octave_distance = np.log2(f / crossover_priority_hz)
-        crossover_emphasis = np.exp(-0.5 * np.square(octave_distance / 0.35))
+        crossover_emphasis = np.exp(-0.5 * np.square(octave_distance / 0.5))
         weights = weights * (1.0 + crossover_priority_multiplier * crossover_emphasis)
     denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
     if not math.isfinite(denominator) or denominator <= 0.0:
