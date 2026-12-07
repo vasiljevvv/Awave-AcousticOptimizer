@@ -97,6 +97,59 @@ class EmitterAssignment:
             raise ValueError("channel group does not match the fixed A10D physical map")
 
 
+
+@dataclass(frozen=True)
+class AcousticFilterEdge:
+    """User-declared acoustic HPF/LPF edge, not the DSP's electrical filter setting."""
+
+    frequency_hz: float
+    slope_db_per_octave: float
+
+    def __post_init__(self) -> None:
+        if (isinstance(self.frequency_hz, bool)
+                or not isinstance(self.frequency_hz, (int, float))
+                or not math.isfinite(self.frequency_hz) or self.frequency_hz <= 0):
+            raise ValueError("acoustic crossover frequency must be finite and positive")
+        if (isinstance(self.slope_db_per_octave, bool)
+                or not isinstance(self.slope_db_per_octave, (int, float))
+                or not math.isfinite(self.slope_db_per_octave)
+                or not 0 < self.slope_db_per_octave <= 96):
+            raise ValueError("acoustic slope must be finite and within (0, 96] dB/octave")
+
+
+@dataclass(frozen=True)
+class EmitterAcousticCrossover:
+    """Acoustic HPF/LPF declaration for one physical emitter; None means explicitly off."""
+
+    physical_index: int
+    high_pass: AcousticFilterEdge | None
+    low_pass: AcousticFilterEdge | None
+
+    def __post_init__(self) -> None:
+        if type(self.physical_index) is not int or not 0 <= self.physical_index < 7:
+            raise ValueError("physical_index must be in range 0..6")
+        if self.high_pass is not None and not isinstance(self.high_pass, AcousticFilterEdge):
+            raise TypeError("high_pass must be AcousticFilterEdge or None (explicitly off)")
+        if self.low_pass is not None and not isinstance(self.low_pass, AcousticFilterEdge):
+            raise TypeError("low_pass must be AcousticFilterEdge or None (explicitly off)")
+
+
+@dataclass(frozen=True)
+class A10DAcousticCrossoverSet:
+    """Complete acoustic crossover declarations for all seven physical emitters."""
+
+    emitters: tuple[EmitterAcousticCrossover, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.emitters) != 7:
+            raise ValueError("acoustic crossover declarations are required for all seven emitters")
+        if tuple(item.physical_index for item in self.emitters) != tuple(range(7)):
+            raise ValueError("acoustic crossover declarations must follow the fixed physical emitter order")
+
+    def require_usable(self) -> tuple[EmitterAcousticCrossover, ...]:
+        return self.emitters
+
+
 @dataclass(frozen=True)
 class A10DEmitterState:
     delay_ms: float
