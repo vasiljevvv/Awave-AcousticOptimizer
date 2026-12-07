@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .models import AWAVE_A10D_PROFILE, DSPProfile, FrequencyResponse, GENERIC_DSP_PROFILE
+from .models import DSPProfile, FrequencyResponse, GENERIC_DSP_PROFILE
 
 
 @dataclass(frozen=True)
