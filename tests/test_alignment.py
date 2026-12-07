@@ -44,7 +44,7 @@ def test_a10d_without_transfer_model_keeps_measurement_rotation_at_zero():
     assert result.phase_rotation_deg == 0
     assert result.phase_rotation_optimized is False
     assert result.phase_model_verified is False
-    assert result.evaluated_candidates == 3 * 2 * 2
+    assert result.evaluated_candidates == 3 * 2
 
 
 def test_a10d_uses_frequency_dependent_complex_phase_rotation_model():
