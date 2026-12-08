@@ -240,7 +240,7 @@ def find_measured_acoustic_junction(
         raise ValueError(
             "crossover magnitude difference is outside the representable float64 range"
         )
-    candidates: list[tuple[float, float, float, float, float]] = []
+    candidates: list[tuple[float, float, float, float, float, float]] = []
     for left, right in zip(indices[:-1], indices[1:]):
         y0, y1 = difference[left], difference[right]
         if y0 == 0.0 and y1 == 0.0:
@@ -287,11 +287,13 @@ def find_measured_acoustic_junction(
             + fraction * high_band.magnitude_db[right]
         )
         offset = float(crossing_log_hz / math.log(2.0) - math.log2(hint_frequency_hz))
-        candidates.append((abs(offset), crossing_hz, low_level, high_level, float(f[left])))
+        candidates.append((abs(offset), crossing_hz, low_level, high_level, float(f[left]), offset))
     if not candidates:
         return None
 
-    _, crossing, low_level, high_level, bracket_low = min(candidates, key=lambda item: item[0])
+    _, crossing, low_level, high_level, bracket_low, selected_offset = min(
+        candidates, key=lambda item: item[0]
+    )
     right_index = int(np.searchsorted(f, bracket_low, side="left")) + 1
     bracket_high = float(f[min(right_index, len(f) - 1)])
     return CrossoverJunction(
@@ -299,7 +301,7 @@ def find_measured_acoustic_junction(
         low_band_level_db=low_level,
         high_band_level_db=high_level,
         bracket_frequency_hz=(bracket_low, bracket_high),
-        hint_offset_octaves=float(crossing_log_hz / math.log(2.0) - math.log2(hint_frequency_hz)),
+        hint_offset_octaves=selected_offset,
     )
 
 
