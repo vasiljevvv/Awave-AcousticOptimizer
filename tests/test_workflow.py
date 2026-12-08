@@ -128,6 +128,25 @@ def test_measured_junction_preserves_frequency_indices_after_stable_crossing_rat
     assert junction.bracket_frequency_hz == pytest.approx((200.0, 400.0))
 
 
+def test_measured_junction_offset_belongs_to_nearest_selected_crossing():
+    frequency = np.array([100.0, 200.0, 400.0, 800.0, 1600.0])
+    difference = np.array([-1.0, 1.0, -1.0, 1.0, -1.0])
+    low = make_response(frequency, difference / 2.0, np.zeros(5))
+    high = make_response(frequency, -difference / 2.0, np.zeros(5))
+
+    hint = 300.0
+    junction = find_measured_acoustic_junction(
+        low, high, hint_frequency_hz=hint, search_half_width_octaves=2.0
+    )
+
+    assert junction is not None
+    assert junction.frequency_hz == pytest.approx(np.sqrt(200.0 * 400.0))
+    assert junction.hint_offset_octaves == pytest.approx(
+        np.log2(junction.frequency_hz / hint)
+    )
+    assert junction.hint_offset_octaves < 0.0
+
+
 def test_no_measured_intersection_returns_none():
     f = np.geomspace(100.0, 1600.0, 50)
     low = make_response(f, np.zeros(50), np.zeros(50))
