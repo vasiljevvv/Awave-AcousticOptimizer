@@ -1245,6 +1245,9 @@ class MainWindow(QMainWindow):
                 reference_state=snapshot.current_states[reference_index],
                 target_state=snapshot.current_states[target_index],
                 delay_corrections_ms=corrections,
+                enable_phase_rotation=self.phase_rotation_toggle.isChecked(),
+                enable_all_pass=self.all_pass_toggle.isChecked(),
+                all_pass_candidates=self._read_all_pass_candidates(),
                 validation_policy=measurement_sets[stage_id].validation_policy,
             )
         except (TypeError, ValueError, OverflowError) as exc:
@@ -1264,14 +1267,51 @@ class MainWindow(QMainWindow):
             f"- Регулируемый: **{EMITTER_NAMES[target_index]}**\n"
             f"- Delay: **{snapshot.current_states[target_index].delay_ms:.3f} → {proposed.delay_ms:.3f} ms**\n"
             f"- Polarity: **{snapshot.current_states[target_index].polarity_deg}° → {proposed.polarity_deg}°**\n"
-            f"- Phase Rotation: **{proposed.phase_rotation_deg}°** (не оптимизировался)\n"
-            f"- Оценка до / после: **{decision.baseline_score:.4f} / {decision.alignment.score:.4f}**\n"
+            f"- Phase Rotation: **{proposed.phase_rotation_deg}°**\n"
+            + (
+                f"- Экспериментальный All-Pass: **{decision.exploratory_all_pass_setting}** "
+                f"(оценка {decision.exploratory_all_pass_score:.4f}; не готов к применению)\n"
+                if decision.exploratory_all_pass_setting is not None else ""
+            )
+            + f"- Оценка до / после: **{decision.baseline_score:.4f} / {decision.alignment.score:.4f}**\n"
             f"- Изменение оценки: **{decision.improvement:+.4f}**\n\n"
             f"{decision.explanation}\n\n"
             "Настройки в DSP не записывались. Проверьте и введите их вручную."
         )
         self.accept_pair_button.setEnabled(decision.recommendation_ready)
         self.statusBar().showMessage(f"Расчёт {stage_id} завершён; DSP не изменён.", 7000)
+
+    def _read_all_pass_candidates(self) -> tuple[A10DAllPassSetting, ...]:
+        """Parse user-entered AP candidate values without guessing DSP limits."""
+        if not self.all_pass_toggle.isChecked():
+            return ()
+
+        def parse_values(text: str, label: str) -> tuple[float, ...]:
+            try:
+                values = tuple(float(part.strip().replace(",", ".")) for part in text.split(";"))
+            except ValueError as exc:
+                raise ValueError(f"{label}: разделяйте значения точкой с запятой.") from exc
+            if not values or any(not np.isfinite(value) or value <= 0 for value in values):
+                raise ValueError(f"{label}: нужны конечные положительные значения.")
+            if len(set(values)) != len(values):
+                raise ValueError(f"{label}: значения должны быть уникальными.")
+            return values
+
+        frequencies = parse_values(self.all_pass_frequency_candidates.text(), "Частоты All-Pass")
+        order = int(self.all_pass_order.currentData())
+        q_values = (
+            parse_values(self.all_pass_q_candidates.text(), "Q All-Pass")
+            if order == 2 else (None,)
+        )
+        candidates = tuple(
+            A10DAllPassSetting(order, frequency, q, invert)
+            for frequency in frequencies
+            for q in q_values
+            for invert in (False, True)
+        )
+        if len(candidates) > 500:
+            raise ValueError("Слишком много All-Pass кандидатов: максимум 500.")
+        return candidates
 
     def _accept_pair_optimization(self) -> None:
         """Record a pair stage only after explicit user confirmation of manual DSP entry."""
