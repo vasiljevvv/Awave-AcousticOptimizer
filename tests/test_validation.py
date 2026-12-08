@@ -5,6 +5,7 @@ from awave_acoustic_optimizer.models import FrequencyResponse
 from awave_acoustic_optimizer.validation import (
     MeasurementEvidence,
     MeasurementValidationReport,
+    ValidationIssue,
     ValidationPolicy,
     validate_measurement_set,
     compare_measurement_sessions,
@@ -324,4 +325,59 @@ def test_validation_report_rejects_non_boolean_common_mask(mask):
             common_timing_reference_id="external-ref",
             reference_drift_spread_ms=0.0,
             common_valid_mask=mask,
+        )
+
+
+
+def test_validation_report_normalizes_issue_and_required_emitter_sequences():
+    issue_indices = [0, 1]
+    issue = ValidationIssue("warning", "test_warning", "warning detail", issue_indices)
+    issue_indices.clear()
+    required = [0, 1]
+    issues = [issue]
+    report = MeasurementValidationReport(
+        required_emitters=required,
+        valid=True,
+        issues=issues,
+        common_frequency_band_hz=(100.0, 1000.0),
+        common_valid_bin_count=3,
+        common_timing_reference_id="external-ref",
+        reference_drift_spread_ms=0.0,
+        common_valid_mask=np.array([True, True, True]),
+    )
+    required.clear()
+    issues.clear()
+    assert report.required_emitters == (0, 1)
+    assert report.issues == (issue,)
+    assert issue.emitter_indices == (0, 1)
+    assert not report.common_valid_mask.flags.writeable
+
+
+@pytest.mark.parametrize("severity", ["info", "", None, []])
+def test_validation_issue_rejects_unsupported_severity(severity):
+    with pytest.raises((TypeError, ValueError)):
+        ValidationIssue(severity, "code", "message")
+
+
+def test_measurement_validation_report_rejects_inconsistent_valid_flag():
+    issue = ValidationIssue("error", "blocked", "measurement is blocked")
+    with pytest.raises(ValueError, match="valid flag"):
+        MeasurementValidationReport(
+            required_emitters=(0, 1),
+            valid=True,
+            issues=(issue,),
+            common_frequency_band_hz=None,
+            common_valid_bin_count=0,
+            common_timing_reference_id=None,
+            reference_drift_spread_ms=None,
+        )
+
+
+def test_validate_measurement_set_rejects_non_mapping_and_invalid_mapping_keys():
+    with pytest.raises(TypeError, match="measurements must be a mapping"):
+        validate_measurement_set([], required_emitters=(0, 1))
+    with pytest.raises(ValueError, match="mapping keys"):
+        validate_measurement_set(
+            {True: evidence(1), 0: evidence(0)},
+            required_emitters=(0, 1),
         )
