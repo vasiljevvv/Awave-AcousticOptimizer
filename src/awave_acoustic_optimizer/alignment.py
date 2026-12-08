@@ -538,7 +538,7 @@ def optimize_pair(
     best_delay = 0.0
     best_polarity = 0
     best_rotation: int | None = 0 if dsp_profile.supports_phase_rotation else None
-    best_preference: tuple[float, int, int] | None = None
+    best_preference: tuple[float, int, int, int] | None = None
     evaluated = 0
     delay_best_scores = np.full(len(delays), -np.inf, dtype=np.float64)
     polarities = (0, 180)
@@ -561,7 +561,14 @@ def optimize_pair(
                     delay_best_scores[delay_index], score
                 )
                 rotation_preference = 0 if rotation_deg is None else rotation_deg
-                preference = (abs(float(delay_ms)), polarity_deg, rotation_preference)
+                # Canonical tie-break: zero, smallest magnitude, then positive correction.
+                # This avoids grid-order-dependent recommendations for symmetric optima.
+                preference = (
+                    abs(float(delay_ms)),
+                    0 if float(delay_ms) >= 0.0 else 1,
+                    polarity_deg,
+                    rotation_preference,
+                )
                 if (score > best_score + 1e-12
                         or (abs(score - best_score) <= 1e-12
                             and (best_preference is None or preference < best_preference))):
