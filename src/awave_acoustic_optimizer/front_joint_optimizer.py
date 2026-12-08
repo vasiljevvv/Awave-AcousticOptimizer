@@ -8,7 +8,6 @@ import numpy as np
 
 from .alignment import (
     PhaseRotationTransferModel,
-    _log_frequency_weights,
     crossover_weighted_log_frequency_weights,
     delay_phase_transfer,
     apply_phase_rotation_transfer,
@@ -77,8 +76,23 @@ def _state_change_preference(
     )
 
 
-def _pair_score(a: np.ndarray, b: np.ndarray, frequency_hz: np.ndarray) -> float:
-    return coherent_energy_ratio((a, b), _log_frequency_weights(frequency_hz))
+def _pair_score(
+    a: np.ndarray,
+    b: np.ndarray,
+    frequency_hz: np.ndarray,
+    crossover_priority_hz: float | tuple[float, ...] | None = None,
+    crossover_multiplier: float = 8.0,
+) -> float:
+    """Score a protected pair with the same crossover-focused weighting as its stage."""
+    anchors = (
+        () if crossover_priority_hz is None
+        else (crossover_priority_hz,) if isinstance(crossover_priority_hz, (int, float))
+        else tuple(crossover_priority_hz)
+    )
+    weights = crossover_weighted_log_frequency_weights(
+        frequency_hz, anchors, multiplier=crossover_multiplier
+    )
+    return coherent_energy_ratio((a, b), weights)
 
 
 def _group_score(
@@ -250,8 +264,12 @@ def optimize_front_joint(
     baseline_group_score = _group_score(
         current_responses, frequency, junctions, float(crossover_multiplier)
     )
+    protected_pair_anchors = tuple(junction.frequency_hz for junction in junctions.values())
     baseline_pair_scores = {
-        pair: _pair_score(current_responses[pair[0]], current_responses[pair[1]], frequency)
+        pair: _pair_score(
+            current_responses[pair[0]], current_responses[pair[1]], frequency,
+            protected_pair_anchors, float(crossover_multiplier),
+        )
         for pair in PROTECTED_PAIR_IDS
     }
     pair_floors = {
@@ -271,7 +289,10 @@ def optimize_front_joint(
                 trial_responses = dict(current_responses)
                 trial_responses[emitter_index] = adjusted_response(emitter_index, candidate)
                 pair_scores = {
-                    pair: _pair_score(trial_responses[pair[0]], trial_responses[pair[1]], frequency)
+                    pair: _pair_score(
+                        trial_responses[pair[0]], trial_responses[pair[1]], frequency,
+                        protected_pair_anchors, float(crossover_multiplier),
+                    )
                     for pair in PROTECTED_PAIR_IDS
                 }
                 if any(
@@ -303,7 +324,10 @@ def optimize_front_joint(
             break
 
     proposed_pair_scores = {
-        pair: _pair_score(current_responses[pair[0]], current_responses[pair[1]], frequency)
+        pair: _pair_score(
+            current_responses[pair[0]], current_responses[pair[1]], frequency,
+            protected_pair_anchors, float(crossover_multiplier),
+        )
         for pair in PROTECTED_PAIR_IDS
     }
     proposed_group_score = _group_score(
@@ -348,7 +372,10 @@ def optimize_front_joint(
                     frequency, setting, sample_rate_hz
                 )
                 pair_scores = {
-                    pair: _pair_score(trial[pair[0]], trial[pair[1]], frequency)
+                    pair: _pair_score(
+                        trial[pair[0]], trial[pair[1]], frequency,
+                        protected_pair_anchors, float(crossover_multiplier),
+                    )
                     for pair in PROTECTED_PAIR_IDS
                 }
                 if any(pair_scores[pair] + pair_floor_tolerance < pair_floors[pair]
