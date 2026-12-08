@@ -159,7 +159,6 @@ def optimize_subwoofer_integration(
     )
 
     best_state = baseline_sub_state
-    best_response = baseline_sub
     best_score = baseline_score
     best_pair_scores = dict(baseline_pair_scores)
     adjusted_cache: dict[A10DEmitterState, np.ndarray] = {baseline_sub_state: baseline_sub}
@@ -188,7 +187,6 @@ def optimize_subwoofer_integration(
         )
         if score > best_score + 1e-12:
             best_state = state
-            best_response = response
             best_score = score
             best_pair_scores = pair_scores
 
