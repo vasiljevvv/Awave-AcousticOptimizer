@@ -1340,24 +1340,47 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(f"Отчёт Phase Rotation сохранён: {path}", 7000)
 
-    def _plot_response(self, response) -> None:
+    def _plot_response(self, response, impulse_response=None) -> None:
         self._plot_response_data = response
-        self.magnitude_plot.clear()
-        self.phase_plot.clear()
+        self._plot_impulse_data = impulse_response
+        for plot in (self.magnitude_plot, self.phase_plot, self.impulse_plot):
+            plot.clear()
         self.magnitude_plot.plot(
             response.frequency_hz, response.magnitude_db,
             pen=pg.mkPen("#55b9d5", width=2),
         )
+        self.magnitude_plot.setLogMode(x=True, y=False)
+        self.magnitude_plot.setTitle("АЧХ", color="#c3d2e1")
         if response.phase_deg is not None:
             self.phase_plot.plot(
                 response.frequency_hz, response.phase_deg,
                 pen=pg.mkPen("#d6a85b", width=2),
             )
+            self.phase_plot.setTitle("Фаза", color="#c3d2e1")
         else:
-            self.phase_plot.setTitle("Фаза отсутствует — оптимизация заблокирована", color="#d6a85b")
-        self.magnitude_plot.setLogMode(x=True, y=False)
+            self.phase_plot.setTitle("Фаза отсутствует в исходном файле", color="#d6a85b")
         self.phase_plot.setLogMode(x=True, y=False)
-        for name, plot in (("magnitude", self.magnitude_plot), ("phase", self.phase_plot)):
+
+        if impulse_response is not None:
+            self.impulse_plot.plot(
+                impulse_response.time_ms, impulse_response.amplitude,
+                pen=pg.mkPen("#75d8e2", width=1.6),
+            )
+            self.impulse_plot.setTitle(
+                f"Импульсная характеристика · {impulse_response.sample_rate_hz:g} Hz",
+                color="#c3d2e1",
+            )
+        else:
+            self.impulse_plot.setTitle(
+                "Импульсная характеристика недоступна: импортируйте измерение из REW API",
+                color="#d6a85b",
+            )
+
+        for name, plot in (
+            ("magnitude", self.magnitude_plot),
+            ("impulse", self.impulse_plot),
+            ("phase", self.phase_plot),
+        ):
             cursor = pg.InfiniteLine(
                 angle=90, movable=False,
                 pen=pg.mkPen("#75d8e2", width=1, style=Qt.PenStyle.DashLine),
@@ -1365,10 +1388,31 @@ class MainWindow(QMainWindow):
             plot.addItem(cursor, ignoreBounds=True)
             self._plot_cursor_lines[name] = cursor
         self.plot_cursor_readout.setText(
-            "Курсор: наведите на график для чтения ближайшей точки измерения"
+            "Курсор: наведите на график для чтения ближайшего исходного отсчёта"
         )
 
     def _on_plot_mouse_moved(self, scene_position, source: str) -> None:
+        if source == "impulse":
+            impulse = self._plot_impulse_data
+            plot = self.impulse_plot
+            if impulse is None or not plot.sceneBoundingRect().contains(scene_position):
+                return
+            view_point = plot.getPlotItem().getViewBox().mapSceneToView(scene_position)
+            time_ms = float(view_point.x())
+            if not np.isfinite(time_ms):
+                return
+            times = impulse.time_ms
+            index = int(np.argmin(np.abs(times - time_ms)))
+            sample_time = float(times[index])
+            amplitude = float(impulse.amplitude[index])
+            self._plot_cursor_lines["impulse"].setPos(sample_time)
+            self.plot_cursor_readout.setText(
+                f"Время: {sample_time:.4f} ms    |    "
+                f"Амплитуда: {amplitude:.6g} %    |    "
+                f"Отсчёт: {index + 1} / {len(times)}"
+            )
+            return
+
         response = self._plot_response_data
         plot = self.magnitude_plot if source == "magnitude" else self.phase_plot
         if response is None or not plot.sceneBoundingRect().contains(scene_position):
@@ -1393,8 +1437,8 @@ class MainWindow(QMainWindow):
             if np.isfinite(phase):
                 phase_text = f"{phase:.2f}°"
         cursor_x = float(np.log10(frequency))
-        for cursor in self._plot_cursor_lines.values():
-            cursor.setPos(cursor_x)
+        self._plot_cursor_lines["magnitude"].setPos(cursor_x)
+        self._plot_cursor_lines["phase"].setPos(cursor_x)
         self.plot_cursor_readout.setText(
             f"Частота: {frequency:.2f} Hz    |    "
             f"SPL: {magnitude:.2f} dB    |    Фаза: {phase_text}    "
