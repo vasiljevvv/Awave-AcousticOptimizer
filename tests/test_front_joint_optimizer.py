@@ -413,3 +413,34 @@ def test_front_protected_pair_scores_use_measured_crossover_focused_weights():
     )
     assert result.baseline_pair_scores[(0, 1)] == pytest.approx(expected_cdt)
     assert result.baseline_pair_scores[(2, 3)] == pytest.approx(expected_midbass)
+
+
+
+def test_front_joint_tie_tolerance_cannot_chain_below_global_maximum(monkeypatch):
+    import awave_acoustic_optimizer.front_joint_optimizer as front
+
+    _, measurements, crossovers, states, candidates = front_fixture()
+    farther = A10DEmitterState(1.0, 0, 0)
+    near_tie = A10DEmitterState(2.0, 0, 0)
+    chained_loss = A10DEmitterState(3.0, 0, 0)
+    candidates[0] = (states[0], farther, near_tie, chained_loss)
+    scores = iter([
+        0.5,  # baseline group score
+        0.5, 0.5, 0.8, 0.8 - 0.9e-12, 0.8 - 1.8e-12,
+        0.8, 0.8, 0.8, 0.8,  # remaining coordinates
+        0.8,  # final group score
+    ])
+    monkeypatch.setattr(front, "_group_score", lambda *args, **kwargs: next(scores))
+    monkeypatch.setattr(front, "_pair_score", lambda *args, **kwargs: 0.5)
+
+    result = optimize_front_joint(
+        measurements=measurements,
+        baseline_states=states,
+        candidate_states=candidates,
+        crossovers=crossovers,
+        max_iterations=1,
+    )
+
+    assert result.proposed_states[0] == farther
+    assert not result.recommendation_ready  # one iteration is deliberately provisional
+    assert not result.converged
