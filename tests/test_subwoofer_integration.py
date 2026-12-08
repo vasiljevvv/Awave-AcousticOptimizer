@@ -151,6 +151,20 @@ def test_subwoofer_optimizer_rejects_disjoint_valid_bins_and_missing_measurement
         )
 
 
+def test_subwoofer_optimizer_does_not_recommend_noop_at_zero_threshold():
+    _, measurements, crossovers, states, candidates = sub_fixture()
+    result = optimize_subwoofer_integration(
+        measurements=measurements,
+        baseline_states=states,
+        candidate_states=candidates,
+        crossovers=crossovers,
+        minimum_score_improvement=0.0,
+    )
+    assert result.proposed_states[6] == states[6]
+    assert result.score_improvement == pytest.approx(0.0)
+    assert not result.recommendation_ready
+
+
 def test_subwoofer_optimizer_requires_baseline_and_unique_candidate_states():
     f, measurements, crossovers, states, candidates = sub_fixture()
     with pytest.raises(ValueError, match="include the current baseline"):
