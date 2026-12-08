@@ -296,3 +296,108 @@ def validate_measurement_set(
         reference_drift_spread_ms=drift_spread,
         common_valid_mask=common_mask_result,
     )
+
+
+@dataclass(frozen=True)
+class SessionComparisonReport:
+    """Whether two independently acquired REW sessions are phase-comparable.
+
+    This is a metadata/grid gate only. It does not claim acoustic repeatability
+    or establish that a shared timing-reference identifier was physically stable.
+    """
+
+    comparable: bool
+    compared_emitters: tuple[int, ...]
+    issues: tuple[ValidationIssue, ...]
+
+    @property
+    def errors(self) -> tuple[ValidationIssue, ...]:
+        return tuple(issue for issue in self.issues if issue.severity == "error")
+
+    def require_comparable(self) -> SessionComparisonReport:
+        if not self.comparable:
+            details = "; ".join(issue.message for issue in self.errors)
+            raise ValueError(f"measurement sessions are not comparable: {details}")
+        return self
+
+
+def compare_measurement_sessions(
+    reference: Mapping[int, MeasurementEvidence],
+    candidate: Mapping[int, MeasurementEvidence],
+) -> SessionComparisonReport:
+    """Fail closed unless two REW sessions share the phase-comparison contract.
+
+    Requires the same physical emitters, unique measurement IDs across sessions,
+    identical per-emitter frequency grids, sample rates, timing-reference IDs and
+    Phase Rotation settings. No phase/time correction or resampling is performed.
+    """
+    if not isinstance(reference, Mapping) or not isinstance(candidate, Mapping):
+        raise TypeError("reference and candidate sessions must be mappings")
+    for label, session in (("reference", reference), ("candidate", candidate)):
+        if not session:
+            raise ValueError(f"{label} session must not be empty")
+        for index, item in session.items():
+            if type(index) is not int or not 0 <= index < 7:
+                raise ValueError(f"{label} session contains an invalid physical emitter index")
+            if not isinstance(item, MeasurementEvidence) or item.emitter_index != index:
+                raise ValueError(f"{label} session evidence does not match emitter key {index}")
+
+    issues: list[ValidationIssue] = []
+    reference_emitters = set(reference)
+    candidate_emitters = set(candidate)
+    if reference_emitters != candidate_emitters:
+        missing = tuple(sorted(reference_emitters ^ candidate_emitters))
+        issues.append(ValidationIssue(
+            "error", "session_emitter_set_mismatch",
+            "sessions do not contain the same physical emitter set", missing,
+        ))
+
+    common = tuple(sorted(reference_emitters & candidate_emitters))
+    all_ids = [item.measurement_id for item in (*reference.values(), *candidate.values())]
+    if len(set(all_ids)) != len(all_ids):
+        issues.append(ValidationIssue(
+            "error", "session_measurement_id_collision",
+            "measurement IDs must be unique across both sessions",
+        ))
+
+    for index in common:
+        left, right = reference[index], candidate[index]
+        if not np.array_equal(left.response.frequency_hz, right.response.frequency_hz):
+            issues.append(ValidationIssue(
+                "error", "session_frequency_grid_mismatch",
+                f"emitter {index} uses different frequency grids across sessions; resampling is disabled",
+                (index,),
+            ))
+        if float(left.sample_rate_hz) != float(right.sample_rate_hz):
+            issues.append(ValidationIssue(
+                "error", "session_sample_rate_mismatch",
+                f"emitter {index} uses different sample rates across sessions", (index,),
+            ))
+        if left.timing_reference_id != right.timing_reference_id:
+            issues.append(ValidationIssue(
+                "error", "session_timing_reference_mismatch",
+                f"emitter {index} does not share the same independent timing reference across sessions",
+                (index,),
+            ))
+        if left.phase_rotation_deg != right.phase_rotation_deg:
+            issues.append(ValidationIssue(
+                "error", "session_phase_rotation_mismatch",
+                f"emitter {index} was measured at different Phase Rotation settings across sessions",
+                (index,),
+            ))
+        if left.response.has_phase != right.response.has_phase:
+            issues.append(ValidationIssue(
+                "error", "session_phase_availability_mismatch",
+                f"emitter {index} has inconsistent phase availability across sessions", (index,),
+            ))
+
+    if not any(issue.severity == "error" for issue in issues):
+        issues.append(ValidationIssue(
+            "warning", "session_comparability_is_not_repeatability",
+            "matching metadata and grids permit numerical comparison but do not prove acoustic or timing repeatability",
+        ))
+    return SessionComparisonReport(
+        comparable=not any(issue.severity == "error" for issue in issues),
+        compared_emitters=common,
+        issues=tuple(issues),
+    )
