@@ -7,21 +7,36 @@ from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
 from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
 from awave_acoustic_optimizer.pair_optimizer import _pair_score, optimize_a10d_pair
 from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
-def _synthetic_validation_evidence(emitter_index=2):
-    from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
+def _synthetic_validation_evidence(emitter_index=2, *, frequency_hz=None, transfer=None):
+    from awave_acoustic_optimizer.alignment import (
+        PhaseRotationValidationEvidence,
+        _PHASE_ROTATION_VALIDATION_ISSUER,
+        _phase_rotation_model_fingerprint,
+    )
 
+    angles = tuple(range(0, 361, 6))
+    frequency = (
+        np.geomspace(80.0, 8000.0, 121)
+        if frequency_hz is None else np.asarray(frequency_hz, dtype=float)
+    )
+    matrix = (
+        np.ones((len(angles), len(frequency)), dtype=complex)
+        if transfer is None else np.asarray(transfer, dtype=complex)
+    )
     return PhaseRotationValidationEvidence(
         run_ids=("synthetic-validation-run-1", "synthetic-validation-run-2"),
         emitter_index=emitter_index,
         reference_emitter_index=1,
-        measured_angles_deg=tuple(range(0, 361, 6)),
-        frequency_bin_count=121,
+        measured_angles_deg=angles,
+        frequency_bin_count=len(frequency),
         sample_rate_hz=48000,
         measurement_ids=tuple(f"synthetic-rew-{i}" for i in range(122)),
+        source_model_sha256=_phase_rotation_model_fingerprint(frequency, angles, matrix),
         max_complex_nrmse=0.0,
         max_magnitude_delta_rms_db=0.0,
         max_phase_delta_rms_deg=0.0,
         conditions_confirmed_by_user=True,
+        _issuer_token=_PHASE_ROTATION_VALIDATION_ISSUER,
     )
 
 def pair_evidence(reference_phase, target_phase, *, clipped=False):
@@ -169,7 +184,7 @@ def test_pair_optimizer_uses_only_validated_frequency_dependent_rotation_model()
     transfer[angles.index(60)] = np.exp(1j * np.deg2rad(phase))
     model = PhaseRotationTransferModel(f, angles, transfer, validated=True,
                                         provenance="synthetic validation fixture",
-                                        validation_evidence=_synthetic_validation_evidence(0))
+                                        validation_evidence=_synthetic_validation_evidence(0, frequency_hz=f, transfer=transfer))
     decision = optimize_a10d_pair(
         reference_emitter_index=1,
         target_emitter_index=0,
