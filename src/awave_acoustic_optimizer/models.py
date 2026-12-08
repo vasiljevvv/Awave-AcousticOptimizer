@@ -89,6 +89,25 @@ class FrequencyResponse:
         return self.phase_deg is not None
 
     @property
+    def wrapped_phase_deg(self) -> np.ndarray:
+        """Return phase in [-180, 180); wrapping does not alter the complex FRF."""
+        if self.phase_deg is None:
+            raise ValueError("wrapped phase unavailable: imported file has no phase column")
+        result = np.remainder(self.phase_deg + 180.0, 360.0) - 180.0
+        result.setflags(write=False)
+        return result
+
+    @property
+    def unwrapped_phase_deg(self) -> np.ndarray:
+        """Return shortest-path phase unwrap; assumes adjacent samples differ by <180°."""
+        if self.phase_deg is None:
+            raise ValueError("unwrapped phase unavailable: imported file has no phase column")
+        wrapped = self.wrapped_phase_deg
+        result = np.rad2deg(np.unwrap(np.deg2rad(wrapped)))
+        result.setflags(write=False)
+        return result
+
+    @property
     def complex_response(self) -> np.ndarray:
         if self.phase_deg is None:
             raise ValueError("complex response unavailable: imported file has no phase column")
