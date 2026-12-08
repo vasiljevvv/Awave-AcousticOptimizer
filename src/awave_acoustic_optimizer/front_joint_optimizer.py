@@ -1,0 +1,260 @@
+"""Joint four-emitter front-stage optimization with accepted-pair safeguards."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Mapping
+
+import numpy as np
+
+from .alignment import PhaseRotationTransferModel, _log_frequency_weights
+from .models import (
+    A10DAcousticCrossoverSet,
+    A10DEmitterState,
+    FrequencyResponse,
+)
+from .validation import (
+    MeasurementEvidence,
+    MeasurementValidationReport,
+    ValidationPolicy,
+    validate_measurement_set,
+)
+from .workflow import CrossoverJunction, CrossoverPair, stage_crossover_junctions
+
+
+FRONT_EMITTERS = (0, 1, 2, 3)
+FRONT_REFERENCE_EMITTER = 1
+FRONT_ADJUSTABLE_EMITTERS = (0, 2, 3)
+FRONT_CROSSOVER_PAIRS = (CrossoverPair(2, 0), CrossoverPair(3, 1))
+PROTECTED_PAIR_IDS = ((0, 1), (2, 3))
+
+
+@dataclass(frozen=True)
+class FrontJointOptimizationResult:
+    """Immutable joint-front proposal; accepted pair-quality floors are preserved."""
+
+    baseline_states: Mapping[int, A10DEmitterState]
+    proposed_states: Mapping[int, A10DEmitterState]
+    baseline_group_score: float
+    proposed_group_score: float
+    group_score_improvement: float
+    baseline_pair_scores: Mapping[tuple[int, int], float]
+    proposed_pair_scores: Mapping[tuple[int, int], float]
+    measured_junctions: Mapping[CrossoverPair, CrossoverJunction]
+    iterations: int
+    recommendation_ready: bool
+    validation: MeasurementValidationReport
+    explanation: str
+
+
+def _pair_score(a: np.ndarray, b: np.ndarray, frequency_hz: np.ndarray) -> float:
+    weights = _log_frequency_weights(frequency_hz)
+    denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
+    if denominator <= 0.0 or not math.isfinite(denominator):
+        raise ValueError("front pair has no usable complex response energy")
+    return min(1.0, max(0.0, float(np.sum(weights * np.square(np.abs(a + b))) / denominator)))
+
+
+def _group_score(
+    responses: Mapping[int, np.ndarray],
+    frequency_hz: np.ndarray,
+    junctions: Mapping[CrossoverPair, CrossoverJunction],
+    crossover_multiplier: float,
+) -> float:
+    weights = _log_frequency_weights(frequency_hz)
+    for junction in junctions.values():
+        distance = np.log2(frequency_hz / junction.frequency_hz)
+        weights *= 1.0 + crossover_multiplier * np.exp(-0.5 * np.square(distance / 0.5))
+    total = sum(responses[index] for index in FRONT_EMITTERS)
+    total_magnitude = sum(np.abs(responses[index]) for index in FRONT_EMITTERS)
+    denominator = float(np.sum(weights * np.square(total_magnitude)))
+    if denominator <= 0.0 or not math.isfinite(denominator):
+        raise ValueError("front group has no usable complex response energy")
+    score = float(np.sum(weights * np.square(np.abs(total))) / denominator)
+    return min(1.0, max(0.0, score))
+
+
+def optimize_front_joint(
+    *,
+    measurements: Mapping[int, MeasurementEvidence],
+    baseline_states: Mapping[int, A10DEmitterState],
+    candidate_states: Mapping[int, tuple[A10DEmitterState, ...] | list[A10DEmitterState]],
+    crossovers: A10DAcousticCrossoverSet,
+    phase_rotation_models: Mapping[int, PhaseRotationTransferModel] | None = None,
+    validation_policy: ValidationPolicy = ValidationPolicy(),
+    minimum_score_improvement: float = 0.005,
+    pair_floor_tolerance: float = 0.0,
+    crossover_multiplier: float = 8.0,
+    max_iterations: int = 8,
+) -> FrontJointOptimizationResult:
+    """Coordinate-search the four-emitter front while protecting accepted pairs.
+
+    The right CDT (emitter 1) is fixed. Emitters 0, 2, and 3 are adjustable.
+    Candidate states are complete absolute DSP states supplied by the caller;
+    no undocumented Delay increment is assumed. The objective uses the measured
+    acoustic junctions for R6-L/CDT-L and R6-R/CDT-R. Missing junctions block
+    optimization rather than falling back to nominal crossover frequencies.
+    """
+    if set(baseline_states) != set(FRONT_EMITTERS):
+        raise ValueError("baseline_states must contain exactly front emitters 0, 1, 2, and 3")
+    if set(candidate_states) != set(FRONT_ADJUSTABLE_EMITTERS):
+        raise ValueError("candidate_states must contain exactly adjustable emitters 0, 2, and 3")
+    if any(not isinstance(state, A10DEmitterState) for state in baseline_states.values()):
+        raise TypeError("all baseline states must be A10DEmitterState instances")
+    for index, candidates in candidate_states.items():
+        if not candidates or any(not isinstance(item, A10DEmitterState) for item in candidates):
+            raise ValueError(f"candidate states for emitter {index} must be a non-empty state sequence")
+        if baseline_states[index] not in candidates:
+            raise ValueError(f"candidate states for emitter {index} must include its current baseline state")
+        if len(set(candidates)) != len(candidates):
+            raise ValueError(f"candidate states for emitter {index} must be unique")
+    if any(state.phase_rotation_deg != 0 for state in baseline_states.values()):
+        raise ValueError("front measurements and baseline states must use Phase Rotation 0°")
+    if type(max_iterations) is not int or max_iterations < 1:
+        raise ValueError("max_iterations must be a positive integer")
+    for name, value in (
+        ("minimum_score_improvement", minimum_score_improvement),
+        ("pair_floor_tolerance", pair_floor_tolerance),
+        ("crossover_multiplier", crossover_multiplier),
+    ):
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value < 0):
+            raise ValueError(f"{name} must be finite and non-negative")
+
+    validation = validate_measurement_set(
+        measurements, required_emitters=FRONT_EMITTERS, policy=validation_policy
+    ).require_valid()
+    frequency = measurements[FRONT_REFERENCE_EMITTER].response.frequency_hz
+    source_responses = {
+        index: measurements[index].response.complex_response for index in FRONT_EMITTERS
+    }
+    for index, response in source_responses.items():
+        if not np.array_equal(frequency, measurements[index].response.frequency_hz):
+            raise ValueError("all front responses must share the same frequency grid")
+        if not np.all(np.isfinite(response.real)) or not np.all(np.isfinite(response.imag)):
+            raise ValueError(f"emitter {index} contains non-finite complex response values")
+
+    junction_result = stage_crossover_junctions(
+        "front_joint",
+        {index: measurements[index].response for index in FRONT_EMITTERS},
+        crossovers,
+    )
+    if any(value is None for value in junction_result.values()):
+        missing = [pair for pair, value in junction_result.items() if value is None]
+        raise ValueError(f"measured acoustic crossover junction not found for pairs: {missing}")
+    junctions = {pair: value for pair, value in junction_result.items() if value is not None}
+
+    models = dict(phase_rotation_models or {})
+    adjusted_cache: dict[tuple[int, A10DEmitterState], np.ndarray] = {}
+    for index, model in models.items():
+        if index not in FRONT_ADJUSTABLE_EMITTERS:
+            raise ValueError("Phase Rotation models may only be supplied for adjustable front emitters")
+        if not model.validated:
+            raise ValueError(f"Phase Rotation model for emitter {index} is not validated")
+        if not np.array_equal(frequency, model.frequency_hz):
+            raise ValueError(f"Phase Rotation model for emitter {index} uses a different frequency grid")
+
+    for index, candidates in candidate_states.items():
+        for state in candidates:
+            if state.phase_rotation_deg != 0 and index not in models:
+                raise ValueError(
+                    f"non-zero Phase Rotation candidate for emitter {index} requires a validated transfer model"
+                )
+
+    def adjusted_response(index: int, state: A10DEmitterState) -> np.ndarray:
+        key = (index, state)
+        if key in adjusted_cache:
+            return adjusted_cache[key]
+        baseline = baseline_states[index]
+        delay_delta_ms = state.delay_ms - baseline.delay_ms
+        response = source_responses[index] * np.exp(-2j * np.pi * frequency * delay_delta_ms / 1000.0)
+        if state.polarity_deg != baseline.polarity_deg:
+            response = -response
+        if state.phase_rotation_deg != 0:
+            response = response * models[index].relative_response(state.phase_rotation_deg)
+        adjusted_cache[key] = response
+        return response
+
+    current_states = {index: baseline_states[index] for index in FRONT_EMITTERS}
+    current_responses = {
+        index: adjusted_response(index, current_states[index]) for index in FRONT_EMITTERS
+    }
+    baseline_group_score = _group_score(
+        current_responses, frequency, junctions, float(crossover_multiplier)
+    )
+    baseline_pair_scores = {
+        pair: _pair_score(current_responses[pair[0]], current_responses[pair[1]], frequency)
+        for pair in PROTECTED_PAIR_IDS
+    }
+    pair_floors = {
+        pair: baseline_pair_scores[pair] for pair in PROTECTED_PAIR_IDS
+    }
+
+    iterations = 0
+    for iteration in range(max_iterations):
+        changed = False
+        for emitter_index in FRONT_ADJUSTABLE_EMITTERS:
+            best_state = current_states[emitter_index]
+            best_score = _group_score(
+                current_responses, frequency, junctions, float(crossover_multiplier)
+            )
+            for candidate in candidate_states[emitter_index]:
+                trial_responses = dict(current_responses)
+                trial_responses[emitter_index] = adjusted_response(emitter_index, candidate)
+                pair_scores = {
+                    pair: _pair_score(trial_responses[pair[0]], trial_responses[pair[1]], frequency)
+                    for pair in PROTECTED_PAIR_IDS
+                }
+                if any(
+                    pair_scores[pair] + pair_floor_tolerance < pair_floors[pair]
+                    for pair in PROTECTED_PAIR_IDS
+                ):
+                    continue
+                score = _group_score(
+                    trial_responses, frequency, junctions, float(crossover_multiplier)
+                )
+                if score > best_score + 1e-12:
+                    best_score = score
+                    best_state = candidate
+            if best_state != current_states[emitter_index]:
+                current_states[emitter_index] = best_state
+                current_responses[emitter_index] = adjusted_response(emitter_index, best_state)
+                changed = True
+        iterations = iteration + 1
+        if not changed:
+            break
+
+    proposed_pair_scores = {
+        pair: _pair_score(current_responses[pair[0]], current_responses[pair[1]], frequency)
+        for pair in PROTECTED_PAIR_IDS
+    }
+    proposed_group_score = _group_score(
+        current_responses, frequency, junctions, float(crossover_multiplier)
+    )
+    improvement = proposed_group_score - baseline_group_score
+    recommendation_ready = improvement >= minimum_score_improvement
+    if recommendation_ready:
+        explanation = (
+            f"Front group score improves by {improvement:.4f}; right CDT remains fixed and "
+            "both accepted pair scores remain above their baseline floors."
+        )
+    else:
+        explanation = (
+            f"Front group improvement {improvement:.4f} is below the required "
+            f"{minimum_score_improvement:.4f}; retain the current front settings."
+        )
+
+    return FrontJointOptimizationResult(
+        baseline_states={index: baseline_states[index] for index in FRONT_EMITTERS},
+        proposed_states={index: current_states[index] for index in FRONT_EMITTERS},
+        baseline_group_score=baseline_group_score,
+        proposed_group_score=proposed_group_score,
+        group_score_improvement=improvement,
+        baseline_pair_scores=baseline_pair_scores,
+        proposed_pair_scores=proposed_pair_scores,
+        measured_junctions=junctions,
+        iterations=iterations,
+        recommendation_ready=recommendation_ready,
+        validation=validation,
+        explanation=explanation,
+    )
