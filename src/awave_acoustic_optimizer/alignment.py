@@ -473,6 +473,14 @@ def optimize_pair(
     crossover anchor must come from the user-declared acoustic crossover
     configuration; it is not inferred from DSP electrical filter settings.
     """
+    if not isinstance(reference, FrequencyResponse) or not isinstance(target, FrequencyResponse):
+        raise TypeError("reference and target must be FrequencyResponse instances")
+    if not isinstance(dsp_profile, DSPProfile):
+        raise TypeError("dsp_profile must be a DSPProfile")
+    if phase_rotation_model is not None and not isinstance(
+        phase_rotation_model, PhaseRotationTransferModel
+    ):
+        raise TypeError("phase_rotation_model must be a PhaseRotationTransferModel or None")
     if not reference.has_phase or not target.has_phase:
         raise ValueError("both REW exports must contain phase; magnitude-only data cannot be aligned")
     f = reference.frequency_hz
