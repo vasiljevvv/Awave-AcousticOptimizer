@@ -326,3 +326,46 @@ def test_invalid_alias_period_is_not_reemitted_in_assessment():
     result = _assess((pair, band, robust))
     assert result.delay_alias_period_ms is None
     assert result.search_span_alias_fraction is None
+
+
+
+def test_robustness_delays_must_belong_to_reported_search_grids():
+    pair, band, robust = _evidence()
+    robust = DelayRobustnessResult(
+        baseline_delay_ms=0.8,
+        refined_grid_delay_ms=0.75,
+        grid_refinement_delta_ms=-0.05,
+        trials_per_noise_level=100,
+        seed=0,
+        noise_results=robust.noise_results,
+    )
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("robustness result is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("changes", [
+    {"percentile_05_delay_ms": -1.1},
+    {"percentile_95_delay_ms": 2.1},
+    {"median_delay_ms": 2.0},
+])
+def test_noise_percentiles_must_stay_inside_tested_delay_grid(changes):
+    pair, band, robust = _evidence()
+    trial = DelayNoiseLevelResult(**{**robust.noise_results[0].__dict__, **changes})
+    robust = DelayRobustnessResult(**{
+        **robust.__dict__, "noise_results": (trial,),
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("robustness result is invalid" in reason for reason in result.reasons)
+
+
+def test_duplicate_phase_noise_levels_are_rejected():
+    pair, band, robust = _evidence()
+    trial = robust.noise_results[0]
+    robust = DelayRobustnessResult(**{
+        **robust.__dict__, "noise_results": (trial, trial),
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("robustness result is invalid" in reason for reason in result.reasons)
