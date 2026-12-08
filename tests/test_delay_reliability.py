@@ -786,3 +786,23 @@ def test_zero_noise_control_is_allowed_alongside_positive_noise():
 
     assert result.status == "supported"
     assert result.diagnostics_complete
+
+
+def test_reliability_accepts_finite_refined_midpoint_at_extreme_delay_scale():
+    pair, band, robust = _evidence()
+    candidates = np.array([-0.5, 0.0, 0.75, 9.0e307, 1.0e308])
+    midpoint = 9.5e307
+    robust = DelayRobustnessResult(
+        baseline_delay_ms=0.75,
+        refined_grid_delay_ms=midpoint,
+        grid_refinement_delta_ms=midpoint - 0.75,
+        trials_per_noise_level=100,
+        seed=0,
+        noise_results=robust.noise_results,
+    )
+
+    result = assess_delay_reliability(pair, band, robust, candidates)
+
+    assert result.status == "caution"
+    assert result.diagnostics_complete
+    assert result.grid_refinement_delta_ms == pytest.approx(midpoint - 0.75)
