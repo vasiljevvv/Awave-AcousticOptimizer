@@ -119,6 +119,10 @@ def optimize_a10d_pair(
         raise ValueError("reference and target emitters must be different")
     if not isinstance(reference_state, A10DEmitterState) or not isinstance(target_state, A10DEmitterState):
         raise TypeError("reference_state and target_state must be A10DEmitterState instances")
+    if phase_rotation_model is not None and not isinstance(
+        phase_rotation_model, PhaseRotationTransferModel
+    ):
+        raise TypeError("phase_rotation_model must be a PhaseRotationTransferModel or None")
     if reference_state.phase_rotation_deg != 0 or target_state.phase_rotation_deg != 0:
         raise ValueError("pair optimization requires a 0-degree Phase Rotation measurement baseline")
     if type(enable_phase_rotation) is not bool or type(enable_all_pass) is not bool:
