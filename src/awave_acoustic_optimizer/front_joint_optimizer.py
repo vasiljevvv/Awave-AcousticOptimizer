@@ -212,6 +212,8 @@ def optimize_front_joint(
             raise ValueError("Phase Rotation models may only be supplied for adjustable front emitters")
         if not model.validated:
             raise ValueError(f"Phase Rotation model for emitter {index} is not validated")
+        if model.validation_evidence.emitter_index != index:
+            raise ValueError(f"Phase Rotation validation evidence belongs to a different emitter than {index}")
         if model.angles_deg != tuple(range(0, 361, 6)):
             raise ValueError(
                 f"Phase Rotation model for emitter {index} must validate all 61 A10D settings"
