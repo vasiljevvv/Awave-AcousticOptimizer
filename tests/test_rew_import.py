@@ -95,3 +95,21 @@ def test_import_rejects_non_positive_linear_pressure_magnitude():
 def test_import_magnitude_unit_must_be_explicitly_supported():
     with pytest.raises(REWImportError, match="magnitude_unit"):
         parse_rew_text("20 1\n40 2\n80 3", magnitude_unit="power")
+
+
+def test_complex_frf_reconstruction_is_invariant_to_full_phase_turns():
+    frequency = np.array([100.0, 200.0, 400.0])
+    magnitude = np.array([-3.0, -6.0, -9.0])
+    base = FrequencyResponse(frequency, magnitude, np.array([-180.0, 0.0, 90.0]))
+    unwrapped = FrequencyResponse(
+        frequency, magnitude, np.array([540.0, 720.0, 810.0])
+    )
+    assert np.allclose(base.complex_response, unwrapped.complex_response, atol=1e-14)
+
+
+def test_complex_frf_reconstruction_rejects_unresolvable_phase_cycle_count():
+    frequency = np.array([100.0, 200.0, 400.0])
+    with pytest.raises(ValueError, match="2\^52 cycles"):
+        FrequencyResponse(
+            frequency, np.zeros(3), np.array([0.0, 360.0 * (2.0 ** 53), 0.0])
+        )
