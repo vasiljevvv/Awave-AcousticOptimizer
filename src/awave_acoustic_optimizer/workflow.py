@@ -199,7 +199,11 @@ def find_measured_acoustic_junction(
     candidates: list[tuple[float, float, float, float, float]] = []
     for left, right in zip(indices[:-1], indices[1:]):
         y0, y1 = difference[left], difference[right]
-        if y0 == 0.0:
+        if y0 == 0.0 and y1 == 0.0:
+            # Coincident curves over an interval do not define a unique
+            # junction frequency.
+            continue
+        elif y0 == 0.0:
             fraction = 0.0
         elif y1 == 0.0:
             fraction = 1.0
