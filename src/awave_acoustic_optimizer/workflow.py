@@ -200,6 +200,26 @@ class CrossoverJunction:
     hint_offset_octaves: float
 
 
+def _log2_frequency_offset(frequency_hz: np.ndarray, anchor_hz: float) -> np.ndarray:
+    """Compute log2(frequency/anchor) without close-bin cancellation."""
+    frequency = np.asarray(frequency_hz, dtype=np.float64)
+    result = np.empty_like(frequency)
+    above = frequency >= anchor_hz
+    relative = np.empty_like(frequency)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        relative[above] = (frequency[above] - anchor_hz) / anchor_hz
+        relative[~above] = (anchor_hz - frequency[~above]) / frequency[~above]
+    finite = np.isfinite(relative)
+    result[above & finite] = np.log1p(relative[above & finite]) / math.log(2.0)
+    result[~above & finite] = -np.log1p(relative[~above & finite]) / math.log(2.0)
+    fallback = ~finite
+    if np.any(fallback):
+        result[fallback] = np.log2(frequency[fallback]) - math.log2(anchor_hz)
+    if not np.all(np.isfinite(result)):
+        raise ValueError("frequency-to-anchor octave distance is not numerically representable")
+    return result
+
+
 def find_measured_acoustic_junction(
     low_band: FrequencyResponse,
     high_band: FrequencyResponse,
@@ -228,7 +248,7 @@ def find_measured_acoustic_junction(
         raise ValueError("junction hint and search width must be finite and positive")
 
     f = low_band.frequency_hz
-    log_distance = np.abs(np.log2(f) - math.log2(hint_frequency_hz))
+    log_distance = np.abs(_log2_frequency_offset(f, hint_frequency_hz))
     mask = log_distance <= search_half_width_octaves
     indices = np.flatnonzero(mask)
     if len(indices) < 2:
@@ -277,7 +297,9 @@ def find_measured_acoustic_junction(
             log_interval = float(np.log(f[right]) - np.log(f[left]))
             crossing_log_hz = float(np.log(f[left]) + fraction * log_interval)
             crossing_hz = float(np.exp(crossing_log_hz))
-        crossing_log_hz = float(np.log(crossing_hz))
+        offset = float(_log2_frequency_offset(
+            np.asarray([crossing_hz], dtype=np.float64), hint_frequency_hz
+        )[0])
         low_level = float(
             (1.0 - fraction) * low_band.magnitude_db[left]
             + fraction * low_band.magnitude_db[right]
@@ -286,7 +308,6 @@ def find_measured_acoustic_junction(
             (1.0 - fraction) * high_band.magnitude_db[left]
             + fraction * high_band.magnitude_db[right]
         )
-        offset = float(crossing_log_hz / math.log(2.0) - math.log2(hint_frequency_hz))
         candidates.append((abs(offset), crossing_hz, low_level, high_level, float(f[left]), offset))
     if not candidates:
         return None
