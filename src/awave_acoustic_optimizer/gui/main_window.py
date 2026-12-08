@@ -1338,6 +1338,7 @@ class MainWindow(QMainWindow):
                 emitter_name=EMITTER_NAMES[emitter_index],
                 sample_rate_hz=sample_rates[0],
                 magnitude_tolerance_db=tolerance,
+                conditions_confirmed_by_user=self.rotation_confirm.isChecked(),
                 measurement_sources=sources,
             )
         except (TypeError, ValueError) as exc:
