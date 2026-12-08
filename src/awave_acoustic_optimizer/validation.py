@@ -556,6 +556,12 @@ def compare_measurement_sessions(
                 f"emitter {index} was measured at different Phase Rotation settings across sessions",
                 (index,),
             ))
+        if not left.response.has_phase or not right.response.has_phase:
+            issues.append(ValidationIssue(
+                "error", "session_phase_missing",
+                f"emitter {index} lacks phase data in at least one session; phase comparison is blocked",
+                (index,),
+            ))
         if left.response.has_phase != right.response.has_phase:
             issues.append(ValidationIssue(
                 "error", "session_phase_availability_mismatch",
