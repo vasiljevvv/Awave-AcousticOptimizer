@@ -1027,3 +1027,22 @@ def test_phase_rotation_application_rejects_lossy_or_non_numeric_response(respon
     )
     with pytest.raises(ValueError, match="numeric real/complex array"):
         apply_phase_rotation_transfer(response, model, 6)
+
+
+
+def test_scaled_complex_sum_avoids_intermediate_overflow_and_accepts_zero():
+    from awave_acoustic_optimizer.alignment import scaled_complex_sum
+
+    large = np.full(3, 1e308 + 0j)
+    result = scaled_complex_sum((large, large, -large))
+    np.testing.assert_allclose(result, large, rtol=1e-15)
+    zero = scaled_complex_sum((np.zeros(3, dtype=complex),) * 4)
+    np.testing.assert_array_equal(zero, np.zeros(3, dtype=complex))
+
+
+def test_scaled_complex_sum_rejects_unrepresentable_final_result():
+    from awave_acoustic_optimizer.alignment import scaled_complex_sum
+
+    large = np.full(3, 1e308 + 0j)
+    with pytest.raises(ValueError, match="coherent sum exceeds float64 representability"):
+        scaled_complex_sum((large, large))
