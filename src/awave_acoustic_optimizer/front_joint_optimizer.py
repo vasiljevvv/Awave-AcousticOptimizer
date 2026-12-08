@@ -8,6 +8,7 @@ from typing import Mapping
 import numpy as np
 
 from .alignment import PhaseRotationTransferModel, _log_frequency_weights
+from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
@@ -45,6 +46,9 @@ class FrontJointOptimizationResult:
     recommendation_ready: bool
     validation: MeasurementValidationReport
     explanation: str
+    exploratory_all_pass_emitter_index: int | None = None
+    exploratory_all_pass_setting: A10DAllPassSetting | None = None
+    exploratory_all_pass_score: float | None = None
 
 
 def _pair_score(a: np.ndarray, b: np.ndarray, frequency_hz: np.ndarray) -> float:
@@ -86,6 +90,8 @@ def optimize_front_joint(
     pair_floor_tolerance: float = 0.0,
     crossover_multiplier: float = 8.0,
     max_iterations: int = 8,
+    enable_all_pass: bool = False,
+    all_pass_candidates: tuple[A10DAllPassSetting, ...] | list[A10DAllPassSetting] = (),
 ) -> FrontJointOptimizationResult:
     """Coordinate-search the four-emitter front while protecting accepted pairs.
 
@@ -95,6 +101,18 @@ def optimize_front_joint(
     acoustic junctions for R6-L/CDT-L and R6-R/CDT-R. Missing junctions block
     optimization rather than falling back to nominal crossover frequencies.
     """
+    if type(enable_all_pass) is not bool:
+        raise TypeError("enable_all_pass must be boolean")
+    ap_items = tuple(all_pass_candidates)
+    if not enable_all_pass and ap_items:
+        raise ValueError("All-Pass candidates supplied while All-Pass optimization is disabled")
+    if enable_all_pass and not ap_items:
+        raise ValueError("All-Pass is enabled but no explicit candidate settings were supplied")
+    if any(not isinstance(item, A10DAllPassSetting) for item in ap_items):
+        raise TypeError("all_pass_candidates must contain A10DAllPassSetting instances")
+    if len(set(ap_items)) != len(ap_items):
+        raise ValueError("All-Pass candidate settings must be unique")
+
     if set(baseline_states) != set(FRONT_EMITTERS):
         raise ValueError("baseline_states must contain exactly front emitters 0, 1, 2, and 3")
     if set(candidate_states) != set(FRONT_ADJUSTABLE_EMITTERS):
@@ -272,6 +290,42 @@ def optimize_front_joint(
             f"{minimum_score_improvement:.4f}; retain the current front settings."
         )
 
+    ap_emitter = None
+    ap_setting = None
+    ap_score = None
+    if enable_all_pass and not recommendation_ready:
+        best_ap_score = proposed_group_score
+        for emitter_index in FRONT_ADJUSTABLE_EMITTERS:
+            sample_rate_hz = measurements[emitter_index].sample_rate_hz
+            for setting in ap_items:
+                trial = dict(current_responses)
+                trial[emitter_index] = current_responses[emitter_index] * evaluate_a10d_all_pass(
+                    frequency, setting, sample_rate_hz
+                )
+                pair_scores = {
+                    pair: _pair_score(trial[pair[0]], trial[pair[1]], frequency)
+                    for pair in PROTECTED_PAIR_IDS
+                }
+                if any(pair_scores[pair] + pair_floor_tolerance < pair_floors[pair]
+                       for pair in PROTECTED_PAIR_IDS):
+                    continue
+                score = _group_score(trial, frequency, junctions, float(crossover_multiplier))
+                if score > best_ap_score + 1e-12:
+                    best_ap_score = score
+                    ap_emitter = emitter_index
+                    ap_setting = setting
+        if ap_setting is not None:
+            ap_score = best_ap_score
+            explanation += (
+                f" Exploratory All-Pass on emitter {ap_emitter} raises the mathematical "
+                f"front score to {ap_score:.4f}; protected pair floors are preserved. "
+                "This is not a hardware recommendation: A10D All-Pass behavior and limits "
+                "remain unvalidated. Last-resort candidate only."
+            )
+            recommendation_ready = False
+        else:
+            explanation += " All-Pass fallback was checked; no candidate improved the primary result."
+
     return FrontJointOptimizationResult(
         baseline_states={index: baseline_states[index] for index in FRONT_EMITTERS},
         proposed_states={index: current_states[index] for index in FRONT_EMITTERS},
@@ -285,4 +339,7 @@ def optimize_front_joint(
         recommendation_ready=recommendation_ready,
         validation=validation,
         explanation=explanation,
+        exploratory_all_pass_emitter_index=ap_emitter,
+        exploratory_all_pass_setting=ap_setting,
+        exploratory_all_pass_score=ap_score,
     )

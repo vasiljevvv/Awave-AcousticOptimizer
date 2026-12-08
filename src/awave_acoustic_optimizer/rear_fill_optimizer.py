@@ -9,6 +9,7 @@ from typing import Mapping
 import numpy as np
 
 from .alignment import PhaseRotationTransferModel, _log_frequency_weights
+from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DEmitterState
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
@@ -75,6 +76,9 @@ class RearFillOptimizationResult:
     validation: MeasurementValidationReport
     policy: RearFillPolicy
     explanation: str
+    exploratory_all_pass_emitter_index: int | None = None
+    exploratory_all_pass_setting: A10DAllPassSetting | None = None
+    exploratory_all_pass_score: float | None = None
 
 
 def _coherent_score(
@@ -125,6 +129,8 @@ def optimize_rear_fill(
     phase_rotation_models: Mapping[int, PhaseRotationTransferModel] | None = None,
     validation_policy: ValidationPolicy = ValidationPolicy(),
     maximum_candidate_combinations: int = 100_000,
+    enable_all_pass: bool = False,
+    all_pass_candidates: tuple[A10DAllPassSetting, ...] | list[A10DAllPassSetting] = (),
 ) -> RearFillOptimizationResult:
     """Exhaustively compare rear L/R candidates while holding front and sub fixed.
 
@@ -132,6 +138,18 @@ def optimize_rear_fill(
     user inputs. The algorithm does not infer a preferred rear level from
     music genre, vehicle geometry, or generic surround-audio conventions.
     """
+    if type(enable_all_pass) is not bool:
+        raise TypeError("enable_all_pass must be boolean")
+    ap_items = tuple(all_pass_candidates)
+    if not enable_all_pass and ap_items:
+        raise ValueError("All-Pass candidates supplied while All-Pass optimization is disabled")
+    if enable_all_pass and not ap_items:
+        raise ValueError("All-Pass is enabled but no explicit candidate settings were supplied")
+    if any(not isinstance(item, A10DAllPassSetting) for item in ap_items):
+        raise TypeError("all_pass_candidates must contain A10DAllPassSetting instances")
+    if len(set(ap_items)) != len(ap_items):
+        raise ValueError("All-Pass candidate settings must be unique")
+
     if not isinstance(policy, RearFillPolicy):
         raise TypeError("policy must be an explicit RearFillPolicy")
     if set(baseline_states) != set(ALL_SYSTEM_EMITTERS):
@@ -272,6 +290,48 @@ def optimize_rear_fill(
             "no DSP change is recommended."
         )
 
+    ap_emitter = None
+    ap_setting = None
+    ap_score = None
+    if enable_all_pass and not recommendation_ready:
+        best_ap_score = best_metrics.combined_system_score if best_feasible else -math.inf
+        for emitter_index in REAR_EMITTERS:
+            trial_base = dict(source_responses)
+            for idx in REAR_EMITTERS:
+                state = best_states[idx]
+                base_state = baseline_states[idx]
+                delta_ms = state.delay_ms - base_state.delay_ms
+                trial_base[idx] = source_responses[idx] * np.exp(
+                    -2j * np.pi * frequency * delta_ms / 1000.0
+                )
+                if state.polarity_deg != base_state.polarity_deg:
+                    trial_base[idx] = -trial_base[idx]
+                if state.phase_rotation_deg != 0:
+                    trial_base[idx] *= models[idx].relative_response(state.phase_rotation_deg)
+            sample_rate_hz = measurements[emitter_index].sample_rate_hz
+            for setting in ap_items:
+                trial = dict(trial_base)
+                trial[emitter_index] = trial_base[emitter_index] * evaluate_a10d_all_pass(
+                    frequency, setting, sample_rate_hz
+                )
+                metrics = _rear_fill_metrics(trial, frequency)
+                if not within_policy(metrics):
+                    continue
+                if metrics.combined_system_score > best_ap_score + 1e-12:
+                    best_ap_score = metrics.combined_system_score
+                    ap_emitter = emitter_index
+                    ap_setting = setting
+        if ap_setting is not None:
+            ap_score = best_ap_score
+            explanation += (
+                f" Exploratory All-Pass on rear emitter {ap_emitter} raises the mathematical "
+                f"system score to {ap_score:.4f} within the user policy. "
+                "It is not a hardware recommendation. Last-resort candidate only."
+            )
+            recommendation_ready = False
+        else:
+            explanation += " All-Pass fallback was checked; no candidate improved the primary result."
+
     return RearFillOptimizationResult(
         baseline_states={index: baseline_states[index] for index in ALL_SYSTEM_EMITTERS},
         proposed_states=best_states,
@@ -283,4 +343,7 @@ def optimize_rear_fill(
         validation=validation,
         policy=policy,
         explanation=explanation,
+        exploratory_all_pass_emitter_index=ap_emitter,
+        exploratory_all_pass_setting=ap_setting,
+        exploratory_all_pass_score=ap_score,
     )

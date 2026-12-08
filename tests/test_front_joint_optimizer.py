@@ -213,3 +213,24 @@ def test_front_joint_optimizer_rejects_disjoint_valid_bins():
             measurements=measurements, baseline_states=states,
             candidate_states=candidates, crossovers=crossovers,
         )
+
+def test_front_all_pass_is_opt_in_and_never_hardware_ready():
+    from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
+
+    _, measurements, crossovers, states, candidates = front_fixture()
+    setting = A10DAllPassSetting(2, 400.0, 0.707)
+    with pytest.raises(ValueError, match="disabled"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+            all_pass_candidates=(setting,),
+        )
+    result = optimize_front_joint(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+        enable_all_pass=True, all_pass_candidates=(setting,),
+    )
+    assert result.exploratory_all_pass_setting is None
+    assert not result.recommendation_ready
+    assert "All-Pass fallback was checked" in result.explanation
+

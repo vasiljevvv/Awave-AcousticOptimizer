@@ -8,6 +8,7 @@ from typing import Mapping
 import numpy as np
 
 from .alignment import PhaseRotationTransferModel, _log_frequency_weights
+from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DAcousticCrossoverSet, A10DEmitterState, FrequencyResponse
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
@@ -36,6 +37,8 @@ class SubwooferIntegrationResult:
     recommendation_ready: bool
     validation: MeasurementValidationReport
     explanation: str
+    exploratory_all_pass_setting: A10DAllPassSetting | None = None
+    exploratory_all_pass_score: float | None = None
 
 
 def _integration_score(
@@ -68,6 +71,8 @@ def optimize_subwoofer_integration(
     minimum_score_improvement: float = 0.005,
     pair_floor_tolerance: float = 0.0,
     crossover_multiplier: float = 8.0,
+    enable_all_pass: bool = False,
+    all_pass_candidates: tuple[A10DAllPassSetting, ...] | list[A10DAllPassSetting] = (),
 ) -> SubwooferIntegrationResult:
     """Optimize one physical subwoofer against the already accepted front.
 
@@ -76,6 +81,18 @@ def optimize_subwoofer_integration(
     sub-to-midbass junctions must exist. Pair scores for sub↔R6-L and
     sub↔R6-R may not fall below their current baseline values.
     """
+    if type(enable_all_pass) is not bool:
+        raise TypeError("enable_all_pass must be boolean")
+    ap_items = tuple(all_pass_candidates)
+    if not enable_all_pass and ap_items:
+        raise ValueError("All-Pass candidates supplied while All-Pass optimization is disabled")
+    if enable_all_pass and not ap_items:
+        raise ValueError("All-Pass is enabled but no explicit candidate settings were supplied")
+    if any(not isinstance(item, A10DAllPassSetting) for item in ap_items):
+        raise TypeError("all_pass_candidates must contain A10DAllPassSetting instances")
+    if len(set(ap_items)) != len(ap_items):
+        raise ValueError("All-Pass candidate settings must be unique")
+
     if set(baseline_states) != set(SUB_FRONT_EMITTERS):
         raise ValueError("baseline_states must contain exactly emitters 0, 1, 2, 3, and 6")
     if any(not isinstance(state, A10DEmitterState) for state in baseline_states.values()):
@@ -203,6 +220,38 @@ def optimize_subwoofer_integration(
             f"{minimum_score_improvement:.4f}; retain the current subwoofer settings."
         )
 
+    ap_setting = None
+    ap_score = None
+    if enable_all_pass and not recommendation_ready:
+        current_sub = adjusted_cache[best_state]
+        best_ap_score = best_score
+        sample_rate_hz = measurements[SUBWOOFER_EMITTER].sample_rate_hz
+        for setting in ap_items:
+            trial_sub = current_sub * evaluate_a10d_all_pass(frequency, setting, sample_rate_hz)
+            pair_scores = {
+                pair: _pair_score(trial_sub, source_responses[pair[1]], frequency)
+                for pair in SUB_PROTECTED_PAIRS
+            }
+            if any(pair_scores[pair] + pair_floor_tolerance < baseline_pair_scores[pair]
+                   for pair in SUB_PROTECTED_PAIRS):
+                continue
+            score = _integration_score(
+                front_sum, trial_sub, frequency, junctions, float(crossover_multiplier)
+            )
+            if score > best_ap_score + 1e-12:
+                best_ap_score = score
+                ap_setting = setting
+        if ap_setting is not None:
+            ap_score = best_ap_score
+            explanation += (
+                f" An exploratory All-Pass candidate raises the front+sub mathematical "
+                f"score to {ap_score:.4f}; both sub-to-midbass pair floors are preserved. "
+                "It is not a hardware recommendation. Last-resort candidate only."
+            )
+            recommendation_ready = False
+        else:
+            explanation += " All-Pass fallback was checked; no candidate improved the primary result."
+
     proposed_states = {index: baseline_states[index] for index in SUB_FRONT_EMITTERS}
     proposed_states[SUBWOOFER_EMITTER] = best_state
     return SubwooferIntegrationResult(
@@ -217,4 +266,6 @@ def optimize_subwoofer_integration(
         recommendation_ready=recommendation_ready,
         validation=validation,
         explanation=explanation,
+        exploratory_all_pass_setting=ap_setting,
+        exploratory_all_pass_score=ap_score,
     )

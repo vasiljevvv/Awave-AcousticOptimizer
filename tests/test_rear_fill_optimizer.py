@@ -171,3 +171,24 @@ def test_rear_fill_rejects_disjoint_bins_missing_emitters_and_large_search_grid(
             measurements=clean, baseline_states=states,
             candidate_states=many, policy=policy,
         )
+
+def test_rear_all_pass_is_opt_in_and_preserves_user_policy():
+    from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
+
+    _, measurements, states, candidates, policy = rear_fixture()
+    setting = A10DAllPassSetting(2, 1000.0, 0.707)
+    with pytest.raises(ValueError, match="disabled"):
+        optimize_rear_fill(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, policy=policy,
+            all_pass_candidates=(setting,),
+        )
+    result = optimize_rear_fill(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, policy=policy,
+        enable_all_pass=True, all_pass_candidates=(setting,),
+    )
+    assert result.exploratory_all_pass_setting is None
+    assert not result.recommendation_ready
+    assert "All-Pass fallback was checked" in result.explanation
+
