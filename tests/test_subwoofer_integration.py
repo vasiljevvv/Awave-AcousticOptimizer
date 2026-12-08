@@ -9,7 +9,7 @@ from awave_acoustic_optimizer.models import (
     EmitterAcousticCrossover,
     FrequencyResponse,
 )
-from awave_acoustic_optimizer.subwoofer_integration import optimize_subwoofer_integration
+from awave_acoustic_optimizer.subwoofer_integration import _integration_score, optimize_subwoofer_integration
 from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
 from awave_acoustic_optimizer.workflow import CrossoverPair
 
@@ -209,3 +209,13 @@ def test_subwoofer_equal_score_candidates_use_baseline_nearest_state_not_input_o
         ))
     assert results[0].proposed_states[6] == nearer
     assert results[1].proposed_states[6] == nearer
+
+
+@pytest.mark.parametrize("scale", [1e300, 1e-300])
+def test_subwoofer_integration_score_survives_extreme_common_scale(scale):
+    frequency = np.geomspace(30.0, 250.0, 121)
+    phase = np.linspace(0.0, 2.0, len(frequency))
+    front = np.exp(1j * phase) * scale
+    sub = np.exp(1j * (phase + 0.5)) * scale
+    score = _integration_score(front, sub, frequency, {}, 8.0)
+    assert np.isfinite(score) and 0.0 <= score <= 1.0
