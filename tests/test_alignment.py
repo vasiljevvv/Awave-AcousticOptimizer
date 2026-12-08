@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from awave_acoustic_optimizer.models import FrequencyResponse
 from awave_acoustic_optimizer.alignment import (
     PhaseRotationTransferModel,
     apply_phase_rotation_transfer,
@@ -758,3 +759,21 @@ def test_unvalidated_phase_rotation_model_may_have_empty_provenance():
     model = PhaseRotationTransferModel(f, (0, 6), transfer)
     assert not model.validated
     assert model.provenance == ""
+
+
+
+def test_pair_optimizer_uses_canonical_positive_delay_on_symmetric_tie(monkeypatch):
+    import awave_acoustic_optimizer.alignment as alignment
+
+    f = np.array([100.0, 200.0, 300.0])
+    reference = FrequencyResponse(f, np.zeros(3), np.zeros(3))
+    target = FrequencyResponse(f, np.zeros(3), np.zeros(3))
+    monkeypatch.setattr(
+        alignment, "delay_phase_transfer",
+        lambda frequency, delay: np.ones(3, dtype=complex)
+        if abs(delay) == 1.0 else np.full(3, 1j, dtype=complex),
+    )
+    result = alignment.optimize_pair(
+        reference, target, delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
+    )
+    assert result.delay_correction_ms == pytest.approx(1.0)
