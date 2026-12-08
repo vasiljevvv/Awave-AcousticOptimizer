@@ -213,6 +213,13 @@ class MeasurementValidationReport:
         has_errors = any(issue.severity == "error" for issue in issues)
         if self.valid == has_errors:
             raise ValueError("report valid flag must agree with error issue severity")
+        if self.valid and (
+            self.common_valid_bin_count == 0
+            or self.common_timing_reference_id is None
+        ):
+            raise ValueError(
+                "a valid measurement report requires common valid bins and a shared timing reference"
+            )
         object.__setattr__(self, "required_emitters", required)
         object.__setattr__(self, "issues", issues)
         object.__setattr__(self, "common_frequency_band_hz", band)
@@ -455,6 +462,8 @@ class SessionComparisonReport:
         has_errors = any(issue.severity == "error" for issue in issues)
         if self.comparable == has_errors:
             raise ValueError("session comparable flag must agree with error issue severity")
+        if self.comparable and not emitters:
+            raise ValueError("a comparable session report requires at least one common emitter")
         object.__setattr__(self, "compared_emitters", emitters)
         object.__setattr__(self, "issues", issues)
 
