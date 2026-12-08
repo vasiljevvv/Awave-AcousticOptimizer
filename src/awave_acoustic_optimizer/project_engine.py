@@ -140,7 +140,7 @@ class StageAcceptance:
     result_summary: str
     user_confirmed: bool = True
     evidence_fingerprints: tuple[tuple[int, str], ...] | None = None
-    provenance_status: str | None = None
+    provenance_status: str = "verified"
 
     def __post_init__(self) -> None:
         if not isinstance(self.stage_id, str):
@@ -158,9 +158,6 @@ class StageAcceptance:
         object.__setattr__(self, "measurement_ids", measurement_ids)
         object.__setattr__(self, "evidence_fingerprints", evidence_fingerprints)
         status = self.provenance_status
-        if status is None:
-            status = "verified" if evidence_fingerprints is not None else "legacy_unverified"
-            object.__setattr__(self, "provenance_status", status)
         if status not in ("verified", "legacy_unverified"):
             raise ValueError("provenance_status must be 'verified' or 'legacy_unverified'")
         if (status == "verified") != (evidence_fingerprints is not None):
