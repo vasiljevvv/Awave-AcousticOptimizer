@@ -77,6 +77,7 @@ def complex_float_array(values: object, label: str) -> np.ndarray:
     except (OverflowError, TypeError, ValueError) as exc:
         raise ValueError(f"{label} cannot be represented as complex128") from exc
 
+
 def scale_complex_arrays(
     values: object, label: str
 ) -> tuple[float, tuple[np.ndarray, ...]]:
