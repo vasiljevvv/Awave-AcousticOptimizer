@@ -501,3 +501,29 @@ def test_measurement_validation_fails_closed_when_drift_spread_overflows_float64
     assert "reference_drift_spread_unrepresentable" in {
         issue.code for issue in report.errors
     }
+
+
+
+@pytest.mark.parametrize("count,band,timing,mask", [
+    (0, None, "external-ref", None),
+    (3, (100.0, 1000.0), None, np.array([True, True, True])),
+])
+def test_validation_report_cannot_qualify_without_common_bins_and_timing_reference(
+    count, band, timing, mask
+):
+    with pytest.raises(ValueError, match="requires common valid bins and a shared timing reference"):
+        MeasurementValidationReport(
+            required_emitters=(0, 1),
+            valid=True,
+            issues=(),
+            common_frequency_band_hz=band,
+            common_valid_bin_count=count,
+            common_timing_reference_id=timing,
+            reference_drift_spread_ms=None,
+            common_valid_mask=mask,
+        )
+
+
+def test_comparable_session_report_requires_at_least_one_common_emitter():
+    with pytest.raises(ValueError, match="at least one common emitter"):
+        SessionComparisonReport(True, (), ())
