@@ -220,8 +220,8 @@ def test_band_sensitivity_rejects_non_real_crossover_anchor(anchor):
 
 
 def test_band_sensitivity_handles_finite_complex_components_with_overflowing_hypot():
-    frequency = np.geomspace(80.0, 16000.0,  nine := 9)
-    large = np.full(nine, complex(1.7e308, 1.7e308))
+    frequency = np.geomspace(80.0, 16000.0, 9)
+    large = np.full(9, complex(1.7e308, 1.7e308))
     result = analyze_delay_band_sensitivity(
         frequency, large, large, np.array([0.0, 0.5])
     )
