@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QProgressBar,
     QInputDialog,
+    QTabWidget,
 )
 
 from ..models import (
@@ -400,7 +401,8 @@ class MainWindow(QMainWindow):
         self.measurement_table.verticalHeader().setVisible(False)
         layout.addWidget(self.measurement_table, 1)
 
-        graphs = QHBoxLayout()
+        self.graph_tabs = QTabWidget()
+        self.graph_tabs.setObjectName("MeasurementGraphTabs")
         self.magnitude_plot = pg.PlotWidget(background="#101720")
         self.magnitude_plot.setObjectName("FrequencyPlot")
         self.magnitude_plot.setMinimumHeight(230)
@@ -412,9 +414,23 @@ class MainWindow(QMainWindow):
         self.phase_plot.setMinimumHeight(230)
         self.phase_plot.setLabel("left", "Phase", units="°", **{"color": "#c3d2e1", "font-size": "10pt"})
         self.phase_plot.setLabel("bottom", "Frequency", units="Hz", **{"color": "#c3d2e1", "font-size": "10pt"})
+        self.impulse_plot = pg.PlotWidget(background="#101720")
+        self.impulse_plot.setObjectName("ImpulsePlot")
+        self.impulse_plot.setMinimumHeight(230)
+        self.impulse_plot.setLabel("left", "Amplitude", units="%", **{"color": "#c3d2e1", "font-size": "10pt"})
+        self.impulse_plot.setLabel("bottom", "Time", units="ms", **{"color": "#c3d2e1", "font-size": "10pt"})
+        self.impulse_plot.setTitle("Импульсная характеристика — загрузите измерение из REW", color="#d6a85b")
+        self.graph_tabs.addTab(self.magnitude_plot, "АЧХ")
+        self.graph_tabs.addTab(self.impulse_plot, "Импульс")
+        self.graph_tabs.addTab(self.phase_plot, "Фаза")
         self._plot_response_data = None
+        self._plot_impulse_data = None
         self._plot_cursor_lines = {}
-        for plot_name, plot in (("magnitude", self.magnitude_plot), ("phase", self.phase_plot)):
+        for plot_name, plot in (
+            ("magnitude", self.magnitude_plot),
+            ("impulse", self.impulse_plot),
+            ("phase", self.phase_plot),
+        ):
             plot.getAxis("left").setPen("#435367")
             plot.getAxis("bottom").setPen("#435367")
             plot.getAxis("left").setTextPen("#aebfd0")
@@ -432,9 +448,7 @@ class MainWindow(QMainWindow):
             plot.scene().sigMouseMoved.connect(
                 lambda position, source=plot_name: self._on_plot_mouse_moved(position, source)
             )
-        graphs.addWidget(self.magnitude_plot)
-        graphs.addWidget(self.phase_plot)
-        layout.addLayout(graphs, 2)
+        layout.addWidget(self.graph_tabs, 2)
 
         self.plot_cursor_readout = QLabel(
             "Курсор: наведите на график для чтения ближайшей точки измерения"
