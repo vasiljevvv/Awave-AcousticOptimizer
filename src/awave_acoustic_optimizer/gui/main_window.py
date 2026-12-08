@@ -1,0 +1,695 @@
+"""Qt desktop shell for project, crossover, REW import, and report workflows."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pyqtgraph as pg
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+    QHeaderView,
+)
+
+from ..models import (
+    A10DAcousticCrossoverSet,
+    A10DEmitterState,
+    AcousticFilterEdge,
+    EmitterAcousticCrossover,
+)
+from ..project_engine import ProjectEngine
+from ..reporting import build_project_report, render_markdown_report, save_report
+from ..rew_import import load_rew_text
+from ..validation import MeasurementEvidence
+from ..workflow import STAGED_ALIGNMENT_PLAN, get_stage
+
+
+EMITTER_NAMES = (
+    "CDT ES-02A — левый",
+    "CDT ES-02A — правый (опора)",
+    "Best Balance R6 — левый",
+    "Best Balance R6 — правый",
+    "Tonemix ICN-6MW — левый",
+    "Tonemix ICN-6MW — правый",
+    "Recoil PW10D2 — сабвуфер (7+8)",
+)
+DSP_OUTPUTS = ((1,), (2,), (3,), (4,), (5,), (6,), (7, 8))
+
+
+def _readonly_item(value: str) -> QTableWidgetItem:
+    item = QTableWidgetItem(value)
+    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+    return item
+
+
+def _spinbox(minimum: float, maximum: float, value: float, decimals: int = 1) -> QDoubleSpinBox:
+    control = QDoubleSpinBox()
+    control.setRange(minimum, maximum)
+    control.setDecimals(decimals)
+    control.setValue(value)
+    control.setKeyboardTracking(False)
+    return control
+
+
+class NewProjectDialog(QDialog):
+    """Create a project only after the user confirms the current DSP baseline."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Новый проект Awave AcousticOptimizer")
+        self.resize(760, 500)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Название проекта"))
+        self.name_edit = QLineEdit("Awave A10D — акустическая настройка")
+        layout.addWidget(self.name_edit)
+
+        layout.addWidget(QLabel("Текущие настройки DSP A10D"))
+        self.table = QTableWidget(7, 5)
+        self.table.setHorizontalHeaderLabels(
+            ["Физический излучатель", "Выходы", "Delay, ms", "Polarity", "Phase Rotation"]
+        )
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        for index in range(7):
+            self.table.setItem(index, 0, _readonly_item(EMITTER_NAMES[index]))
+            self.table.setItem(index, 1, _readonly_item("+".join(map(str, DSP_OUTPUTS[index]))))
+            delay = _spinbox(0.0, 15.0, 0.0, 3)
+            polarity = QComboBox()
+            polarity.addItems(["0°", "180°"])
+            rotation = QSpinBox()
+            rotation.setRange(0, 360)
+            rotation.setSingleStep(6)
+            rotation.setValue(0)
+            self.table.setCellWidget(index, 2, delay)
+            self.table.setCellWidget(index, 3, polarity)
+            self.table.setCellWidget(index, 4, rotation)
+        self.table.verticalHeader().setVisible(False)
+        layout.addWidget(self.table)
+
+        self.confirm = QCheckBox(
+            "Подтверждаю: значения выше соответствуют фактическим настройкам DSP."
+        )
+        layout.addWidget(self.confirm)
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.ok_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self.ok_button.setEnabled(False)
+        self.confirm.toggled.connect(self.ok_button.setEnabled)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+
+    def project_data(self) -> tuple[str, tuple[A10DEmitterState, ...]]:
+        states = []
+        for index in range(7):
+            states.append(A10DEmitterState(
+                delay_ms=self.table.cellWidget(index, 2).value(),
+                polarity_deg=180 if self.table.cellWidget(index, 3).currentIndex() else 0,
+                phase_rotation_deg=self.table.cellWidget(index, 4).value(),
+            ))
+        return self.name_edit.text().strip(), tuple(states)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.engine: ProjectEngine | None = None
+        self.project_path: Path | None = None
+        self.drafts: dict[str, dict[int, object]] = {}
+        self.draft_metadata: dict[str, dict[int, dict[str, object]]] = {}
+        self.setWindowTitle("Awave AcousticOptimizer")
+        self.resize(1420, 900)
+        self._build_shell()
+        self._set_project_enabled(False)
+
+    def _build_shell(self) -> None:
+        root = QWidget()
+        root_layout = QHBoxLayout(root)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        sidebar = QFrame()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(190)
+        sidebar_layout = QVBoxLayout(sidebar)
+        brand = QLabel("AWAVE")
+        brand.setStyleSheet("font-size: 19pt; font-weight: 700; letter-spacing: 2px;")
+        sidebar_layout.addWidget(brand)
+        subtitle = QLabel("ACOUSTIC OPTIMIZER")
+        subtitle.setStyleSheet("color: #8d9aa8; font-size: 8pt;")
+        sidebar_layout.addWidget(subtitle)
+        sidebar_layout.addSpacing(20)
+
+        self.stack = QStackedWidget()
+        self.pages = [
+            self._build_project_page(),
+            self._build_crossover_page(),
+            self._build_measurement_page(),
+            self._build_stage_page(),
+            self._build_report_page(),
+        ]
+        self.page_titles = ("Проект", "Акустические кроссоверы", "Измерения REW", "Этапы", "Отчёт")
+        self.nav_buttons = []
+        for index, title in enumerate(self.page_titles):
+            button = QPushButton(title)
+            button.setCheckable(True)
+            button.clicked.connect(lambda checked=False, page=index: self._select_page(page))
+            sidebar_layout.addWidget(button)
+            self.nav_buttons.append(button)
+        sidebar_layout.addStretch(1)
+        footer = QLabel("Awave A10D
+Windows desktop")
+        footer.setObjectName("Muted")
+        sidebar_layout.addWidget(footer)
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(22, 18, 22, 16)
+        content_layout.setSpacing(12)
+        header = QHBoxLayout()
+        self.page_title = QLabel("Проект")
+        self.page_title.setObjectName("PageTitle")
+        header.addWidget(self.page_title)
+        header.addStretch(1)
+        self.project_label = QLabel("Проект не открыт")
+        self.project_label.setObjectName("Muted")
+        header.addWidget(self.project_label)
+        content_layout.addLayout(header)
+        for page in self.pages:
+            self.stack.addWidget(page)
+        content_layout.addWidget(self.stack, 1)
+
+        root_layout.addWidget(sidebar)
+        root_layout.addWidget(content, 1)
+        self.setCentralWidget(root)
+        self.statusBar().showMessage("Готово")
+        self._select_page(0)
+
+    def _select_page(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        self.page_title.setText(self.page_titles[index])
+        for button_index, button in enumerate(self.nav_buttons):
+            button.setChecked(button_index == index)
+
+    def _set_project_enabled(self, enabled: bool) -> None:
+        for index in (1, 2, 3, 4):
+            self.nav_buttons[index].setEnabled(enabled)
+
+    def _build_project_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        actions = QHBoxLayout()
+        new_button = QPushButton("Новый проект")
+        new_button.setObjectName("Primary")
+        new_button.clicked.connect(self._new_project)
+        open_button = QPushButton("Открыть")
+        open_button.clicked.connect(self._open_project)
+        save_button = QPushButton("Сохранить")
+        save_button.clicked.connect(self._save_project)
+        actions.addWidget(new_button)
+        actions.addWidget(open_button)
+        actions.addWidget(save_button)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        self.project_info = QLabel(
+            "Создайте проект и подтвердите исходные настройки семи физических излучателей."
+        )
+        self.project_info.setWordWrap(True)
+        self.project_info.setObjectName("Muted")
+        layout.addWidget(self.project_info)
+
+        self.emitter_table = QTableWidget(7, 7)
+        self.emitter_table.setHorizontalHeaderLabels([
+            "Излучатель", "DSP outputs", "Начальный Delay", "Текущий Delay",
+            "Polarity", "Phase Rotation", "Изменения",
+        ])
+        self.emitter_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.emitter_table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        self.emitter_table.verticalHeader().setVisible(False)
+        self.emitter_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        layout.addWidget(self.emitter_table, 1)
+        return page
+
+    def _build_crossover_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        info = QLabel(
+            "Для каждого из семи излучателей задайте фактические акустические HPF/LPF. "
+            "Снятый флажок означает явно выключенную границу."
+        )
+        info.setWordWrap(True)
+        info.setObjectName("Muted")
+        layout.addWidget(info)
+        self.crossover_table = QTableWidget(7, 7)
+        self.crossover_table.setHorizontalHeaderLabels([
+            "Излучатель", "HPF", "HPF Hz", "HPF dB/oct",
+            "LPF", "LPF Hz", "LPF dB/oct",
+        ])
+        self.crossover_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.crossover_table.verticalHeader().setVisible(False)
+        for index in range(7):
+            self.crossover_table.setItem(index, 0, _readonly_item(EMITTER_NAMES[index]))
+            hpf = QCheckBox()
+            lpf = QCheckBox()
+            hpf.setChecked(False)
+            lpf.setChecked(False)
+            self.crossover_table.setCellWidget(index, 1, hpf)
+            self.crossover_table.setCellWidget(index, 2, _spinbox(1.0, 20000.0, 400.0, 1))
+            self.crossover_table.setCellWidget(index, 3, _spinbox(0.1, 96.0, 24.0, 1))
+            self.crossover_table.setCellWidget(index, 4, lpf)
+            self.crossover_table.setCellWidget(index, 5, _spinbox(1.0, 20000.0, 400.0, 1))
+            self.crossover_table.setCellWidget(index, 6, _spinbox(0.1, 96.0, 24.0, 1))
+        layout.addWidget(self.crossover_table, 1)
+        save_button = QPushButton("Сохранить акустическую конфигурацию")
+        save_button.setObjectName("Primary")
+        save_button.clicked.connect(self._save_crossovers)
+        layout.addWidget(save_button, alignment=Qt.AlignmentFlag.AlignRight)
+        return page
+
+    def _build_measurement_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        controls = QHBoxLayout()
+        self.measurement_stage = QComboBox()
+        for stage in STAGED_ALIGNMENT_PLAN:
+            self.measurement_stage.addItem(stage.title, stage.stage_id)
+        self.measurement_stage.currentIndexChanged.connect(self._rebuild_measurement_table)
+        controls.addWidget(QLabel("Этап:"))
+        controls.addWidget(self.measurement_stage, 2)
+        controls.addWidget(QLabel("Timing reference ID:"))
+        self.timing_reference = QLineEdit("REW-independent-reference")
+        controls.addWidget(self.timing_reference, 2)
+        controls.addWidget(QLabel("Sample rate:"))
+        self.sample_rate = QSpinBox()
+        self.sample_rate.setRange(8000, 384000)
+        self.sample_rate.setValue(48000)
+        controls.addWidget(self.sample_rate)
+        layout.addLayout(controls)
+
+        self.measurement_table = QTableWidget()
+        self.measurement_table.setColumnCount(6)
+        self.measurement_table.setHorizontalHeaderLabels([
+            "Излучатель", "Файл", "Reference drift, ms", "Clipping", "Статус", "Импорт",
+        ])
+        self.measurement_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.measurement_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.measurement_table.verticalHeader().setVisible(False)
+        layout.addWidget(self.measurement_table, 1)
+
+        graphs = QHBoxLayout()
+        self.magnitude_plot = pg.PlotWidget(background="#111419")
+        self.magnitude_plot.setLabel("left", "SPL", units="dB")
+        self.magnitude_plot.setLabel("bottom", "Frequency", units="Hz")
+        self.magnitude_plot.showGrid(x=True, y=True, alpha=0.25)
+        self.phase_plot = pg.PlotWidget(background="#111419")
+        self.phase_plot.setLabel("left", "Phase", units="°")
+        self.phase_plot.setLabel("bottom", "Frequency", units="Hz")
+        self.phase_plot.showGrid(x=True, y=True, alpha=0.25)
+        graphs.addWidget(self.magnitude_plot)
+        graphs.addWidget(self.phase_plot)
+        layout.addLayout(graphs, 2)
+
+        actions = QHBoxLayout()
+        attach_button = QPushButton("Проверить и прикрепить набор REW")
+        attach_button.setObjectName("Primary")
+        attach_button.clicked.connect(self._attach_measurements)
+        actions.addStretch(1)
+        actions.addWidget(attach_button)
+        layout.addLayout(actions)
+        self._rebuild_measurement_table()
+        return page
+
+    def _build_stage_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        note = QLabel(
+            "Порядок этапов фиксирован. Принятие результата выполняется только после "
+            "расчёта оптимизатором, ручного ввода в DSP и подтверждения пользователем."
+        )
+        note.setWordWrap(True)
+        note.setObjectName("Muted")
+        layout.addWidget(note)
+        self.stage_table = QTableWidget(6, 5)
+        self.stage_table.setHorizontalHeaderLabels([
+            "Этап", "Статус", "Зависимости", "Требуемые излучатели", "Регулируемые",
+        ])
+        self.stage_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.stage_table.verticalHeader().setVisible(False)
+        self.stage_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        layout.addWidget(self.stage_table, 1)
+        return page
+
+    def _build_report_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        actions = QHBoxLayout()
+        refresh_button = QPushButton("Обновить отчёт")
+        refresh_button.clicked.connect(self._refresh_report)
+        export_md = QPushButton("Экспорт Markdown")
+        export_md.clicked.connect(lambda: self._export_report(".md"))
+        export_json = QPushButton("Экспорт JSON")
+        export_json.clicked.connect(lambda: self._export_report(".json"))
+        actions.addWidget(refresh_button)
+        actions.addStretch(1)
+        actions.addWidget(export_md)
+        actions.addWidget(export_json)
+        layout.addLayout(actions)
+        self.report_view = QTextBrowser()
+        self.report_view.setOpenExternalLinks(False)
+        layout.addWidget(self.report_view, 1)
+        return page
+
+    def _new_project(self) -> None:
+        dialog = NewProjectDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        name, states = dialog.project_data()
+        if not name:
+            QMessageBox.warning(self, "Проект", "Введите название проекта.")
+            return
+        crossovers = A10DAcousticCrossoverSet(tuple(
+            EmitterAcousticCrossover(index, None, None) for index in range(7)
+        ))
+        try:
+            self.engine = ProjectEngine.create(
+                name, states, crossovers, baseline_user_confirmed=True
+            )
+        except (TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "Не удалось создать проект", str(exc))
+            return
+        self.project_path = None
+        self.drafts.clear()
+        self.draft_metadata.clear()
+        self._set_project_enabled(True)
+        self._refresh_all()
+        self.statusBar().showMessage("Проект создан. Проверьте акустические HPF/LPF до импорта измерений.", 8000)
+
+    def _open_project(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Открыть проект", "", "Awave AcousticOptimizer (*.awaveopt)"
+        )
+        if not path:
+            return
+        try:
+            self.engine = ProjectEngine.load(path)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            QMessageBox.critical(self, "Ошибка загрузки проекта", str(exc))
+            return
+        self.project_path = Path(path)
+        self._set_project_enabled(True)
+        self._refresh_all()
+        self.statusBar().showMessage(f"Загружен проект: {path}", 6000)
+
+    def _save_project(self) -> None:
+        if self.engine is None:
+            return
+        path = str(self.project_path) if self.project_path else ""
+        if not path:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Сохранить проект", "", "Awave AcousticOptimizer (*.awaveopt)"
+            )
+        if not path:
+            return
+        if not path.lower().endswith(".awaveopt"):
+            path += ".awaveopt"
+        try:
+            self.project_path = self.engine.save(path)
+        except OSError as exc:
+            QMessageBox.critical(self, "Ошибка сохранения проекта", str(exc))
+            return
+        self.statusBar().showMessage(f"Проект сохранён: {path}", 6000)
+
+    def _save_crossovers(self) -> None:
+        if self.engine is None:
+            return
+        declarations = []
+        for index in range(7):
+            hpf_active = self.crossover_table.cellWidget(index, 1).isChecked()
+            lpf_active = self.crossover_table.cellWidget(index, 4).isChecked()
+            hpf = None
+            lpf = None
+            if hpf_active:
+                hpf = AcousticFilterEdge(
+                    self.crossover_table.cellWidget(index, 2).value(),
+                    self.crossover_table.cellWidget(index, 3).value(),
+                )
+            if lpf_active:
+                lpf = AcousticFilterEdge(
+                    self.crossover_table.cellWidget(index, 5).value(),
+                    self.crossover_table.cellWidget(index, 6).value(),
+                )
+            declarations.append(EmitterAcousticCrossover(index, hpf, lpf))
+        try:
+            self.engine.update_crossovers(A10DAcousticCrossoverSet(tuple(declarations)))
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Конфигурация кроссоверов", str(exc))
+            return
+        self.statusBar().showMessage("Акустические HPF/LPF сохранены.", 5000)
+
+    def _refresh_crossover_table(self) -> None:
+        if self.engine is None:
+            return
+        for index, declaration in enumerate(self.engine.snapshot.crossovers.emitters):
+            hpf_active = self.crossover_table.cellWidget(index, 1)
+            lpf_active = self.crossover_table.cellWidget(index, 4)
+            hpf_active.setChecked(declaration.high_pass is not None)
+            lpf_active.setChecked(declaration.low_pass is not None)
+            if declaration.high_pass is not None:
+                self.crossover_table.cellWidget(index, 2).setValue(declaration.high_pass.frequency_hz)
+                self.crossover_table.cellWidget(index, 3).setValue(declaration.high_pass.slope_db_per_octave)
+            if declaration.low_pass is not None:
+                self.crossover_table.cellWidget(index, 5).setValue(declaration.low_pass.frequency_hz)
+                self.crossover_table.cellWidget(index, 6).setValue(declaration.low_pass.slope_db_per_octave)
+
+    def _rebuild_measurement_table(self) -> None:
+        stage_id = self.measurement_stage.currentData()
+        if not stage_id:
+            return
+        stage = get_stage(stage_id)
+        self.measurement_table.setRowCount(len(stage.required_emitters))
+        self.drafts.setdefault(stage_id, {})
+        self.draft_metadata.setdefault(stage_id, {})
+        for row, index in enumerate(stage.required_emitters):
+            self.measurement_table.setItem(row, 0, _readonly_item(
+                f"{index}: {EMITTER_NAMES[index]}"
+            ))
+            response = self.drafts[stage_id].get(index)
+            file_name = response.source_name if response is not None else "Не загружен"
+            self.measurement_table.setItem(row, 1, _readonly_item(file_name))
+            metadata = self.draft_metadata[stage_id].setdefault(
+                index, {"drift": "", "clipped": None}
+            )
+            drift = QLineEdit(str(metadata["drift"]))
+            drift.setPlaceholderText("не задан")
+            self.measurement_table.setCellWidget(row, 2, drift)
+            clipping = QComboBox()
+            clipping.addItem("Неизвестно", None)
+            clipping.addItem("Нет", False)
+            clipping.addItem("Да", True)
+            clipping.setCurrentIndex(0 if metadata["clipped"] is None else
+                                     2 if metadata["clipped"] is True else 1)
+            self.measurement_table.setCellWidget(row, 3, clipping)
+            status = "Загружен" if response is not None else "Ожидает файл"
+            self.measurement_table.setItem(row, 4, _readonly_item(status))
+            button = QPushButton("Загрузить FRD/TXT")
+            button.clicked.connect(lambda checked=False, emitter=index: self._import_measurement(emitter))
+            self.measurement_table.setCellWidget(row, 5, button)
+            drift.textChanged.connect(
+                lambda value, emitter=index, sid=stage_id: self._store_drift(sid, emitter, value)
+            )
+            clipping.currentIndexChanged.connect(
+                lambda value, emitter=index, sid=stage_id, control=clipping:
+                self._store_clipping(sid, emitter, control.currentData())
+            )
+
+    def _store_drift(self, stage_id: str, emitter: int, value: str) -> None:
+        self.draft_metadata.setdefault(stage_id, {}).setdefault(
+            emitter, {"drift": "", "clipped": None}
+        )["drift"] = value
+
+    def _store_clipping(self, stage_id: str, emitter: int, value) -> None:
+        self.draft_metadata.setdefault(stage_id, {}).setdefault(
+            emitter, {"drift": "", "clipped": None}
+        )["clipped"] = value
+
+    def _import_measurement(self, emitter_index: int) -> None:
+        stage_id = self.measurement_stage.currentData()
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Импорт измерения REW", "", "REW text exports (*.txt *.frd);;All files (*)"
+        )
+        if not path:
+            return
+        try:
+            response = load_rew_text(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Ошибка импорта REW", str(exc))
+            return
+        self.drafts.setdefault(stage_id, {})[emitter_index] = response
+        self._rebuild_measurement_table()
+        self._plot_response(response)
+        self.statusBar().showMessage(
+            f"Импортировано: {response.source_name} — излучатель {emitter_index}", 5000
+        )
+
+    def _plot_response(self, response) -> None:
+        self.magnitude_plot.clear()
+        self.phase_plot.clear()
+        self.magnitude_plot.plot(
+            response.frequency_hz, response.magnitude_db,
+            pen=pg.mkPen("#55b9d5", width=2),
+        )
+        if response.phase_deg is not None:
+            self.phase_plot.plot(
+                response.frequency_hz, response.phase_deg,
+                pen=pg.mkPen("#d6a85b", width=2),
+            )
+        else:
+            self.phase_plot.setTitle("Фаза отсутствует — оптимизация заблокирована", color="#d6a85b")
+        self.magnitude_plot.setLogMode(x=True, y=False)
+        self.phase_plot.setLogMode(x=True, y=False)
+
+    def _attach_measurements(self) -> None:
+        if self.engine is None:
+            return
+        stage_id = self.measurement_stage.currentData()
+        stage = get_stage(stage_id)
+        drafts = self.drafts.get(stage_id, {})
+        missing = [index for index in stage.required_emitters if index not in drafts]
+        if missing:
+            QMessageBox.warning(
+                self, "Неполный набор REW",
+                "Не загружены измерения для излучателей: " + ", ".join(map(str, missing)),
+            )
+            return
+        timing_id = self.timing_reference.text().strip()
+        if not timing_id:
+            QMessageBox.warning(self, "Timing reference", "Укажите ID независимой временной опоры.")
+            return
+        measurements = {}
+        try:
+            for index in stage.required_emitters:
+                metadata = self.draft_metadata[stage_id][index]
+                drift_text = str(metadata["drift"]).strip()
+                drift = None if not drift_text else float(drift_text)
+                measurements[index] = MeasurementEvidence(
+                    emitter_index=index,
+                    measurement_id=f"{stage_id}:{index}:{drafts[index].source_name}",
+                    response=drafts[index],
+                    timing_reference_id=timing_id,
+                    sample_rate_hz=float(self.sample_rate.value()),
+                    phase_rotation_deg=0,
+                    reference_drift_ms=drift,
+                    clipped=metadata["clipped"],
+                )
+            report = self.engine.attach_measurements(stage_id, measurements)
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Валидация REW", str(exc))
+            return
+        self._refresh_all()
+        warning_count = len(report.warnings)
+        self.statusBar().showMessage(
+            f"Набор {stage_id} проверен и сохранён. Предупреждений: {warning_count}.", 7000
+        )
+
+    def _refresh_all(self) -> None:
+        if self.engine is None:
+            return
+        snapshot = self.engine.snapshot
+        self.project_label.setText(snapshot.project_name)
+        self.project_info.setText(
+            f"Проект {snapshot.project_id} · профиль {snapshot.dsp_profile_id} · "
+            f"завершено {len(snapshot.progress.completed_stage_ids)}/6 этапов"
+        )
+        for index in range(7):
+            initial = snapshot.initial_states[index]
+            current = snapshot.current_states[index]
+            values = (
+                EMITTER_NAMES[index],
+                "+".join(map(str, DSP_OUTPUTS[index])),
+                f"{initial.delay_ms:g}",
+                f"{current.delay_ms:g}",
+                f"{current.polarity_deg}°",
+                f"{current.phase_rotation_deg}°",
+                ", ".join(
+                    name for name, changed in (
+                        ("Delay", initial.delay_ms != current.delay_ms),
+                        ("Polarity", initial.polarity_deg != current.polarity_deg),
+                        ("Phase Rotation", initial.phase_rotation_deg != current.phase_rotation_deg),
+                    ) if changed
+                ) or "—",
+            )
+            for column, value in enumerate(values):
+                self.emitter_table.setItem(index, column, _readonly_item(value))
+        self._refresh_crossover_table()
+        self._refresh_stage_table()
+        self._refresh_report()
+
+    def _refresh_stage_table(self) -> None:
+        if self.engine is None:
+            return
+        snapshot = self.engine.snapshot
+        measurement_ids = {item.stage_id for item in snapshot.measurement_sets}
+        records = {item.stage_id: item for item in snapshot.stage_records}
+        for row, stage in enumerate(STAGED_ALIGNMENT_PLAN):
+            if stage.stage_id in records:
+                status = "Принят"
+            elif snapshot.progress.can_start(stage.stage_id):
+                status = "Данные загружены" if stage.stage_id in measurement_ids else "Ожидает измерения"
+            else:
+                status = "Заблокирован"
+            values = (
+                stage.title,
+                status,
+                ", ".join(stage.dependencies) if stage.dependencies else "—",
+                ", ".join(map(str, stage.required_emitters)),
+                ", ".join(map(str, stage.adjustable_emitters)),
+            )
+            for column, value in enumerate(values):
+                self.stage_table.setItem(row, column, _readonly_item(value))
+
+    def _refresh_report(self) -> None:
+        if self.engine is None:
+            self.report_view.setMarkdown("Создайте или откройте проект.")
+            return
+        report = build_project_report(self.engine.snapshot)
+        self.report_view.setMarkdown(render_markdown_report(report))
+
+    def _export_report(self, suffix: str) -> None:
+        if self.engine is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Экспорт отчёта", f"awave-report{suffix}",
+            "Markdown (*.md)" if suffix == ".md" else "JSON (*.json)",
+        )
+        if not path:
+            return
+        if not path.lower().endswith(suffix):
+            path += suffix
+        try:
+            save_report(build_project_report(self.engine.snapshot), path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Ошибка экспорта", str(exc))
+            return
+        self.statusBar().showMessage(f"Отчёт сохранён: {path}", 6000)
