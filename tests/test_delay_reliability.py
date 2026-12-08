@@ -291,6 +291,33 @@ def test_invalid_pair_alignment_metadata_fails_closed(changes):
     assert any("Pair alignment result contains invalid" in reason for reason in result.reasons)
 
 
+@pytest.mark.parametrize("field", [
+    "nonlocal_delay_margin",
+    "competing_local_peak_margin",
+])
+def test_pair_peak_margins_cannot_exceed_full_objective_spread(field):
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, field: np.nextafter(pair.delay_score_spread, np.inf),
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("Pair alignment result contains invalid" in reason
+               for reason in result.reasons)
+
+
+def test_pair_peak_margins_may_equal_full_objective_spread():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__,
+        "nonlocal_delay_margin": pair.delay_score_spread,
+        "competing_local_peak_margin": pair.delay_score_spread,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "supported"
+    assert result.diagnostics_complete
+
+
 def test_frequency_support_ratio_must_match_reported_step_sizes():
     pair, band, robust = _evidence()
     pair = PairAlignmentResult(**{
