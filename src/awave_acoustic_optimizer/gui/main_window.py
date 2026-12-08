@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -37,6 +38,7 @@ from ..models import (
     EmitterAcousticCrossover,
 )
 from ..project_engine import ProjectEngine
+from ..pair_optimizer import optimize_a10d_pair
 from ..reporting import build_project_report, render_markdown_report, save_report
 from ..rew_import import load_rew_text
 from ..validation import MeasurementEvidence
@@ -139,6 +141,8 @@ class MainWindow(QMainWindow):
         self.project_path: Path | None = None
         self.drafts: dict[str, dict[int, object]] = {}
         self.draft_metadata: dict[str, dict[int, dict[str, object]]] = {}
+        self.latest_pair_decision = None
+        self.latest_pair_stage_id: str | None = None
         self.setWindowTitle("Awave AcousticOptimizer")
         self.resize(1420, 900)
         self._build_shell()
@@ -365,6 +369,52 @@ class MainWindow(QMainWindow):
         self.stage_table.verticalHeader().setVisible(False)
         self.stage_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         layout.addWidget(self.stage_table, 1)
+
+        optimizer_title = QLabel("Расчёт парного согласования")
+        optimizer_title.setObjectName("SectionTitle")
+        layout.addWidget(optimizer_title)
+        optimizer_hint = QLabel(
+            "Для CDT, R6 и тыловой пары задайте диапазон поправки Delay. "
+            "Это численная сетка поиска, а не утверждение о шаге регулировки DSP."
+        )
+        optimizer_hint.setWordWrap(True)
+        optimizer_hint.setObjectName("Hint")
+        layout.addWidget(optimizer_hint)
+
+        controls = QHBoxLayout()
+        self.pair_stage_selector = QComboBox()
+        for stage_id, title in (
+            ("cdt_pair", "CDT ES-02A — левый / правый"),
+            ("r6_pair", "Best Balance R6 — левый / правый"),
+            ("rear_pair", "Tonemix ICN-6MW — левый / правый"),
+        ):
+            self.pair_stage_selector.addItem(title, stage_id)
+        self.delay_min_edit = QLineEdit()
+        self.delay_min_edit.setPlaceholderText("От, ms")
+        self.delay_max_edit = QLineEdit()
+        self.delay_max_edit.setPlaceholderText("До, ms")
+        self.delay_step_edit = QLineEdit()
+        self.delay_step_edit.setPlaceholderText("Шаг сетки, ms")
+        for control in (self.pair_stage_selector, self.delay_min_edit,
+                        self.delay_max_edit, self.delay_step_edit):
+            control.setMinimumWidth(110)
+            controls.addWidget(control)
+        self.run_pair_button = QPushButton("Рассчитать пару")
+        self.run_pair_button.setObjectName("Primary")
+        self.run_pair_button.clicked.connect(self._run_pair_optimization)
+        controls.addWidget(self.run_pair_button)
+        layout.addLayout(controls)
+
+        self.pair_result_view = QTextBrowser()
+        self.pair_result_view.setMinimumHeight(145)
+        self.pair_result_view.setMarkdown(
+            "Выберите парный этап, укажите диапазон поправки Delay и запустите расчёт."
+        )
+        layout.addWidget(self.pair_result_view)
+        self.accept_pair_button = QPushButton("Принять результат после ручного ввода в DSP")
+        self.accept_pair_button.setEnabled(False)
+        self.accept_pair_button.clicked.connect(self._accept_pair_optimization)
+        layout.addWidget(self.accept_pair_button)
         return page
 
     def _build_report_page(self) -> QWidget:
@@ -618,6 +668,124 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Набор {stage_id} проверен и сохранён. Предупреждений: {warning_count}.", 7000
         )
+
+    def _run_pair_optimization(self) -> None:
+        """Calculate a validated pair proposal; never communicates with the DSP."""
+        if self.engine is None:
+            return
+        stage_id = self.pair_stage_selector.currentData()
+        stage = get_stage(stage_id)
+        if stage.mode != "pair" or len(stage.required_emitters) != 2:
+            QMessageBox.warning(self, "Парный оптимизатор", "Выбранный этап не является парным.")
+            return
+        snapshot = self.engine.snapshot
+        if not snapshot.progress.can_start(stage_id):
+            QMessageBox.warning(
+                self, "Этап заблокирован",
+                "Сначала завершите предыдущие этапы: " + ", ".join(stage.dependencies),
+            )
+            return
+        measurement_sets = {item.stage_id: item for item in snapshot.measurement_sets}
+        if stage_id not in measurement_sets:
+            QMessageBox.warning(self, "Нет измерений", "Сначала прикрепите и проверьте набор REW для этого этапа.")
+            return
+        try:
+            lower = float(self.delay_min_edit.text().replace(",", "."))
+            upper = float(self.delay_max_edit.text().replace(",", "."))
+            step = float(self.delay_step_edit.text().replace(",", "."))
+            if not np.isfinite([lower, upper, step]).all() or lower >= upper or step <= 0:
+                raise ValueError("Укажите конечные значения: От < До, шаг больше нуля.")
+            if lower > 0 or upper < 0:
+                raise ValueError("Диапазон поправки должен включать 0 ms.")
+            count = int(np.floor((upper - lower) / step + 1e-10)) + 1
+            if count > 5001:
+                raise ValueError("Сетка слишком большая: максимум 5001 кандидат.")
+            corrections = lower + np.arange(count, dtype=np.float64) * step
+            if corrections[-1] < upper - 1e-9:
+                corrections = np.append(corrections, upper)
+            if not np.any(np.isclose(corrections, 0.0, atol=1e-9, rtol=0.0)):
+                corrections = np.sort(np.append(corrections, 0.0))
+            evidence = {
+                item.emitter_index: item
+                for item in measurement_sets[stage_id].measurements
+            }
+            reference_index = stage.fixed_emitters[0]
+            target_index = stage.adjustable_emitters[0]
+            decision = optimize_a10d_pair(
+                reference_emitter_index=reference_index,
+                target_emitter_index=target_index,
+                measurements=evidence,
+                reference_state=snapshot.current_states[reference_index],
+                target_state=snapshot.current_states[target_index],
+                delay_corrections_ms=corrections,
+                validation_policy=measurement_sets[stage_id].validation_policy,
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            self.latest_pair_decision = None
+            self.latest_pair_stage_id = None
+            self.accept_pair_button.setEnabled(False)
+            self.pair_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
+            return
+
+        self.latest_pair_decision = decision
+        self.latest_pair_stage_id = stage_id
+        proposed = decision.proposed_target_state
+        status = "Кандидат найден" if decision.recommendation_ready else "Изменение не рекомендовано"
+        self.pair_result_view.setMarkdown(
+            f"### {status}\n\n"
+            f"- Опорный излучатель: **{EMITTER_NAMES[reference_index]}** — без изменений\n"
+            f"- Регулируемый: **{EMITTER_NAMES[target_index]}**\n"
+            f"- Delay: **{snapshot.current_states[target_index].delay_ms:.3f} → {proposed.delay_ms:.3f} ms**\n"
+            f"- Polarity: **{snapshot.current_states[target_index].polarity_deg}° → {proposed.polarity_deg}°**\n"
+            f"- Phase Rotation: **{proposed.phase_rotation_deg}°** (не оптимизировался)\n"
+            f"- Оценка до / после: **{decision.baseline_score:.4f} / {decision.alignment.score:.4f}**\n"
+            f"- Изменение оценки: **{decision.improvement:+.4f}**\n\n"
+            f"{decision.explanation}\n\n"
+            "Настройки в DSP не записывались. Проверьте и введите их вручную."
+        )
+        self.accept_pair_button.setEnabled(decision.recommendation_ready)
+        self.statusBar().showMessage(f"Расчёт {stage_id} завершён; DSP не изменён.", 7000)
+
+    def _accept_pair_optimization(self) -> None:
+        """Record a pair stage only after explicit user confirmation of manual DSP entry."""
+        if self.engine is None or self.latest_pair_decision is None or self.latest_pair_stage_id is None:
+            return
+        decision = self.latest_pair_decision
+        stage_id = self.latest_pair_stage_id
+        stage = get_stage(stage_id)
+        target_index = stage.adjustable_emitters[0]
+        state = decision.proposed_target_state
+        answer = QMessageBox.question(
+            self,
+            "Подтверждение настроек DSP",
+            f"Вы вручную внесли в Awave A10D следующие настройки для {EMITTER_NAMES[target_index]}?\n\n"
+            f"Delay: {state.delay_ms:.3f} ms\n"
+            f"Polarity: {state.polarity_deg}°\n"
+            f"Phase Rotation: {state.phase_rotation_deg}°\n\n"
+            "Только после подтверждения этап будет записан в историю проекта.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.engine.accept_stage(
+                stage_id,
+                {target_index: state},
+                user_confirmed=True,
+                result_summary=(
+                    f"Pair optimizer score {decision.baseline_score:.6f} -> "
+                    f"{decision.alignment.score:.6f}; {decision.explanation}"
+                ),
+            )
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Не удалось принять этап", str(exc))
+            return
+        self.latest_pair_decision = None
+        self.latest_pair_stage_id = None
+        self.accept_pair_button.setEnabled(False)
+        self._refresh_all()
+        self.statusBar().showMessage(f"Этап {stage_id} принят по подтверждению пользователя.", 7000)
 
     def _refresh_all(self) -> None:
         if self.engine is None:
