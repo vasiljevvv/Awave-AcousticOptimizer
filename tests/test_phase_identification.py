@@ -303,3 +303,39 @@ def test_candidate_fit_metrics_handle_finite_components_with_overflowing_complex
     assert all(np.isfinite(value) for value in metrics)
     with pytest.raises(ValueError, match="loses a non-zero component"):
         _fit_candidates(frequency, measured, 90)
+
+
+
+def test_candidate_search_ranking_uses_fixed_measured_rms_normalization():
+    from awave_acoustic_optimizer.numeric import scale_complex_arrays
+    from awave_acoustic_optimizer.phase_identification import _candidate_complex_nrmse
+
+    measured = np.array([0.5 + 0j, 0.5 + 0j], dtype=np.complex128)
+    candidate_a = np.array([1.0 + 0j, 0.0 + 1j], dtype=np.complex128)
+    candidate_b = np.array([
+        (1.0 + 1j) / np.sqrt(2.0),
+        (1.0 + 1j) / np.sqrt(2.0),
+    ], dtype=np.complex128)
+    weights = np.array([0.5, 0.5], dtype=np.float64)
+    measured_rms = 0.5
+
+    # The former candidate-dependent normalization reverses the ranking:
+    # candidate A has the smaller scaled residual despite a larger true NRMSE.
+    legacy_scores = []
+    for candidate in (candidate_a, candidate_b):
+        _, (normalized_candidate, normalized_measured) = scale_complex_arrays(
+            (candidate, measured), "test candidate responses"
+        )
+        residual = normalized_candidate - normalized_measured
+        legacy_scores.append(float(np.sum(weights * np.square(np.abs(residual)))))
+    assert legacy_scores[0] < legacy_scores[1]
+
+    score_a = _candidate_complex_nrmse(candidate_a, measured, weights, measured_rms)
+    score_b = _candidate_complex_nrmse(candidate_b, measured, weights, measured_rms)
+    assert score_b < score_a
+    assert score_a == pytest.approx(
+        np.sqrt(np.sum(weights * np.square(np.abs(candidate_a - measured)))) / measured_rms
+    )
+    assert score_b == pytest.approx(
+        np.sqrt(np.sum(weights * np.square(np.abs(candidate_b - measured)))) / measured_rms
+    )
