@@ -182,3 +182,25 @@ def test_log_frequency_band_edges_remain_finite_near_float_max():
     assert [band.stop - band.start for band in bands] == [3, 3, 3]
     assert all(np.isfinite(edge) for edge in edges)
     assert frequency[0] < edges[0] < edges[1] < frequency[-1]
+
+
+def test_full_band_sensitivity_uses_pair_crossover_objective():
+    from awave_acoustic_optimizer.alignment import optimize_pair
+    from awave_acoustic_optimizer.models import FrequencyResponse
+
+    frequency = np.geomspace(100.0, 10000.0, 301)
+    phase_delay = np.where(frequency < 1000.0, 0.5, 1.0)
+    target_phase = 360.0 * frequency * phase_delay / 1000.0
+    reference = FrequencyResponse(frequency, np.zeros(len(frequency)), np.zeros(len(frequency)))
+    target = FrequencyResponse(frequency, np.zeros(len(frequency)), target_phase)
+    candidates = np.arange(0.0, 1.501, 0.125)
+    pair = optimize_pair(
+        reference, target, delay_candidates_ms=candidates,
+        crossover_priority_hz=1000.0, crossover_priority_multiplier=100.0,
+    )
+    sensitivity = analyze_delay_band_sensitivity(
+        frequency, reference.complex_response, target.complex_response, candidates,
+        crossover_priority_hz=pair.crossover_priority_hz,
+        crossover_priority_multiplier=pair.crossover_priority_multiplier,
+    )
+    assert sensitivity.full_band_delay_ms == pytest.approx(pair.delay_correction_ms)
