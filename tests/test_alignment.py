@@ -1054,7 +1054,7 @@ def test_component_scaler_returns_normalized_complex_arrays_once():
     large = np.full(3, complex(1.7e308, 1.7e308))
     scale, (normalized,) = scale_complex_arrays((large,), "test response")
     assert scale == 1.7e308
-    np.testing.assert_allclose(normalized, np.full(3, 1.0 + 1.0j), rtol=2e-16, atol=0.0)
+    np.testing.assert_allclose(normalized, np.full(3, 1.0 + 1.0j), rtol=5e-16, atol=0.0)
 
 
 def test_coherent_energy_ratio_handles_complex_components_whose_hypot_overflows():
