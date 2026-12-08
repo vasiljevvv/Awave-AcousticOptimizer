@@ -472,13 +472,17 @@ def _delay_peak_topology(
         raise ValueError("delay candidates and scores must be finite matching vectors with increasing delays")
     peak_value = float(np.max(values))
     boundary_peak = bool(
-        values[0] >= peak_value - 1e-12
-        or values[-1] >= peak_value - 1e-12
+        not score_drop_exceeds_tolerance(peak_value, float(values[0]), 1e-12)
+        or not score_drop_exceeds_tolerance(peak_value, float(values[-1]), 1e-12)
     )
     runs: list[tuple[int, int, float]] = []
     start = 0
     for index in range(1, len(values) + 1):
-        if index == len(values) or abs(float(values[index]) - float(values[start])) > 1e-12:
+        if index == len(values) or score_drop_exceeds_tolerance(
+            max(float(values[index]), float(values[start])),
+            min(float(values[index]), float(values[start])),
+            1e-12,
+        ):
             runs.append((start, index - 1, float(values[start])))
             start = index
     local_peaks: list[tuple[float, float]] = []
@@ -487,15 +491,22 @@ def _delay_peak_topology(
             continue
         left = float(values[start - 1])
         right = float(values[end + 1])
-        if value >= left - 1e-12 and value >= right - 1e-12 and (
-            value > left + 1e-12 or value > right + 1e-12
+        if (
+            not score_drop_exceeds_tolerance(left, value, 1e-12)
+            and not score_drop_exceeds_tolerance(right, value, 1e-12)
+            and (
+                score_drop_exceeds_tolerance(value, left, 1e-12)
+                or score_drop_exceeds_tolerance(value, right, 1e-12)
+            )
         ):
             center = 0.5 * (float(delays[start]) + float(delays[end]))
             local_peaks.append((value, center))
     local_peaks.sort(reverse=True)
     competing_margin = None
     if len(local_peaks) >= 2:
-        competing_margin = max(0.0, local_peaks[0][0] - local_peaks[1][0])
+        competing_margin = max(
+            0.0, math.fsum((local_peaks[0][0], -local_peaks[1][0]))
+        )
     return boundary_peak, len(local_peaks), competing_margin
 
 
