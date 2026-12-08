@@ -676,7 +676,10 @@ def apply_phase_rotation_transfer(
     angle_deg: int,
 ) -> np.ndarray:
     """Apply a measured relative Phase Rotation response with range checks."""
-    values = np.asarray(response, dtype=np.complex128)
+    try:
+        values = complex_float_array(response, "source response")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("source response must be a numeric real/complex array") from exc
     if (values.ndim != 1 or not np.all(np.isfinite(values.real))
             or not np.all(np.isfinite(values.imag))):
         raise ValueError("source response must be a finite complex vector")
