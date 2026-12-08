@@ -81,3 +81,20 @@ def test_robustness_requires_zero_not_merely_near_zero_candidate():
             frequency, reference, target, np.array([1e-9, 0.25]),
             trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
         )
+
+
+@pytest.mark.parametrize("frequency,delays", [
+    (np.array([False, True, True]), np.array([0.0, 1.0])),
+    (np.array([100.0, 200.0, 300.0]), np.array([False, True])),
+    (np.array([100+1j, 200+1j, 300+1j]), np.array([0.0, 1.0])),
+    (np.array([100.0, 200.0, 300.0]), np.array([0.0+1j, 1.0+1j])),
+])
+def test_robustness_rejects_non_real_frequency_or_delay_arrays(frequency, delays):
+    _, reference, target, _ = _fixture()
+    reference = np.ones(len(frequency), dtype=complex)
+    target = np.ones(len(frequency), dtype=complex)
+    with pytest.raises(ValueError, match="real numeric"):
+        analyze_delay_robustness(
+            frequency, reference, target, delays,
+            trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+        )
