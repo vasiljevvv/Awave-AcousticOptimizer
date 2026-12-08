@@ -12,6 +12,8 @@ from typing import Mapping
 
 import numpy as np
 
+from .numeric import finite_real_float, real_float_array
+
 from .models import FrequencyResponse
 
 
@@ -44,24 +46,30 @@ class MeasurementEvidence:
             raise TypeError("response must be a FrequencyResponse")
         if not isinstance(self.timing_reference_id, str) or not self.timing_reference_id.strip():
             raise ValueError("timing_reference_id must identify the independent timing reference")
-        if (isinstance(self.sample_rate_hz, bool)
-                or not isinstance(self.sample_rate_hz, (int, float))
-                or not math.isfinite(self.sample_rate_hz) or self.sample_rate_hz <= 0):
+        try:
+            sample_rate = finite_real_float(self.sample_rate_hz, "sample_rate_hz")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("sample_rate_hz must be finite and positive") from exc
+        if sample_rate <= 0:
             raise ValueError("sample_rate_hz must be finite and positive")
+        object.__setattr__(self, "sample_rate_hz", sample_rate)
         if (type(self.phase_rotation_deg) is not int
                 or not 0 <= self.phase_rotation_deg <= 360
                 or self.phase_rotation_deg % 6):
             raise ValueError("phase_rotation_deg must be an A10D 6-degree setting")
-        if self.reference_drift_ms is not None and (
-            isinstance(self.reference_drift_ms, bool)
-            or not isinstance(self.reference_drift_ms, (int, float))
-            or not math.isfinite(self.reference_drift_ms)
-        ):
-            raise ValueError("reference_drift_ms must be finite when supplied")
+        if self.reference_drift_ms is not None:
+            try:
+                drift = finite_real_float(self.reference_drift_ms, "reference_drift_ms")
+            except (TypeError, ValueError) as exc:
+                raise ValueError("reference_drift_ms must be finite when supplied") from exc
+            object.__setattr__(self, "reference_drift_ms", drift)
         if self.clipped is not None and type(self.clipped) is not bool:
             raise TypeError("clipped must be True, False, or None")
         if self.coherence is not None:
-            coherence = np.asarray(self.coherence, dtype=np.float64).copy()
+            try:
+                coherence = real_float_array(self.coherence, "coherence")
+            except (TypeError, ValueError) as exc:
+                raise TypeError("coherence must be a real numeric array") from exc
             if (coherence.shape != self.response.frequency_hz.shape
                     or not np.all(np.isfinite(coherence))
                     or np.any(coherence < 0.0) or np.any(coherence > 1.0)):
@@ -93,20 +101,30 @@ class ValidationPolicy:
     def __post_init__(self) -> None:
         if type(self.minimum_common_bins) is not int or self.minimum_common_bins < 3:
             raise ValueError("minimum_common_bins must be an integer >= 3")
-        if self.maximum_reference_drift_ms is not None and (
-            isinstance(self.maximum_reference_drift_ms, bool)
-            or not isinstance(self.maximum_reference_drift_ms, (int, float))
-            or not math.isfinite(self.maximum_reference_drift_ms)
-            or self.maximum_reference_drift_ms < 0
-        ):
-            raise ValueError("maximum_reference_drift_ms must be finite and non-negative")
-        if self.minimum_coherence is not None and (
-            isinstance(self.minimum_coherence, bool)
-            or not isinstance(self.minimum_coherence, (int, float))
-            or not math.isfinite(self.minimum_coherence)
-            or not 0.0 <= self.minimum_coherence <= 1.0
-        ):
-            raise ValueError("minimum_coherence must be within [0, 1]")
+        if self.maximum_reference_drift_ms is not None:
+            try:
+                maximum_drift = finite_real_float(
+                    self.maximum_reference_drift_ms, "maximum_reference_drift_ms"
+                )
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "maximum_reference_drift_ms must be finite and non-negative"
+                ) from exc
+            if maximum_drift < 0:
+                raise ValueError(
+                    "maximum_reference_drift_ms must be finite and non-negative"
+                )
+            object.__setattr__(self, "maximum_reference_drift_ms", maximum_drift)
+        if self.minimum_coherence is not None:
+            try:
+                minimum_coherence = finite_real_float(
+                    self.minimum_coherence, "minimum_coherence"
+                )
+            except (TypeError, ValueError) as exc:
+                raise ValueError("minimum_coherence must be within [0, 1]") from exc
+            if not 0.0 <= minimum_coherence <= 1.0:
+                raise ValueError("minimum_coherence must be within [0, 1]")
+            object.__setattr__(self, "minimum_coherence", minimum_coherence)
         if type(self.require_phase_rotation_zero) is not bool:
             raise TypeError("require_phase_rotation_zero must be boolean")
 
@@ -132,7 +150,10 @@ class MeasurementValidationReport:
 
     def __post_init__(self) -> None:
         if self.common_valid_mask is not None:
-            mask = np.asarray(self.common_valid_mask, dtype=bool).copy()
+            raw_mask = np.asarray(self.common_valid_mask)
+            if raw_mask.dtype.kind != "b" or raw_mask.ndim != 1:
+                raise TypeError("common_valid_mask must be a one-dimensional boolean array")
+            mask = raw_mask.copy()
             mask.setflags(write=False)
             object.__setattr__(self, "common_valid_mask", mask)
 
