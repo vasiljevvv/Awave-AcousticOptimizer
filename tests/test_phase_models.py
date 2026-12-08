@@ -76,7 +76,7 @@ def test_second_order_all_pass_matches_polynomial_on_both_sides_of_center():
     expected = (x * x - x / q + 1.0) / (x * x + x / q + 1.0)
     actual = second_order_all_pass(frequency, center, q)
     assert actual == pytest.approx(expected, abs=1e-12)
-    assert np.angle(actual[-1], deg=True) < 0.0
+    assert np.angle(actual[-1], deg=True) > 0.0
 
 
 def test_invalid_frequency_grid_is_rejected():
