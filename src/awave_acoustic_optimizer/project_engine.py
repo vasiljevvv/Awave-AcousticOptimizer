@@ -775,8 +775,11 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
             required={
                 "stage_id", "before_states", "after_states",
                 "measurement_ids", "result_summary", "user_confirmed",
-            } | ({"evidence_fingerprints", "provenance_status"} if version == PROJECT_SCHEMA_VERSION else set()),
-            optional=({"evidence_fingerprints"} if version in LEGACY_PROJECT_SCHEMA_VERSIONS else set()),
+            } | ((
+                {"evidence_fingerprints", "provenance_status"}
+                if version == PROJECT_SCHEMA_VERSION
+                else ({"evidence_fingerprints"} if version == 2 else set())
+            )),
             label="stage acceptance",
         )
     measurement_sets = tuple(
@@ -798,8 +801,11 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
                 required={
                     "stage_id", "before_states", "after_states",
                     "measurement_ids", "result_summary", "user_confirmed",
-                } | ({"evidence_fingerprints", "provenance_status"} if version == PROJECT_SCHEMA_VERSION else set()),
-                optional=({"evidence_fingerprints"} if version == LEGACY_PROJECT_SCHEMA_VERSIONS else set()),
+                } | ((
+                {"evidence_fingerprints", "provenance_status"}
+                if version == PROJECT_SCHEMA_VERSION
+                else ({"evidence_fingerprints"} if version == 2 else set())
+            )),
                 label="stage acceptance",
             )["stage_id"],
             before_states=tuple(_state_from_dict(state) for state in item["before_states"]),
