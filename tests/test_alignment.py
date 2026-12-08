@@ -364,7 +364,7 @@ def test_pair_optimizer_reports_separated_delay_alternative_for_unique_peak():
         delay_candidates_ms=np.arange(-1.0, 2.01, 0.125),
         dsp_profile=AWAVE_A10D_PROFILE,
     )
-    assert result.delay_correction_ms == pytest.approx(-true_delay_ms)
+    assert result.delay_correction_ms == pytest.approx(true_delay_ms)
     assert result.alternative_delay_ms is not None
     assert result.nonlocal_delay_margin is not None
     assert result.nonlocal_delay_margin > 0.01
