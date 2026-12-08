@@ -94,6 +94,34 @@ def test_gui_pair_optimizer_disables_unvalidated_phase_rotation_control():
     assert "не оптимизировался" in run_block
 
 
+def test_gui_invalidates_candidates_when_project_or_measurements_change():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    attach_block = source.split("def _attach_measurements", 1)[1].split(
+        "def _invalidate_pending_optimization_results", 1
+    )[0]
+    assert "self._invalidate_pending_optimization_results()" in attach_block
+    invalidation = source.split("def _invalidate_pending_optimization_results", 1)[1].split(
+        "def _run_pair_optimization", 1
+    )[0]
+    for token in (
+        "latest_pair_source_measurement_ids = None",
+        "latest_group_source_measurement_ids = None",
+        "latest_rear_source_measurement_ids = None",
+        "accept_pair_button.setEnabled(False)",
+        "accept_group_button.setEnabled(False)",
+        "accept_rear_button.setEnabled(False)",
+    ):
+        assert token in invalidation
+    for stage_method, source_field in (
+        ("def _run_pair_optimization", "latest_pair_source_measurement_ids"),
+        ("def _run_group_optimization", "latest_group_source_measurement_ids"),
+        ("def _run_rear_fill_optimization", "latest_rear_source_measurement_ids"),
+    ):
+        block = source.split(stage_method, 1)[1]
+        assert source_field in block.split("def _accept_", 1)[0]
+    assert source.count("source_measurement_ids=self.latest_") == 3
+
+
 def test_gui_front_and_sub_optimizers_preserve_stage_fixed_emitters():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
     assert "from ..front_joint_optimizer import optimize_front_joint" in source
