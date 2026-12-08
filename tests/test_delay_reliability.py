@@ -825,3 +825,35 @@ def test_quantile_attainability_handles_opposite_sign_extreme_delay_values():
 
     assert _quantile_is_attainable_on_delay_grid(0.0, delays, 10, 0.5)
     assert not _quantile_is_attainable_on_delay_grid(8.0e307, delays, 10, 0.5)
+
+
+
+def test_unrepresentable_phase_noise_interval_width_fails_closed():
+    pair, _, _ = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__,
+        "delay_correction_ms": 0.0,
+        "alternative_delay_ms": -1.0e308,
+    })
+    band = DelayBandSensitivity(
+        0.0, 0.0, 0.0, 0.0, 0.0, (300.0, 1500.0)
+    )
+    noise = DelayNoiseLevelResult(
+        2.0, 0.0, -1.0e308, 1.0e308, 0.03
+    )
+    robust = DelayRobustnessResult(
+        0.0, 0.0, 0.0, 100, 0, (noise,)
+    )
+    candidates = np.array([
+        -1.0e308, -5.0e307, 0.0, 5.0e307, 1.0e308,
+    ])
+
+    result = assess_delay_reliability(pair, band, robust, candidates)
+
+    assert result.status == "insufficient_evidence"
+    assert not result.diagnostics_complete
+    assert result.worst_noise_interval_ms is None
+    assert any(
+        "interval width is not representable" in reason
+        for reason in result.reasons
+    )
