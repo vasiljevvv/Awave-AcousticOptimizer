@@ -21,7 +21,8 @@ def test_identification_fits_synthetic_first_order_candidate():
     report = identify_phase_rotation([baseline, changed, _measurement(180, f, second_order_all_pass(f, 1800.0, 0.8))])
     first = next(item for item in report.diagnostics if item.angle_deg == 90)
     assert first.best_candidate.family == "first_order_all_pass"
-    assert first.best_candidate.center_hz == pytest.approx(850.0, rel=0.12)
+    assert first.best_candidate.center_hz == pytest.approx(850.0, rel=0.005)
+    assert first.best_candidate.complex_nrmse < 1e-5
     assert first.magnitude_deviation_rms_db < 1e-10
     assert report.preliminary_only
     assert not report.intermediate_angles_validated
@@ -71,3 +72,31 @@ def test_rejects_invalid_measurement_and_tolerance():
         identify_phase_rotation([baseline, _measurement(6, f, np.ones_like(f, dtype=complex)),
                                  _measurement(12, f, np.ones_like(f, dtype=complex))],
                                 maximum_magnitude_deviation_rms_db=-1)
+
+
+def test_identification_is_invariant_to_nonuniform_log_frequency_sampling():
+    f = np.geomspace(30.0, 18000.0, 240)
+    # Densify only the upper octave: a plain sample mean would over-weight it.
+    dense_upper = np.geomspace(9000.0, 18000.0, 400)
+    f = np.unique(np.concatenate((f, dense_upper)))
+    h = first_order_all_pass(f, 730.0)
+    report = identify_phase_rotation([
+        _measurement(0, f, np.ones_like(f, dtype=complex)),
+        _measurement(90, f, h),
+        _measurement(180, f, second_order_all_pass(f, 2400.0, 0.9)),
+    ])
+    fitted = next(item for item in report.diagnostics if item.angle_deg == 90)
+    assert fitted.best_candidate.family == "first_order_all_pass"
+    assert fitted.best_candidate.center_hz == pytest.approx(730.0, rel=0.005)
+
+
+def test_near_zero_baseline_bins_are_rejected_as_ill_conditioned():
+    f = np.geomspace(40.0, 16000.0, 40)
+    baseline = np.ones_like(f, dtype=complex)
+    baseline[17] = 0.0
+    with pytest.raises(ValueError, match="near-zero"):
+        identify_phase_rotation([
+            _measurement(0, f, baseline),
+            _measurement(90, f, first_order_all_pass(f, 850.0)),
+            _measurement(180, f, second_order_all_pass(f, 1800.0, 0.8)),
+        ])
