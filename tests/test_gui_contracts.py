@@ -196,3 +196,13 @@ def test_gui_exports_phase_rotation_diagnostics_without_creating_a_hardware_mode
     assert "render_phase_rotation_json(self.rotation_report_payload)" in source
     assert "render_phase_rotation_markdown(self.rotation_report_payload)" in source
     assert "PhaseRotationTransferModel(" not in source
+
+
+def test_gui_invalidates_phase_rotation_report_when_experiment_metadata_changes():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "def _invalidate_phase_rotation_report" in source
+    assert "self.rotation_timing_reference.textChanged.connect(self._invalidate_phase_rotation_report)" in source
+    assert "self.rotation_magnitude_tolerance.textChanged.connect(self._invalidate_phase_rotation_report)" in source
+    assert "self.rotation_confirm.toggled.connect(self._invalidate_phase_rotation_report)" in source
+    assert "self.rotation_emitter_selector.currentIndexChanged.connect(" in source
+    assert "self.rotation_export_json_button.setEnabled(False)" in source
