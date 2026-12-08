@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .alignment import delay_phase_transfer
+from .alignment import _log_frequency_weights, delay_phase_transfer
 
 
 @dataclass(frozen=True)
@@ -67,12 +67,7 @@ def _validate_inputs(
 def _best_delay(
     f: np.ndarray, a: np.ndarray, b: np.ndarray, delays: np.ndarray
 ) -> float:
-    x = np.log2(f)
-    weights = np.empty_like(x)
-    weights[0] = 0.5 * (x[1] - x[0])
-    weights[-1] = 0.5 * (x[-1] - x[-2])
-    if len(x) > 2:
-        weights[1:-1] = 0.5 * (x[2:] - x[:-2])
+    weights = _log_frequency_weights(f)
     scale = float(max(np.max(np.abs(a)), np.max(np.abs(b))))
     if not np.isfinite(scale) or scale <= 0.0:
         raise ValueError("FRFs have no usable energy")
