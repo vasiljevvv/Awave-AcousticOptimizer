@@ -69,8 +69,13 @@ class FrequencyResponse:
             raise ValueError(
                 "magnitude values exceed the finite non-zero float64 complex-FRF range"
             )
-        if phase is not None and (phase.shape != f.shape or not np.all(np.isfinite(phase))):
-            raise ValueError("phase must be finite and match the frequency grid")
+        if phase is not None:
+            if phase.shape != f.shape or not np.all(np.isfinite(phase)):
+                raise ValueError("phase must be finite and match the frequency grid")
+            if np.any(np.abs(phase / 360.0) > 2.0 ** 52):
+                raise ValueError(
+                    "phase contains more than 2^52 cycles; fractional phase is not resolvable in float64"
+                )
         f.setflags(write=False)
         mag.setflags(write=False)
         if phase is not None:
@@ -88,7 +93,11 @@ class FrequencyResponse:
         if self.phase_deg is None:
             raise ValueError("complex response unavailable: imported file has no phase column")
         amplitude = np.power(10.0, self.magnitude_db / 20.0)
-        result = amplitude * np.exp(1j * np.deg2rad(self.phase_deg))
+        # Reduce unwrapped degrees before radians conversion. This preserves
+        # exact full-turn equivalence (e.g. 0°, 360°, 720°) and avoids feeding
+        # unnecessarily large angles to the trigonometric implementation.
+        wrapped_phase = np.remainder(self.phase_deg, 360.0)
+        result = amplitude * np.exp(1j * np.deg2rad(wrapped_phase))
         result.setflags(write=False)
         return result
 
