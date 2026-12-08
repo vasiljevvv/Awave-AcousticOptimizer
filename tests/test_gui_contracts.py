@@ -70,3 +70,28 @@ def test_gui_pair_optimizer_never_enables_unvalidated_phase_rotation():
     block = source.split("def _run_pair_optimization", 1)[1].split("def _accept_pair_optimization", 1)[0]
     assert "phase_rotation_model=" not in block
     assert "не оптимизировался" in block
+
+
+def test_gui_front_and_sub_optimizers_preserve_stage_fixed_emitters():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "from ..front_joint_optimizer import optimize_front_joint" in source
+    assert "from ..subwoofer_integration import optimize_subwoofer_integration" in source
+    assert "baseline = {index: snapshot.current_states[index] for index in (0, 1, 2, 3)}" in source
+    assert "for index in (0, 2, 3)" in source
+    assert "baseline = {index: snapshot.current_states[index] for index in (0, 1, 2, 3, 6)}" in source
+    assert "candidate_states=candidates" in source
+    assert "crossovers=snapshot.crossovers" in source
+    assert "for index in stage.adjustable_emitters" in source
+    assert "self.engine.accept_stage(" in source
+
+
+def test_gui_group_optimizer_keeps_rotation_zero_and_requires_explicit_confirmation():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    block = source.split("def _run_group_optimization", 1)[1].split("def _accept_group_optimization", 1)[0]
+    assert "phase_rotation_deg=0" in source
+    assert "phase_rotation_model=" not in block
+    assert "user_confirmed=True" in source
+    assert "QMessageBox.StandardButton.No" in source
+    assert "не оптимизировался" in block
+    assert "DSP не изменён" in block
+    assert "Групповая сетка после добавления границ" in source
