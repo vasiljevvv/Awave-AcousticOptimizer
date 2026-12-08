@@ -822,8 +822,6 @@ def optimize_pair(
     amplitude_scale, (a, b) = scale_complex_arrays((a, b), "pair responses")
     if not math.isfinite(amplitude_scale) or amplitude_scale <= 0.0:
         raise ValueError("pair overlap has no numerically usable amplitude")
-    a = a / amplitude_scale
-    b = b / amplitude_scale
     weights = crossover_weighted_log_frequency_weights(
         f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
         multiplier=float(crossover_priority_multiplier),
