@@ -263,6 +263,7 @@ def test_rew_measurement_list_rejects_ambiguous_or_malformed_entries(measurement
     [
         [None, {"value": None, "name": "1/48"}],
         [{"value": 0, "name": "1/12"}],
+        [{"value": 0, "name": "None"}],
         [123, {"name": "1/24"}],
     ],
 )
