@@ -268,10 +268,16 @@ def find_measured_acoustic_junction(
             relative_interval = (f[right] - f[left]) / f[left]
         if math.isfinite(float(relative_interval)):
             log_interval = float(np.log1p(relative_interval))
+            # expm1 retains a sub-ULP relative increment until it is scaled
+            # back into Hz; adding it to log(f[left]) would round it away.
+            crossing_hz = float(
+                f[left] + f[left] * np.expm1(fraction * log_interval)
+            )
         else:
             log_interval = float(np.log(f[right]) - np.log(f[left]))
-        crossing_log_hz = float(np.log(f[left]) + fraction * log_interval)
-        crossing_hz = float(np.exp(crossing_log_hz))
+            crossing_log_hz = float(np.log(f[left]) + fraction * log_interval)
+            crossing_hz = float(np.exp(crossing_log_hz))
+        crossing_log_hz = float(np.log(crossing_hz))
         low_level = float(
             (1.0 - fraction) * low_band.magnitude_db[left]
             + fraction * low_band.magnitude_db[right]
