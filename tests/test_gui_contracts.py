@@ -323,6 +323,7 @@ def test_measurement_page_has_one_plot_and_a_selector_for_all_three_graphs():
 
 
 def test_phase_rotation_experiment_keeps_right_cdt_reference_fixed():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
     page = source.split("def _build_phase_rotation_page", 1)[1].split(
         "def _invalidate_phase_rotation_report", 1
     )[0]
