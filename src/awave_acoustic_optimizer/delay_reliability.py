@@ -137,6 +137,8 @@ def assess_delay_reliability(
             pair_result.score, pair_result.delay_score_spread,
             pair_result.nonlocal_delay_margin, pair_result.alternative_delay_ms,
             pair_result.competing_local_peak_margin,
+            pair_result.crossover_priority_multiplier,
+            pair_result.crossover_priority_hz,
         ) if value is not None):
             raise ValueError("pair diagnostic values must be real numeric scalars")
         score = float(pair_result.score)
@@ -187,6 +189,12 @@ def assess_delay_reliability(
             ))
             and (margin_value is None or margin_value <= spread + 1e-9)
             and (peak_margin_value is None or peak_margin_value <= spread + 1e-9)
+            and math.isfinite(float(pair_result.crossover_priority_multiplier))
+            and float(pair_result.crossover_priority_multiplier) >= 0.0
+            and (pair_result.crossover_priority_hz is None or (
+                math.isfinite(float(pair_result.crossover_priority_hz))
+                and float(pair_result.crossover_priority_hz) > 0.0
+            ))
         )
     except (AttributeError, TypeError, ValueError, OverflowError):
         pair_valid = False
