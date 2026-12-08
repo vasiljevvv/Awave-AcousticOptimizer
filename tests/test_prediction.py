@@ -161,8 +161,6 @@ def test_predicted_response_rejects_phase_inconsistent_with_complex_data():
 
 
 def test_predicted_response_arrays_are_immutable():
-    from awave_acoustic_optimizer.prediction import PredictedResponse
-
     result = predict_emitter_response(
         response([100.0, 200.0, 400.0]),
         baseline_state=A10DEmitterState(0.0, 0, 0),
