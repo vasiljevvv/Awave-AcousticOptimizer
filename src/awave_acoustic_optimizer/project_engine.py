@@ -301,6 +301,17 @@ class ProjectSnapshot:
             replay_progress = replay_progress.mark_completed(record.stage_id)
         if replay_progress != self.progress:
             raise ValueError("project progress does not match the ordered accepted-stage history")
+        pending_measurement_stages = set(measurement_sets) - set(record_stage_ids)
+        if len(pending_measurement_stages) > 1:
+            raise ValueError(
+                "project may retain measurements for at most one unaccepted workflow stage"
+            )
+        if pending_measurement_stages:
+            pending_stage_id = next(iter(pending_measurement_stages))
+            if not replay_progress.can_start(pending_stage_id):
+                raise ValueError(
+                    f"pending measurements for stage {pending_stage_id!r} violate workflow dependencies"
+                )
         if replay_states != self.current_states:
             raise ValueError("current DSP state does not match the accepted-stage history")
 
