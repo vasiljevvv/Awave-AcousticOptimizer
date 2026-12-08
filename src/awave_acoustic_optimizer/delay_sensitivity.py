@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .numeric import finite_real_float
+from .numeric import finite_real_float, scale_complex_arrays
 from .alignment import (
     _log2_frequency_ratio,
     _log_frequency_weights,
@@ -49,11 +49,11 @@ def _best_delay(
     weights = crossover_weighted_log_frequency_weights(
         frequency_hz, anchors, multiplier=float(crossover_priority_multiplier)
     )
-    scale = float(max(np.max(np.abs(reference)), np.max(np.abs(target))))
-    if not np.isfinite(scale) or scale <= 0.0:
+    scale, (a, b) = scale_complex_arrays(
+        (reference, target), "Delay sensitivity responses"
+    )
+    if scale <= 0.0:
         raise ValueError("frequency band has no usable complex-FRF energy")
-    a = reference / scale
-    b = target / scale
     denominator = float(np.sum(weights * (np.abs(a) + np.abs(b)) ** 2))
     if not np.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("frequency band has no usable complex-FRF energy")
