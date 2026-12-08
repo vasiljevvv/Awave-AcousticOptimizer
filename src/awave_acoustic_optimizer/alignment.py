@@ -354,7 +354,7 @@ def delay_phase_transfer(
     with np.errstate(over="ignore", invalid="ignore"):
         cycles = f * (float(delay_ms) / 1000.0)
     if (not np.all(np.isfinite(cycles))
-            or np.any(np.abs(cycles) > 2.0 ** 52)):
+            or np.any(np.abs(cycles) >= 2.0 ** 52)):
         raise ValueError(
             "delay candidate produces an unresolvable float64 phase advance"
         )
