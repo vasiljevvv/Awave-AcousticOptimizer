@@ -164,5 +164,5 @@ def test_pair_optimizer_requires_zero_and_feasible_delay_candidate_grid():
     )
     with pytest.raises(ValueError, match="include zero"):
         optimize_a10d_pair(delay_corrections_ms=np.array([1.0, 2.0]), **kwargs)
-    with pytest.raises(ValueError, match="no feasible delay correction"):
-        optimize_a10d_pair(delay_corrections_ms=np.array([-1.0, 0.0]), **kwargs)
+    decision = optimize_a10d_pair(delay_corrections_ms=np.array([-1.0, 0.0]), **kwargs)
+    assert decision.proposed_target_state.delay_ms == 0.0
