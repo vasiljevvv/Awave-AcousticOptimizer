@@ -47,17 +47,43 @@ def interpolate_complex_response(
         raise ValueError("complex interpolation does not extrapolate beyond the measured band")
 
     source_h = response.complex_response
-    source_log_f = np.log(source_f)
-    target_log_f = np.log(target)
+    # Compute each interpolation fraction locally. Subtracting rounded
+    # np.log(f) coordinates can collapse adjacent representable float64
+    # frequencies to the same value, even though source_f is strictly rising.
+    right = np.clip(np.searchsorted(source_f, target, side="right"), 1, len(source_f) - 1)
+    left = right - 1
+    source_delta = source_f[right] - source_f[left]
+    target_delta = target - source_f[left]
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        source_relative = source_delta / source_f[left]
+        target_relative = target_delta / source_f[left]
+    source_log_interval = np.empty_like(source_relative)
+    target_log_interval = np.empty_like(target_relative)
+    source_finite = np.isfinite(source_relative)
+    target_finite = np.isfinite(target_relative)
+    source_log_interval[source_finite] = np.log1p(source_relative[source_finite])
+    target_log_interval[target_finite] = np.log1p(target_relative[target_finite])
+    if np.any(~source_finite):
+        source_log_interval[~source_finite] = (
+            np.log(source_f[right][~source_finite])
+            - np.log(source_f[left][~source_finite])
+        )
+    if np.any(~target_finite):
+        target_log_interval[~target_finite] = (
+            np.log(target[~target_finite])
+            - np.log(source_f[left][~target_finite])
+        )
+    fractions = target_log_interval / source_log_interval
+    if not np.all(np.isfinite(fractions)):
+        raise ValueError("complex interpolation fractions are not numerically representable")
+    fractions = np.clip(fractions, 0.0, 1.0)
     interpolated = (
-        np.interp(target_log_f, source_log_f, source_h.real)
-        + 1j * np.interp(target_log_f, source_log_f, source_h.imag)
+        (1.0 - fractions) * source_h[left]
+        + fractions * source_h[right]
     )
     if not np.all(np.isfinite(interpolated.real)) or not np.all(np.isfinite(interpolated.imag)):
         raise ValueError("complex interpolation produced a non-finite response")
 
-    right = np.clip(np.searchsorted(source_f, target, side="right"), 1, len(source_f) - 1)
-    left = right - 1
     endpoint_scale = np.maximum(np.abs(source_h[left]), np.abs(source_h[right]))
     if np.any(np.abs(interpolated) <= float(minimum_relative_amplitude) * endpoint_scale):
         raise ValueError("complex interpolation approaches a response null; phase is ill-conditioned")
