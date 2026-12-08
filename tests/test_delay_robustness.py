@@ -315,7 +315,7 @@ def test_positive_phase_noise_that_underflows_during_degree_conversion_is_reject
     frequency, reference, target, delays = _fixture()
     smallest_positive = np.nextafter(0.0, 1.0)
 
-    with pytest.raises(ValueError, match="too small to represent in radians"):
+    with pytest.raises(ValueError, match="below the resolvable float64"):
         analyze_delay_robustness(
             frequency, reference, target, delays,
             phase_noise_rms_levels_deg=(smallest_positive,),
@@ -323,16 +323,25 @@ def test_positive_phase_noise_that_underflows_during_degree_conversion_is_reject
         )
 
 
-def test_positive_phase_noise_with_representable_radian_scale_is_accepted():
+def test_positive_phase_noise_below_complex_resolution_is_rejected():
     frequency, reference, target, delays = _fixture()
 
+    with pytest.raises(ValueError, match="below the resolvable float64"):
+        analyze_delay_robustness(
+            frequency, reference, target, delays,
+            phase_noise_rms_levels_deg=(1e-300,),
+            trials_per_level=10,
+        )
+
+
+def test_positive_phase_noise_above_complex_resolution_is_accepted():
+    frequency, reference, target, delays = _fixture()
     result = analyze_delay_robustness(
         frequency, reference, target, delays,
-        phase_noise_rms_levels_deg=(1e-300,),
+        phase_noise_rms_levels_deg=(1e-12,),
         trials_per_level=10,
     )
-
-    assert result.noise_results[0].phase_noise_rms_deg == 1e-300
+    assert result.noise_results[0].phase_noise_rms_deg == 1e-12
 
 
 def test_extreme_phase_noise_uses_finite_circular_perturbations(monkeypatch):
