@@ -163,6 +163,9 @@ def test_gui_phase_rotation_identification_requires_all_five_measured_angles():
     assert "from ..phase_identification import RotationMeasurement, identify_phase_rotation" in source
     assert "for row, angle in enumerate((0, 90, 180, 270, 360))" in source
     assert "required_angles = (0, 90, 180, 270, 360)" in source
+    assert "self.rotation_emitter_selector.currentData()" in source
+    assert "len(set(measurement_uuids)) != len(required_angles)" in source
+    assert "Polarity = 0°" in source
     assert "self.rew_api_client.fetch_frequency_response(summary.uuid)" in source
     assert "self.rotation_timing_reference.text().strip()" in source
     assert "self.rotation_confirm.isChecked()" in source
