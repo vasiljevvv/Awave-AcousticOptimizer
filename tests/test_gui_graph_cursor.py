@@ -50,3 +50,21 @@ def test_single_graph_has_an_explicit_reset_view_control():
     assert "autoRange(padding=0.03)" in source
     assert 'QComboBox#MeasurementGraphSelector' in theme
     assert 'QPushButton#GraphReset' in theme
+
+
+def test_measurement_rows_select_the_emitter_shown_in_the_single_graph():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "self.measurement_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)" in source
+    assert "self.measurement_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)" in source
+    assert "self.measurement_table.cellClicked.connect(self._select_measurement_row)" in source
+    assert "def _select_measurement_row(self, row: int, _column: int)" in source
+    assert "self.drafts.get(stage_id, {}).get(emitter_index)" in source
+    assert "self.impulse_drafts.get(stage_id, {}).get(emitter_index)" in source
+
+
+def test_impulse_response_is_cached_per_stage_and_emitter():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "self.impulse_drafts: dict[str, dict[int, object]] = {}" in source
+    assert "self.impulse_drafts.setdefault(stage_id, {})[emitter_index] = impulse_response" in source
+    assert "self.impulse_drafts.setdefault(stage_id, {}).pop(emitter_index, None)" in source
+    assert "self._plot_response(response, impulse)" in source
