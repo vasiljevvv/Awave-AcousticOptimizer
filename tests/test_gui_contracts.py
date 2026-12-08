@@ -38,3 +38,15 @@ def test_gui_imports_rew_text_and_does_not_claim_to_control_dsp():
     )
     assert "PySide6" not in core
     assert "pyqtgraph" not in core
+
+
+def test_gui_theme_has_accessible_graphite_palette_and_clear_navigation_states():
+    theme = (GUI / "theme.py").read_text(encoding="utf-8")
+    window = (GUI / "main_window.py").read_text(encoding="utf-8")
+    for token in ("#11151c", "#171a21", "#48c6d9", "#55c5d5", "#18352f"):
+        assert token in theme
+    assert 'QPushButton#Navigation:checked' in theme
+    assert 'QPushButton#Primary' in theme
+    assert 'button.setObjectName("Navigation")' in window
+    assert 'self.project_label.setObjectName("ProjectBadge")' in window
+    assert 'self.magnitude_plot = pg.PlotWidget(background="#101720")' in window
