@@ -156,6 +156,19 @@ def _candidate_metrics(
     return complex_error, _weighted_rms(phase_error, weights), _weighted_rms(magnitude_error, weights)
 
 
+
+def _relative_complex_response(response: np.ndarray, baseline: np.ndarray, label: str) -> np.ndarray:
+    """Divide complex FRFs while rejecting overflow and nonzero-to-zero underflow."""
+    with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+        ratio = response / baseline
+    if not np.all(np.isfinite(ratio.real)) or not np.all(np.isfinite(ratio.imag)):
+        raise ValueError(f"{label} relative transfer is not representable as finite complex128")
+    lost = (response != 0.0) & (ratio == 0.0)
+    if np.any(lost):
+        raise ValueError(f"{label} relative transfer underflowed non-zero complex FRF bins to zero")
+    return ratio
+
+
 def _fit_candidates(
     frequency_hz: np.ndarray, measured: np.ndarray, angle_deg: int
 ) -> tuple[CandidateFit, CandidateFit]:
@@ -297,9 +310,9 @@ def identify_phase_rotation(
         "A shared timing-reference label does not prove timing stability; inspect REW acquisition metadata.",
     ]
     for angle in sorted(a for a in by_angle if a != 0):
-        measured = by_angle[angle].complex_response / h0
-        if not np.all(np.isfinite(measured.real)) or not np.all(np.isfinite(measured.imag)):
-            raise ValueError(f"{angle}-degree relative transfer contains non-finite values")
+        measured = _relative_complex_response(
+            by_angle[angle].complex_response, h0, f"{angle}-degree"
+        )
         magnitude_db = 20.0 * np.log10(np.maximum(np.abs(measured), 1e-15))
         phase_unwrapped = np.rad2deg(np.unwrap(np.angle(measured)))
         candidates = _fit_candidates(f, measured, angle)
@@ -315,7 +328,9 @@ def identify_phase_rotation(
     zero_to_360_mag = None
     zero_to_360_phase = None
     if 360 in by_angle:
-        ratio = by_angle[360].complex_response / h0
+        ratio = _relative_complex_response(
+            by_angle[360].complex_response, h0, "360-degree"
+        )
         mag = 20.0 * np.log10(np.maximum(np.abs(ratio), 1e-15))
         phase = np.angle(ratio, deg=True)
         zero_to_360_mag = _weighted_rms(mag, weights)
