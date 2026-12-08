@@ -106,6 +106,7 @@ def test_pair_optimizer_rejects_unvalidated_phase_rotation_model():
             target_state=A10DEmitterState(3.0, 0, 0),
             delay_corrections_ms=np.array([0.0]),
             phase_rotation_model=model,
+            enable_phase_rotation=True,
         )
 
 
