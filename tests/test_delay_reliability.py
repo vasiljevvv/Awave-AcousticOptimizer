@@ -757,3 +757,32 @@ def test_fine_delay_refinement_delta_is_not_hidden_by_absolute_tolerance():
 
     assert result.status == "insufficient_evidence"
     assert any("refinement delta is inconsistent" in reason for reason in result.reasons)
+
+
+def test_zero_noise_control_alone_is_not_robustness_evidence():
+    pair, band, robust = _evidence()
+    zero_noise = DelayNoiseLevelResult(0.0, 0.75, 0.75, 0.75, 0.01)
+    robust = DelayRobustnessResult(
+        robust.baseline_delay_ms, robust.refined_grid_delay_ms,
+        robust.grid_refinement_delta_ms, 100, robust.seed, (zero_noise,),
+    )
+
+    result = _assess((pair, band, robust))
+
+    assert result.status == "insufficient_evidence"
+    assert any("robustness result is invalid" in reason for reason in result.reasons)
+
+
+def test_zero_noise_control_is_allowed_alongside_positive_noise():
+    pair, band, robust = _evidence()
+    zero_noise = DelayNoiseLevelResult(0.0, 0.75, 0.75, 0.75, 0.01)
+    robust = DelayRobustnessResult(
+        robust.baseline_delay_ms, robust.refined_grid_delay_ms,
+        robust.grid_refinement_delta_ms, 100, robust.seed,
+        (zero_noise, *robust.noise_results),
+    )
+
+    result = _assess((pair, band, robust))
+
+    assert result.status == "supported"
+    assert result.diagnostics_complete
