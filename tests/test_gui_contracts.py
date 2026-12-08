@@ -50,3 +50,23 @@ def test_gui_theme_has_accessible_graphite_palette_and_clear_navigation_states()
     assert 'button.setObjectName("Navigation")' in window
     assert 'self.project_label.setObjectName("ProjectBadge")' in window
     assert 'self.magnitude_plot = pg.PlotWidget(background="#101720")' in window
+
+
+def test_gui_pair_optimizer_uses_validated_engine_evidence_and_explicit_acceptance():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "from ..pair_optimizer import optimize_a10d_pair" in source
+    assert "measurement_sets[stage_id].measurements" in source
+    assert "validation_policy=measurement_sets[stage_id].validation_policy" in source
+    assert "delay_corrections_ms=corrections" in source
+    assert "user_confirmed=True" in source
+    assert "self.engine.accept_stage(" in source
+    assert "QMessageBox.StandardButton.No" in source
+    assert "DSP не изменён" in source
+    assert "np.arange(count, dtype=np.float64)" in source
+
+
+def test_gui_pair_optimizer_never_enables_unvalidated_phase_rotation():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    block = source.split("def _run_pair_optimization", 1)[1].split("def _accept_pair_optimization", 1)[0]
+    assert "phase_rotation_model=" not in block
+    assert "не оптимизировался" in block
