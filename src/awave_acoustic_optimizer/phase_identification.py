@@ -333,7 +333,8 @@ def identify_phase_rotation(
         ratio = _relative_complex_response(
             by_angle[360].complex_response, h0, "360-degree"
         )
-        mag = 20.0 * np.log10(np.maximum(np.abs(ratio), 1e-15))
+        magnitude_floor = np.nextafter(0.0, 1.0)
+        mag = 20.0 * np.log10(np.maximum(np.abs(ratio), magnitude_floor))
         phase = np.angle(ratio, deg=True)
         zero_to_360_mag = _weighted_rms(mag, weights)
         zero_to_360_phase = _weighted_rms(phase, weights)
