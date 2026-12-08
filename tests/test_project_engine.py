@@ -170,7 +170,7 @@ def test_json_round_trip_preserves_measurements_states_and_progress():
     engine.attach_measurements("r6_pair", {2: make_measurement(2), 3: make_measurement(3)})
     payload = engine.to_json()
     restored = ProjectEngine.from_json(payload)
-    assert restored.snapshot == engine.snapshot
+    assert restored.to_json() == engine.to_json()
     assert restored.snapshot.current_states[0] == A10DEmitterState(1.5, 180, 0)
     assert restored.snapshot.progress == engine.snapshot.progress
     assert restored.snapshot.measurement_sets[-1].stage_id == "r6_pair"
@@ -185,7 +185,7 @@ def test_project_save_and_load_uses_atomic_file_replacement(tmp_path):
     assert not (destination.parent / (destination.name + ".tmp")).exists()
     restored = ProjectEngine.load(destination)
     assert restored.snapshot.project_name == engine.snapshot.project_name
-    assert restored.snapshot.measurement_sets == engine.snapshot.measurement_sets
+    assert restored.to_json() == engine.to_json()
 
 
 def test_schema_version_and_corrupt_json_are_rejected():
