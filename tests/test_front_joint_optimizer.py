@@ -63,6 +63,9 @@ def test_front_joint_optimizer_improves_group_and_keeps_right_cdt_fixed():
         validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
     )
     assert result.recommendation_ready
+    assert result.converged
+    assert result.search_scope == "coordinate_descent_local"
+    assert not result.global_optimum_certified
     assert result.proposed_group_score > result.baseline_group_score
     assert result.proposed_states[0].polarity_deg == 180
     assert result.proposed_states[1] == states[1]
@@ -271,3 +274,23 @@ def test_front_pair_and_group_scores_survive_extreme_common_scale(scale):
     group = _group_score(responses, frequency, {}, 8.0)
     assert np.isfinite(pair) and 0.0 <= pair <= 1.0
     assert np.isfinite(group) and 0.0 <= group <= 1.0
+
+
+def test_front_joint_withholds_recommendation_when_iteration_limit_is_reached():
+    f, measurements, crossovers, states, candidates = front_fixture(
+        phases={0: np.full(121, 180.0),
+                1: np.zeros(121), 2: np.zeros(121), 3: np.zeros(121)}
+    )
+    candidates[0] = (states[0], A10DEmitterState(0.0, 180, 0))
+    result = optimize_front_joint(
+        measurements=measurements,
+        baseline_states=states,
+        candidate_states=candidates,
+        crossovers=crossovers,
+        max_iterations=1,
+    )
+    assert result.proposed_states[0].polarity_deg == 180
+    assert not result.converged
+    assert not result.recommendation_ready
+    assert not result.global_optimum_certified
+    assert "iteration limit" in result.explanation
