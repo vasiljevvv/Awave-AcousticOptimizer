@@ -449,3 +449,25 @@ def test_boolean_phase_noise_metadata_fails_closed(field):
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
     assert any("robustness result is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("alias_period", [True, False, "4.0"])
+def test_alias_period_rejects_boolean_and_text_metadata(alias_period):
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_alias_period_ms": alias_period,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert result.delay_alias_period_ms is None
+    assert result.search_span_alias_fraction is None
+    assert any("alias period is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("polarity", [0.0, 180.0])
+def test_pair_result_requires_integer_hardware_polarity(polarity):
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{**pair.__dict__, "polarity_deg": polarity})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("Pair alignment result contains invalid" in reason for reason in result.reasons)
