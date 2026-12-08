@@ -174,29 +174,28 @@ class ImpulseResponse:
         values = _real_float_array(self.amplitude, "impulse response amplitude")
         if values.ndim != 1 or len(values) < 3 or not np.all(np.isfinite(values)):
             raise ValueError("impulse response must contain at least three finite 1D samples")
-        for label, value in (
-            ("start_time_s", self.start_time_s),
-            ("sample_interval_s", self.sample_interval_s),
-            ("sample_rate_hz", self.sample_rate_hz),
-        ):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-                raise ValueError(f"{label} must be finite")
-        if self.sample_interval_s <= 0 or self.sample_rate_hz <= 0:
+        start_time = _finite_real_float(self.start_time_s, "start_time_s")
+        sample_interval = _finite_real_float(self.sample_interval_s, "sample_interval_s")
+        sample_rate = _finite_real_float(self.sample_rate_hz, "sample_rate_hz")
+        if sample_interval <= 0 or sample_rate <= 0:
             raise ValueError("impulse response sample interval and sample rate must be positive")
         if not math.isclose(
-            self.sample_interval_s * self.sample_rate_hz, 1.0, rel_tol=2e-3, abs_tol=2e-3
+            sample_interval * sample_rate, 1.0, rel_tol=2e-3, abs_tol=2e-3
         ):
             raise ValueError("impulse response sample interval conflicts with sample rate")
-        span_s = (len(values) - 1) * float(self.sample_interval_s)
-        end_time_s = float(self.start_time_s) + span_s
+        span_s = (len(values) - 1) * sample_interval
+        end_time_s = start_time + span_s
         if not math.isfinite(span_s) or not math.isfinite(end_time_s):
             raise ValueError("impulse response time axis exceeds finite float64 range")
-        time_scale = max(abs(float(self.start_time_s)), abs(end_time_s))
-        if time_scale > 0.0 and float(self.sample_interval_s) < np.spacing(time_scale):
+        time_scale = max(abs(start_time), abs(end_time_s))
+        if time_scale > 0.0 and sample_interval < np.spacing(time_scale):
             raise ValueError(
                 "impulse response sample interval is too small to preserve a strictly increasing time axis"
             )
         values.setflags(write=False)
+        object.__setattr__(self, "start_time_s", start_time)
+        object.__setattr__(self, "sample_interval_s", sample_interval)
+        object.__setattr__(self, "sample_rate_hz", sample_rate)
         object.__setattr__(self, "amplitude", values)
 
     @property
