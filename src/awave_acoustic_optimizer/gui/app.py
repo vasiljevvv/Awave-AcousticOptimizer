@@ -11,7 +11,7 @@ def main() -> int:
     except ImportError as exc:
         raise SystemExit(
             "GUI dependencies are missing. Install with: "
-            "python -m pip install -e ".[gui]""
+            "python -m pip install -e \".[gui]\""
         ) from exc
 
     from .main_window import MainWindow
