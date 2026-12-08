@@ -86,7 +86,7 @@ def test_require_below_nyquist_accepts_valid_frequency_grid():
     np.array([20.0, 1000.0, 500.0]),
     np.array([20.0, 0.0, 1000.0]),
     np.array([20.0, 1000.0 + 0j, 2000.0]),
-    np.array([20.0, True, 1000.0]),
+    [20.0, True, 1000.0],
     np.array([20.0, "1000", 2000.0]),
 ])
 def test_require_below_nyquist_rejects_invalid_frequency_grid(frequency):
