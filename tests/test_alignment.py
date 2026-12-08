@@ -799,3 +799,40 @@ def test_pair_optimizer_uses_canonical_positive_delay_on_symmetric_tie(monkeypat
         reference, target, delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
     )
     assert result.delay_correction_ms == pytest.approx(1.0)
+
+
+
+@pytest.mark.parametrize("candidates", [
+    np.array([1e-13, 2e-13, 3e-13]),
+    np.array([-3e-13, -2e-13, -1e-13]),
+])
+def test_alignment_requires_an_exact_zero_delay_baseline(candidates):
+    f = np.array([100.0, 200.0, 400.0])
+    measured = response(f, [0.0, 0.0, 0.0])
+    with pytest.raises(ValueError, match="exact zero baseline"):
+        optimize_pair(measured, measured, delay_candidates_ms=candidates)
+
+
+@pytest.mark.parametrize("candidates", [
+    [True, 1.0, 2.0],
+    [0.0, 1.0 + 0j, 2.0],
+    [0.0, "1.0", 2.0],
+])
+def test_alignment_rejects_mixed_or_non_real_delay_candidates(candidates):
+    f = np.array([100.0, 200.0, 400.0])
+    measured = response(f, [0.0, 0.0, 0.0])
+    with pytest.raises(ValueError, match="real numeric array"):
+        optimize_pair(measured, measured, delay_candidates_ms=candidates)
+
+
+def test_alignment_accepts_numpy_real_objective_scalars():
+    f = np.array([100.0, 200.0, 400.0])
+    measured = response(f, [0.0, 0.0, 0.0])
+    result = optimize_pair(
+        measured,
+        measured,
+        delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
+        crossover_priority_hz=np.float32(200.0),
+        crossover_priority_multiplier=np.float64(2.0),
+    )
+    assert result.crossover_priority_hz == pytest.approx(200.0)
