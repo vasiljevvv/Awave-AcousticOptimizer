@@ -435,3 +435,21 @@ def test_linear_percentiles_match_numpy_for_ordinary_delay_samples():
     assert _linear_percentiles(values, quantiles) == pytest.approx(
         np.percentile(values, np.array(quantiles) * 100.0)
     )
+
+
+
+def test_robustness_rejects_unrepresentable_grid_refinement_delta(monkeypatch):
+    import awave_acoustic_optimizer.delay_robustness as robustness
+
+    args = _fixture()
+    selected = iter((-1.0e308, 1.0e308))
+    monkeypatch.setattr(
+        robustness, "_best_delay",
+        lambda *call_args, **kwargs: next(selected),
+    )
+
+    with pytest.raises(ValueError, match="refinement delta is not numerically representable"):
+        analyze_delay_robustness(
+            *args, trials_per_level=10,
+            phase_noise_rms_levels_deg=(0.25,),
+        )
