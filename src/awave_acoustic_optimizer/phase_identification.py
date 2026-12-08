@@ -56,7 +56,11 @@ class RotationMeasurement:
     @property
     def complex_response(self) -> np.ndarray:
         amplitude = np.power(10.0, self.magnitude_db / 20.0)
-        result = amplitude * np.exp(1j * np.deg2rad(self.phase_deg))
+        # Match FrequencyResponse: reduce full-turn phase before radians conversion.
+        # Large finite phase values can pass the 2^52-cycle guard but still lose
+        # trigonometric accuracy if handed directly to exp().
+        wrapped_phase = np.remainder(self.phase_deg, 360.0)
+        result = amplitude * np.exp(1j * np.deg2rad(wrapped_phase))
         result.setflags(write=False)
         return result
 
