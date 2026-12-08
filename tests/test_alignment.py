@@ -317,13 +317,13 @@ def test_pair_optimizer_recovers_known_positive_delay_with_small_phase_noise():
     assert result.score > 0.999
 
 
-def test_pair_optimizer_uses_negative_delay_to_cancel_positive_phase_slope():
+def test_pair_optimizer_uses_negative_delay_to_cancel_negative_phase_slope():
     frequency = np.geomspace(100.0, 10000.0, 401)
     physical_delay_ms = 1.25
     reference = response(frequency, np.zeros(len(frequency)))
     target = response(
         frequency,
-        360.0 * frequency * physical_delay_ms / 1000.0,
+        -360.0 * frequency * physical_delay_ms / 1000.0,
     )
     result = optimize_pair(
         reference,
