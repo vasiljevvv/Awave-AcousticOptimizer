@@ -273,6 +273,10 @@ class PhaseRotationTransferModel:
 
     def relative_response(self, angle_deg: int) -> np.ndarray:
         """Return the complex change from the 0-degree DSP setting."""
+        if (not isinstance(angle_deg, (int, np.integer))
+                or isinstance(angle_deg, (bool, np.bool_))):
+            raise TypeError("Phase Rotation angle must be an integer DSP setting")
+        angle_deg = int(angle_deg)
         try:
             row = self.angles_deg.index(angle_deg)
             zero_row = self.angles_deg.index(0)
