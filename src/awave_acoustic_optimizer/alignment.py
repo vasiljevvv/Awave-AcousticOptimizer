@@ -61,7 +61,18 @@ class PhaseRotationTransferModel:
             zero_row = self.angles_deg.index(0)
         except ValueError as exc:
             raise ValueError(f"Phase Rotation model has no {angle_deg}-degree row") from exc
-        result = self.transfer[row] / self.transfer[zero_row]
+        # Finite, non-zero matrix entries do not guarantee a representable
+        # relative transfer: division can overflow or underflow at extreme
+        # but finite magnitudes. Reject such a model response explicitly
+        # rather than letting NaN/Inf poison the optimizer's score ordering.
+        with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+            result = self.transfer[row] / self.transfer[zero_row]
+        if (not np.all(np.isfinite(result.real))
+                or not np.all(np.isfinite(result.imag))
+                or np.any(np.abs(result) == 0.0)):
+            raise ValueError(
+                "Phase Rotation relative response is not numerically representable"
+            )
         result.setflags(write=False)
         return result
 
