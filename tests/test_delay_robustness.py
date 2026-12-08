@@ -344,7 +344,7 @@ def test_positive_phase_noise_above_complex_resolution_is_accepted():
         phase_noise_rms_levels_deg=(1e-9,),
         trials_per_level=10,
     )
-    assert result.noise_results[0].phase_noise_rms_deg == 1e-12
+    assert result.noise_results[0].phase_noise_rms_deg == 1e-9
 
 
 def test_extreme_phase_noise_uses_finite_circular_perturbations(monkeypatch):

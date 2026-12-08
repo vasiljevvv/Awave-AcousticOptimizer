@@ -451,10 +451,10 @@ class ProjectEngine:
         stage = get_stage(stage_id)
         if user_confirmed is not True:
             raise ValueError("stage acceptance requires explicit user confirmation")
-        if not self._snapshot.progress.can_start(stage_id):
-            raise ValueError(f"stage {stage_id!r} is blocked by incomplete dependencies")
         if stage_id in self._snapshot.progress.completed_stage_ids:
             raise ValueError(f"stage {stage_id!r} has already been accepted")
+        if not self._snapshot.progress.can_start(stage_id):
+            raise ValueError(f"stage {stage_id!r} is blocked by incomplete dependencies")
         if not isinstance(proposed_adjustable_states, Mapping):
             raise TypeError("proposed_adjustable_states must be a mapping of physical emitter indices to states")
         proposed_indices = tuple(proposed_adjustable_states)
