@@ -252,3 +252,55 @@ def test_session_quality_status_exposes_comparability_warning():
     assert report.quality_status == "qualified_with_warnings"
     with pytest.raises(ValueError, match="not warning-free"):
         report.require_warning_free()
+
+
+
+@pytest.mark.parametrize("sample_rate", [True, np.bool_(False), "48000", 48000 + 0j])
+def test_measurement_evidence_rejects_non_real_sample_rate(sample_rate):
+    with pytest.raises(ValueError, match="sample_rate_hz"):
+        evidence(0, sample_rate=sample_rate)
+
+
+def test_measurement_evidence_normalizes_numpy_real_acquisition_metadata():
+    item = evidence(0, sample_rate=np.float32(48000.0), drift=np.float64(0.001))
+    assert type(item.sample_rate_hz) is float
+    assert type(item.reference_drift_ms) is float
+
+
+@pytest.mark.parametrize("drift", [True, np.bool_(False), "0.001", 0.001 + 0j])
+def test_measurement_evidence_rejects_non_real_reference_drift(drift):
+    with pytest.raises(ValueError, match="reference_drift_ms"):
+        evidence(0, drift=drift)
+
+
+@pytest.mark.parametrize("coherence", [
+    np.array([True] * 24),
+    np.array([0.5 + 0j] * 24),
+    np.array(["0.9"] * 24),
+    np.array([object()] * 24, dtype=object),
+])
+def test_measurement_evidence_rejects_non_real_coherence_arrays(coherence):
+    with pytest.raises(TypeError, match="real numeric array"):
+        evidence(0, coherence=coherence)
+
+
+def test_validation_policy_normalizes_numpy_real_thresholds():
+    policy = ValidationPolicy(
+        maximum_reference_drift_ms=np.float32(0.01),
+        minimum_coherence=np.float64(0.8),
+    )
+    assert type(policy.maximum_reference_drift_ms) is float
+    assert type(policy.minimum_coherence) is float
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"maximum_reference_drift_ms": True},
+    {"maximum_reference_drift_ms": "0.01"},
+    {"maximum_reference_drift_ms": 0.01 + 0j},
+    {"minimum_coherence": False},
+    {"minimum_coherence": "0.8"},
+    {"minimum_coherence": 0.8 + 0j},
+])
+def test_validation_policy_rejects_non_real_threshold_types(kwargs):
+    with pytest.raises(ValueError):
+        ValidationPolicy(**kwargs)
