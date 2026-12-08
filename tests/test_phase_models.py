@@ -56,3 +56,34 @@ def test_invalid_all_pass_section_is_rejected(section):
 def test_invalid_frequency_grid_is_rejected():
     with pytest.raises(ValueError, match="frequency grid"):
         first_order_all_pass(np.array([100.0, 90.0]), 1000.0)
+
+
+
+@pytest.mark.parametrize("invalid", [
+    np.array([True, False]),
+    np.array([100.0 + 1j, 200.0 + 0j]),
+    np.array(["100", "200"]),
+])
+def test_all_pass_models_reject_non_real_frequency_array_dtypes(invalid):
+    with pytest.raises(TypeError, match="real numeric array"):
+        first_order_all_pass(invalid, 1000.0)
+
+
+@pytest.mark.parametrize("function,args", [
+    (first_order_all_pass, (np.array([100.0, 200.0]), True)),
+    (second_order_all_pass, (np.array([100.0, 200.0]), 1000.0, False)),
+])
+def test_all_pass_functions_reject_boolean_scalar_parameters(function, args):
+    with pytest.raises(TypeError, match="real number"):
+        function(*args)
+
+
+def test_all_pass_section_normalizes_numpy_real_parameters():
+    section = AllPassSection(2, np.int64(1000), np.float64(0.707))
+    assert type(section.center_hz) is float
+    assert type(section.q) is float
+
+
+def test_all_pass_section_rejects_boolean_q():
+    with pytest.raises(TypeError, match="real number"):
+        AllPassSection(2, 1000.0, True)
