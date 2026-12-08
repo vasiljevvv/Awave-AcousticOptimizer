@@ -74,7 +74,8 @@ def test_front_joint_optimizer_improves_group_and_keeps_right_cdt_fixed():
 def test_front_joint_optimizer_does_not_degrade_accepted_pair_score():
     f, measurements, crossovers, states, candidates = front_fixture()
     phases = {index: np.zeros(len(f)) for index in range(4)}
-    phases[2] = np.full(len(f), 180.0)
+    phases[0] = np.full(len(f), 180.0)
+    phases[1] = np.full(len(f), 180.0)
     measurements = {
         index: MeasurementEvidence(
             index, f"m-{index}", FrequencyResponse(f, np.zeros(len(f)), phases[index]),
