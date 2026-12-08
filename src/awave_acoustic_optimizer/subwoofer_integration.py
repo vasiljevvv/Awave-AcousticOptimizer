@@ -190,7 +190,11 @@ def optimize_subwoofer_integration(
     front_sum = sum(source_responses[index] for index in SUB_FRONT_FIXED_EMITTERS)
     baseline_sub = source_responses[SUBWOOFER_EMITTER]
     baseline_pair_scores = {
-        pair: _pair_score(baseline_sub, source_responses[pair[1]], frequency)
+        pair: _pair_score(
+            baseline_sub, source_responses[pair[1]], frequency,
+            (junctions[CrossoverPair(6, pair[1])].frequency_hz,),
+            float(crossover_multiplier),
+        )
         for pair in SUB_PROTECTED_PAIRS
     }
     baseline_score = _integration_score(
@@ -213,7 +217,11 @@ def optimize_subwoofer_integration(
             adjusted_cache[state] = response
         response = adjusted_cache[state]
         pair_scores = {
-            pair: _pair_score(response, source_responses[pair[1]], frequency)
+            pair: _pair_score(
+                response, source_responses[pair[1]], frequency,
+                (junctions[CrossoverPair(6, pair[1])].frequency_hz,),
+                float(crossover_multiplier),
+            )
             for pair in SUB_PROTECTED_PAIRS
         }
         if any(
@@ -258,7 +266,11 @@ def optimize_subwoofer_integration(
         for setting in ap_items:
             trial_sub = current_sub * evaluate_a10d_all_pass(frequency, setting, sample_rate_hz)
             pair_scores = {
-                pair: _pair_score(trial_sub, source_responses[pair[1]], frequency)
+                pair: _pair_score(
+                    trial_sub, source_responses[pair[1]], frequency,
+                    (junctions[CrossoverPair(6, pair[1])].frequency_hz,),
+                    float(crossover_multiplier),
+                )
                 for pair in SUB_PROTECTED_PAIRS
             }
             if any(pair_scores[pair] + pair_floor_tolerance < baseline_pair_scores[pair]
