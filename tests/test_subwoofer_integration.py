@@ -268,3 +268,12 @@ def test_subwoofer_integration_score_survives_extreme_common_scale(scale):
     sub = np.exp(1j * (phase + 0.5)) * scale
     score = _integration_score(front, sub, frequency, {}, 8.0)
     assert np.isfinite(score) and 0.0 <= score <= 1.0
+
+def test_subwoofer_rejects_wrong_phase_rotation_model_type():
+    _, measurements, crossovers, states, candidates = sub_fixture()
+    with pytest.raises(TypeError, match="PhaseRotationTransferModel or None"):
+        optimize_subwoofer_integration(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+            phase_rotation_model=object(),
+        )
