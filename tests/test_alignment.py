@@ -709,3 +709,25 @@ def test_coherent_score_remains_bounded_with_deep_null_and_narrow_resonance():
     )
     assert np.isfinite(score)
     assert 0.0 <= score <= 1.0
+
+
+def test_crossover_anchor_log_distance_handles_extreme_finite_frequency_ratios():
+    frequency = np.geomspace(1e-300, 1e300, 301)
+    weights = crossover_weighted_log_frequency_weights(
+        frequency, (1e-300, 1e300), multiplier=8.0
+    )
+    assert np.all(np.isfinite(weights))
+    assert np.all(weights > 0.0)
+    assert np.sum(weights) == pytest.approx(1.0)
+
+
+def test_crossover_anchor_log_distance_preserves_adjacent_float_frequency():
+    anchor = 1000.0
+    adjacent = np.nextafter(anchor, np.inf)
+    frequency = np.array([anchor, adjacent, np.nextafter(adjacent, np.inf)])
+    weights = crossover_weighted_log_frequency_weights(
+        frequency, (anchor,), multiplier=8.0
+    )
+    assert np.all(np.isfinite(weights))
+    assert np.all(weights > 0.0)
+    assert np.sum(weights) == pytest.approx(1.0)
