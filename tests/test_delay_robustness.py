@@ -222,3 +222,13 @@ def test_delay_robustness_rejects_non_real_crossover_anchor(anchor):
             frequency, reference, target, np.array([-1.0, 0.0, 1.0]),
             crossover_priority_hz=anchor, trials_per_level=10,
         )
+
+
+def test_robustness_handles_finite_complex_components_with_overflowing_hypot():
+    frequency = np.geomspace(80.0, 16000.0, 9)
+    large = np.full(9, complex(1.7e308, 1.7e308))
+    result = analyze_delay_robustness(
+        frequency, large, large, np.array([0.0, 0.5]),
+        trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+    )
+    assert result.baseline_delay_ms == pytest.approx(0.0)
