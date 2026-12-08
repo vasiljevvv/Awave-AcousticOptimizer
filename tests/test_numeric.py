@@ -6,6 +6,7 @@ from awave_acoustic_optimizer.numeric import (
     finite_real_float,
     real_float_array,
     require_below_nyquist,
+    score_drop_exceeds_tolerance,
 )
 
 
@@ -141,3 +142,19 @@ def test_nonempty_sequence_snapshot_returns_independent_tuple():
     values.append(3)
     assert snapshot == (1, 2)
     assert isinstance(snapshot, tuple)
+
+
+@pytest.mark.parametrize(
+    "baseline,candidate,tolerance,expected",
+    [
+        (0.75, 0.5, 0.25, False),
+        (0.75, np.nextafter(0.5, -np.inf), 0.25, True),
+        (0.75, np.nextafter(0.5, np.inf), 0.25, False),
+        (0.003, np.nextafter(0.001, -np.inf), 0.002, True),
+        (0.003, 0.001, 0.002, False),
+    ],
+)
+def test_score_drop_tolerance_uses_precision_safe_boundary(
+    baseline, candidate, tolerance, expected
+):
+    assert score_drop_exceeds_tolerance(baseline, candidate, tolerance) is expected
