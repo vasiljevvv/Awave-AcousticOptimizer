@@ -138,8 +138,8 @@ def test_impulse_response_rejects_non_finite_total_time_span():
 
     with pytest.raises(ValueError, match="time axis exceeds finite"):
         ImpulseResponse(
-            start_time_s=1e308,
-            sample_interval_s=1.0,
-            sample_rate_hz=1.0,
+            start_time_s=1.7e308,
+            sample_interval_s=1e308,
+            sample_rate_hz=1e-308,
             amplitude=np.ones(8),
         )
