@@ -350,7 +350,10 @@ def _delay_frequency_diagnostics(
     from logarithmic or irregular grids. Unrepresentable diagnostics fail
     closed instead of returning infinity in an otherwise valid result object.
     """
-    f = np.asarray(frequency_hz, dtype=np.float64)
+    try:
+        f = real_float_array(frequency_hz, "frequency grid")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("frequency grid must contain real numeric values") from exc
     if (f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f))
             or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
         raise ValueError("delay diagnostics require a finite positive increasing frequency grid")
