@@ -268,6 +268,10 @@ def test_hardware_validation_is_invariant_to_absolute_frf_scale(magnitude_db):
     repeat = _run("run-B", "fixed-right-cdt-ref", magnitude_db=magnitude_db)
     model = validate_phase_rotation_hardware(first, repeat)
     assert model.validated
+    extreme = model.transfer[15, 10]
+    assert np.isfinite(extreme.real) and np.isfinite(extreme.imag)
+    with np.errstate(over="ignore"):
+        assert np.isinf(np.hypot(extreme.real, extreme.imag))
     assert model.validation_evidence.max_complex_nrmse == pytest.approx(0.0)
 
 
