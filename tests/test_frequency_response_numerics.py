@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from awave_acoustic_optimizer.models import FrequencyResponse
+from awave_acoustic_optimizer.frf_interpolation import interpolate_complex_response
 
 
 def test_frequency_response_rejects_magnitudes_that_overflow_linear_pressure():
@@ -34,8 +35,6 @@ def test_frequency_response_keeps_wide_finite_magnitude_range(level_db):
     assert np.all(np.isfinite(complex_response.imag))
     assert np.all(np.abs(complex_response) > 0.0)
 
-
-from awave_acoustic_optimizer.frf_interpolation import interpolate_complex_response
 
 
 def test_complex_interpolation_preserves_wrapped_phase_continuity():
