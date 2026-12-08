@@ -11,6 +11,7 @@ from .alignment import (
     PhaseRotationTransferModel,
     _log_frequency_weights,
     crossover_weighted_log_frequency_weights,
+    delay_phase_transfer,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
@@ -203,7 +204,7 @@ def optimize_subwoofer_integration(
     for state in candidate_states:
         if state not in adjusted_cache:
             delay_delta_ms = state.delay_ms - baseline_sub_state.delay_ms
-            response = baseline_sub * np.exp(-2j * np.pi * frequency * delay_delta_ms / 1000.0)
+            response = baseline_sub * delay_phase_transfer(frequency, delay_delta_ms)
             if state.polarity_deg != baseline_sub_state.polarity_deg:
                 response = -response
             if state.phase_rotation_deg != 0:
