@@ -377,3 +377,16 @@ def test_subwoofer_tie_tolerance_cannot_chain_below_global_maximum(monkeypatch):
     # despite being within 0.9e-12 of the previously selected 9 ms candidate.
     assert result.proposed_states[6] == candidates[1]
     assert result.proposed_integration_score == pytest.approx(0.8 - 0.9e-12)
+
+
+@pytest.mark.parametrize("tolerance", [1.0000000001, 2.0, 1e308])
+def test_subwoofer_rejects_pair_floor_tolerance_above_score_range(tolerance):
+    _, measurements, crossovers, states, candidates = sub_fixture()
+    with pytest.raises(ValueError, match=r"must not exceed the score range"):
+        optimize_subwoofer_integration(
+            measurements=measurements,
+            baseline_states=states,
+            candidate_states=candidates,
+            crossovers=crossovers,
+            pair_floor_tolerance=tolerance,
+        )
