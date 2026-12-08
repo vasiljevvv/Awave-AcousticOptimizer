@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from numbers import Real
 
 import numpy as np
 
@@ -10,6 +11,19 @@ import numpy as np
 A10D_CHANNEL_GROUPS = ((1,), (2,), (3,), (4,), (5,), (6,), (7, 8))
 A10D_REFERENCE_EMITTER = 1
 A10D_MAX_DELAY_MS = 15.0
+
+
+def _finite_real_float(value: object, label: str) -> float:
+    """Validate a real scalar and normalize it to an immutable Python float."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
+        raise TypeError(f"{label} must be a real number")
+    try:
+        normalized = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must be finite") from exc
+    if not math.isfinite(normalized):
+        raise ValueError(f"{label} must be finite")
+    return normalized
 
 
 @dataclass(frozen=True)
@@ -207,15 +221,14 @@ class AcousticFilterEdge:
     slope_db_per_octave: float
 
     def __post_init__(self) -> None:
-        if (isinstance(self.frequency_hz, bool)
-                or not isinstance(self.frequency_hz, (int, float))
-                or not math.isfinite(self.frequency_hz) or self.frequency_hz <= 0):
+        frequency = _finite_real_float(self.frequency_hz, "acoustic crossover frequency")
+        slope = _finite_real_float(self.slope_db_per_octave, "acoustic slope")
+        if frequency <= 0:
             raise ValueError("acoustic crossover frequency must be finite and positive")
-        if (isinstance(self.slope_db_per_octave, bool)
-                or not isinstance(self.slope_db_per_octave, (int, float))
-                or not math.isfinite(self.slope_db_per_octave)
-                or not 0 < self.slope_db_per_octave <= 96):
+        if not 0 < slope <= 96:
             raise ValueError("acoustic slope must be finite and within (0, 96] dB/octave")
+        object.__setattr__(self, "frequency_hz", frequency)
+        object.__setattr__(self, "slope_db_per_octave", slope)
 
 
 @dataclass(frozen=True)
@@ -265,10 +278,10 @@ class A10DEmitterState:
     phase_rotation_deg: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.delay_ms, bool) or not isinstance(self.delay_ms, (int, float)):
-            raise TypeError("delay must be a real number")
-        if not math.isfinite(self.delay_ms) or not 0.0 <= self.delay_ms <= A10D_MAX_DELAY_MS:
+        delay = _finite_real_float(self.delay_ms, "delay")
+        if not 0.0 <= delay <= A10D_MAX_DELAY_MS:
             raise ValueError("A10D delay must be finite and within 0..15 ms")
+        object.__setattr__(self, "delay_ms", delay)
         if type(self.polarity_deg) is not int or self.polarity_deg not in (0, 180):
             raise ValueError("polarity must be 0 or 180 degrees")
         if (type(self.phase_rotation_deg) is not int
