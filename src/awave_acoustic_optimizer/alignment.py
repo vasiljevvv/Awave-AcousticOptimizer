@@ -183,7 +183,7 @@ class PhaseRotationTransferModel:
             raise ValueError("transfer matrix shape must be (angle_count, frequency_count)")
         if not np.all(np.isfinite(h.real)) or not np.all(np.isfinite(h.imag)):
             raise ValueError("Phase Rotation transfer values must be finite")
-        if np.any(np.abs(h) <= 0.0):
+        if np.any((h.real == 0.0) & (h.imag == 0.0)):
             raise ValueError("Phase Rotation transfer values must be non-zero")
         if self.validated:
             source_model = self._validation_source_model
@@ -285,7 +285,7 @@ class PhaseRotationTransferModel:
             result = self.transfer[row] / self.transfer[zero_row]
         if (not np.all(np.isfinite(result.real))
                 or not np.all(np.isfinite(result.imag))
-                or np.any(np.abs(result) == 0.0)):
+                or np.any((result.real == 0.0) & (result.imag == 0.0))):
             raise ValueError(
                 "Phase Rotation relative response is not numerically representable"
             )
@@ -711,7 +711,8 @@ def apply_phase_rotation_transfer(
         adjusted = values * relative
     if (not np.all(np.isfinite(adjusted.real))
             or not np.all(np.isfinite(adjusted.imag))
-            or np.any((np.abs(values) > 0.0) & (np.abs(adjusted) == 0.0))):
+            or np.any(((values.real != 0.0) | (values.imag != 0.0))
+                      & (adjusted.real == 0.0) & (adjusted.imag == 0.0))):
         raise ValueError("Phase Rotation application is not numerically representable")
     return adjusted
 
@@ -811,7 +812,8 @@ def optimize_pair(
     usable = (
         np.isfinite(h_ref.real) & np.isfinite(h_ref.imag)
         & np.isfinite(h_target.real) & np.isfinite(h_target.imag)
-        & (np.abs(h_ref) > 0.0) & (np.abs(h_target) > 0.0)
+        & ((h_ref.real != 0.0) | (h_ref.imag != 0.0))
+        & ((h_target.real != 0.0) | (h_target.imag != 0.0))
     )
     if np.count_nonzero(usable) < 3:
         raise ValueError("pair has fewer than three common non-zero complex FRF bins")
