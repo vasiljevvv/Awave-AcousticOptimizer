@@ -986,3 +986,29 @@ def test_frequency_support_diagnostics_rejects_unrepresentable_gap_ratio():
     frequency = np.array([1e-300, 2e-300, 3e-300, 4e-300, 1e300])
     with pytest.raises(ValueError, match="outside the representable float64 range"):
         _frequency_support_diagnostics(frequency)
+
+
+
+@pytest.mark.parametrize("frequency", [
+    np.array([100.0 + 1j, 200.0 + 0j, 300.0 + 0j]),
+    np.array([True, False, True]),
+    [100.0, "200", 300.0],
+])
+def test_delay_phase_transfer_rejects_non_real_frequency_arrays(frequency):
+    from awave_acoustic_optimizer.alignment import delay_phase_transfer
+
+    with pytest.raises(ValueError, match="real numeric array"):
+        delay_phase_transfer(frequency, 1.0)
+
+
+@pytest.mark.parametrize("responses,weights", [
+    ((np.ones(3, dtype=bool),), np.ones(3)),
+    ((np.ones(3, dtype=complex),), np.array([1.0 + 1j, 1.0, 1.0])),
+    ((np.ones(3, dtype=complex),), np.array([True, False, True])),
+    ((np.array(["1", "1", "1"]),), np.ones(3)),
+])
+def test_coherent_energy_ratio_rejects_lossy_or_non_numeric_coercions(
+    responses, weights
+):
+    with pytest.raises(ValueError, match="coherent responses must be numeric"):
+        coherent_energy_ratio(responses, weights)
