@@ -30,7 +30,7 @@ from .workflow import AlignmentProgress, get_stage
 
 
 PROJECT_SCHEMA_VERSION = 3
-LEGACY_PROJECT_SCHEMA_VERSIONSS = (1, 2)
+LEGACY_PROJECT_SCHEMA_VERSIONS = (1, 2)
 SUPPORTED_DSP_PROFILE = "awave_a10d"
 
 
@@ -800,7 +800,7 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
                 required={
                     "stage_id", "before_states", "after_states",
                     "measurement_ids", "result_summary", "user_confirmed",
-                } | ({"evidence_fingerprints"} if version == PROJECT_SCHEMA_VERSION else set()),
+                } | ({"evidence_fingerprints", "provenance_status"} if version == PROJECT_SCHEMA_VERSION else set()),
                 optional=({"evidence_fingerprints"} if version == LEGACY_PROJECT_SCHEMA_VERSIONS else set()),
                 label="stage acceptance",
             )["stage_id"],
