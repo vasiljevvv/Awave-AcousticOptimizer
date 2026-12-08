@@ -6,7 +6,7 @@ import hashlib
 
 import numpy as np
 
-from .numeric import finite_real_float, scale_complex_arrays
+from .numeric import finite_real_float, scale_complex_arrays, score_drop_exceeds_tolerance
 from .alignment import crossover_weighted_log_frequency_weights, delay_phase_transfer
 
 
@@ -87,6 +87,7 @@ def _best_delay(
     if not np.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("FRFs have no usable energy")
     best_score = -np.inf
+    maximum_score = -np.inf
     best_delay = 0.0
     for delay in delays:
         shifted = normalized_b * delay_phase_transfer(f, float(delay))
@@ -96,18 +97,12 @@ def _best_delay(
         ) / denominator
         if not np.isfinite(score):
             raise ValueError("Delay robustness score is not numerically representable")
-        candidate_preference = (
-            abs(float(delay)),
-            0 if float(delay) >= 0.0 else 1,
-        )
-        best_preference = (
-            abs(best_delay),
-            0 if best_delay >= 0.0 else 1,
-        )
-        if score > best_score + 1e-12 or (
-            abs(score - best_score) <= 1e-12
-            and candidate_preference < best_preference
-        ):
+        maximum_score = max(maximum_score, score)
+        candidate_preference = (abs(float(delay)), 0 if float(delay) >= 0.0 else 1)
+        best_preference = (abs(best_delay), 0 if best_delay >= 0.0 else 1)
+        eligible = not score_drop_exceeds_tolerance(maximum_score, score, 1e-12)
+        selected_outside_tolerance = score_drop_exceeds_tolerance(maximum_score, best_score, 1e-12)
+        if eligible and (selected_outside_tolerance or candidate_preference < best_preference):
             best_score = score
             best_delay = float(delay)
     return best_delay
