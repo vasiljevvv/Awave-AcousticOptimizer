@@ -11,7 +11,6 @@ from .numeric import finite_real_float, real_float_array
 from .alignment import (
     PairAlignmentResult,
     PhaseRotationTransferModel,
-    _log_frequency_weights,
     crossover_weighted_log_frequency_weights,
     optimize_pair,
     coherent_energy_ratio,
