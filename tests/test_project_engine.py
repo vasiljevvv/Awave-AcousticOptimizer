@@ -758,3 +758,15 @@ def test_stage_measurement_set_rejects_missing_or_extra_emitters(indices):
     measurements = tuple(make_measurement(index) for index in indices)
     with pytest.raises(ValueError, match="must contain exactly emitters"):
         StageMeasurementSet("cdt_pair", measurements, ValidationPolicy())
+
+
+@pytest.mark.parametrize("extra_index", [2, 6])
+def test_stage_attachment_rejects_measurements_for_non_required_emitters(extra_index):
+    engine = make_engine()
+    measurements = {
+        0: make_measurement(0),
+        1: make_measurement(1),
+        extra_index: make_measurement(extra_index),
+    }
+    with pytest.raises(ValueError, match="requires exactly measurements"):
+        engine.attach_measurements("cdt_pair", measurements)
