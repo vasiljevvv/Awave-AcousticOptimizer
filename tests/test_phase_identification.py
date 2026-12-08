@@ -253,7 +253,7 @@ def test_identification_rejects_unrepresentable_complex_nrmse():
     baseline = _measurement(0, frequency, np.full(12, 1e100 + 0j, dtype=complex))
     tiny = _measurement(90, frequency, np.full(12, 1e-209 + 0j, dtype=complex))
     other = _measurement(180, frequency, np.full(12, 1e100 + 0j, dtype=complex))
-    with pytest.raises(ValueError, match="complex NRMSE is outside the representable finite float64 range"):
+    with pytest.raises(ValueError, match="measured relative transfer has no finite non-zero magnitude"):
         identify_phase_rotation([baseline, tiny, other])
 
 

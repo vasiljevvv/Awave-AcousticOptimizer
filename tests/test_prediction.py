@@ -218,12 +218,17 @@ def test_prediction_rejects_unresolvable_delay_phase_advance():
 def test_prediction_rejects_unrepresentable_phase_rotation_ratio(
     baseline_magnitude, proposed_magnitude
 ):
-    f = np.array([100.0, 200.0, 400.0])
+    f = np.geomspace(100.0, 400.0, 8)
     angles = tuple(range(0, 361, 6))
     transfer = np.ones((len(angles), len(f)), dtype=complex)
     transfer[angles.index(6)] = baseline_magnitude
     transfer[angles.index(12)] = proposed_magnitude
-    model = PhaseRotationTransferModel(f, angles, transfer, validated=True)
+    evidence = _validated_evidence(f, transfer)
+    model = PhaseRotationTransferModel(
+        f, angles, transfer, validated=True,
+        provenance="synthetic validation fixture",
+        validation_evidence=evidence,
+    )
     with pytest.raises(ValueError, match="relative Phase Rotation change is not numerically representable"):
         predict_emitter_response(
             response(f),
@@ -234,12 +239,17 @@ def test_prediction_rejects_unrepresentable_phase_rotation_ratio(
 
 
 def test_prediction_rejects_overflowing_combined_phase_rotation_transfer():
-    f = np.array([100.0, 200.0, 400.0])
+    f = np.geomspace(100.0, 400.0, 8)
     angles = tuple(range(0, 361, 6))
     transfer = np.ones((len(angles), len(f)), dtype=complex)
     transfer[angles.index(12)] = 1e308
-    model = PhaseRotationTransferModel(f, angles, transfer, validated=True)
-    measured = FrequencyResponse(f, np.full(3, 6000.0), np.zeros(3))
+    evidence = _validated_evidence(f, transfer)
+    model = PhaseRotationTransferModel(
+        f, angles, transfer, validated=True,
+        provenance="synthetic validation fixture",
+        validation_evidence=evidence,
+    )
+    measured = FrequencyResponse(f, np.full(len(f), 6000.0), np.zeros(len(f)))
     with pytest.raises(ValueError, match="predicted complex response exceeds float64 representability"):
         predict_emitter_response(
             measured,

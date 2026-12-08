@@ -407,10 +407,10 @@ class ProjectEngine:
     ):
         """Validate and retain REW evidence for the next eligible stage."""
         stage = get_stage(stage_id)
-        if not self._snapshot.progress.can_start(stage_id):
-            raise ValueError(f"stage {stage_id!r} is blocked by incomplete dependencies")
         if stage_id in self._snapshot.progress.completed_stage_ids:
             raise ValueError(f"stage {stage_id!r} has already been accepted")
+        if not self._snapshot.progress.can_start(stage_id):
+            raise ValueError(f"stage {stage_id!r} is blocked by incomplete dependencies")
         if not isinstance(measurements, Mapping):
             raise TypeError("measurements must be a mapping of physical emitter indices to evidence")
         supplied_indices = tuple(measurements)
