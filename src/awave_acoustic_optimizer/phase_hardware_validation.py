@@ -112,8 +112,8 @@ def validate_phase_rotation_hardware(
         raise ValueError("independent runs must use the same sample rate")
     first_ref = first_run.measurements[0].timing_reference_id
     repeat_ref = repeat_run.measurements[0].timing_reference_id
-    if first_ref == repeat_ref:
-        raise ValueError("repeat run must use an independent timing-reference acquisition")
+    if first_ref != repeat_ref:
+        raise ValueError("both independent runs must share the same fixed timing-reference measurement")
     f = first_run.measurements[0].frequency_hz
     if not np.array_equal(f, repeat_run.measurements[0].frequency_hz):
         raise ValueError("independent runs must use an identical frequency grid")
