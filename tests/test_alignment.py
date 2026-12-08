@@ -542,3 +542,21 @@ def test_phase_rotation_relative_response_rejects_underflow_to_zero():
     )
     with pytest.raises(ValueError, match="relative response is not numerically representable"):
         model.relative_response(6)
+
+
+@pytest.mark.parametrize("magnitude_db", [6000.0, -6000.0])
+def test_pair_optimizer_score_is_finite_at_extreme_valid_frF_levels(magnitude_db):
+    frequency = np.geomspace(100.0, 10000.0, 101)
+    measured = FrequencyResponse(
+        frequency,
+        np.full(len(frequency), magnitude_db),
+        np.zeros(len(frequency)),
+    )
+    result = optimize_pair(
+        measured, measured,
+        delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert np.isfinite(result.score)
+    assert result.score == pytest.approx(1.0)
+    assert result.delay_correction_ms == 0.0
