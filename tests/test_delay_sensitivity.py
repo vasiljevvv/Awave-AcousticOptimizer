@@ -97,3 +97,16 @@ def test_band_sensitivity_requires_search_interval_not_single_zero_candidate():
         analyze_delay_band_sensitivity(
             frequency, reference, target, np.array([0.0])
         )
+
+
+@pytest.mark.parametrize("frequency,delays", [
+    (np.array([False] * 9), np.array([0.0, 1.0])),
+    (np.geomspace(80.0, 16000.0, 9), np.array([False, True])),
+    (np.geomspace(80.0, 16000.0, 9).astype(complex) * (1+1j), np.array([0.0, 1.0])),
+    (np.geomspace(80.0, 16000.0, 9), np.array([0.0+1j, 1.0+1j])),
+])
+def test_band_sensitivity_rejects_non_real_frequency_or_delay_arrays(frequency, delays):
+    reference = np.ones(len(frequency), dtype=complex)
+    target = np.ones(len(frequency), dtype=complex)
+    with pytest.raises(ValueError, match="real numeric"):
+        analyze_delay_band_sensitivity(frequency, reference, target, delays)
