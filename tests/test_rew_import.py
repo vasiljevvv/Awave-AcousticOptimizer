@@ -56,9 +56,20 @@ def test_subwoofer_is_one_physical_emitter():
 
 
 @pytest.mark.parametrize("payload", [
-    "20 1 0\\n30 broken 0\\n40 2 0\\n80 3 0",
-    "20 1 0\\n30\\n40 2 0\\n80 3 0",
+    "20 1 0\n30 broken 0\n40 2 0\n80 3 0",
+    "20 1 0\n30\n40 2 0\n80 3 0",
 ])
 def test_reject_malformed_numeric_rows_instead_of_silently_skipping(payload):
     with pytest.raises(REWImportError, match="malformed numeric row|fewer than two columns"):
         parse_rew_text(payload)
+
+
+@pytest.mark.parametrize("separator", [",", ";", " ", "\\t"])
+def test_import_rew_numeric_columns_with_supported_separators(separator):
+    rows = separator.join(("20", "72", "-170")) + "\\n" + separator.join(
+        ("40", "75", "-90")
+    ) + "\\n" + separator.join(("80", "78", "0"))
+    response = parse_rew_text(rows)
+    assert response.has_phase
+    assert response.frequency_hz.tolist() == [20.0, 40.0, 80.0]
+    assert response.phase_deg.tolist() == [-170.0, -90.0, 0.0]
