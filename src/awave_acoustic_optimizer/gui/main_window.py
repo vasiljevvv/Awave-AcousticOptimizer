@@ -159,6 +159,7 @@ class MainWindow(QMainWindow):
         self.rotation_report = None
         self.rotation_report_payload = None
         self.drafts: dict[str, dict[int, object]] = {}
+        self.impulse_drafts: dict[str, dict[int, object]] = {}
         self.draft_metadata: dict[str, dict[int, dict[str, object]]] = {}
         self.latest_pair_decision = None
         self.latest_pair_stage_id: str | None = None
@@ -398,6 +399,9 @@ class MainWindow(QMainWindow):
         self.measurement_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.measurement_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.measurement_table.verticalHeader().setVisible(False)
+        self.measurement_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.measurement_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.measurement_table.cellClicked.connect(self._select_measurement_row)
         layout.addWidget(self.measurement_table, 1)
 
         graph_controls = QHBoxLayout()
@@ -1006,6 +1010,7 @@ class MainWindow(QMainWindow):
         stage = get_stage(stage_id)
         self.measurement_table.setRowCount(len(stage.required_emitters))
         self.drafts.setdefault(stage_id, {})
+        self.impulse_drafts.setdefault(stage_id, {})
         self.draft_metadata.setdefault(stage_id, {})
         for row, index in enumerate(stage.required_emitters):
             self.measurement_table.setItem(row, 0, _readonly_item(
@@ -1045,6 +1050,36 @@ class MainWindow(QMainWindow):
                 lambda value, emitter=index, sid=stage_id, control=clipping:
                 self._store_clipping(sid, emitter, control.currentData())
             )
+        self.graph_plot.clear()
+        self._plot_response_data = None
+        self._plot_impulse_data = None
+        self.plot_cursor_readout.setText(
+            "Выберите строку загруженного измерения, чтобы отобразить его график"
+        )
+
+    def _select_measurement_row(self, row: int, _column: int) -> None:
+        """Show the selected emitter's measurement in the single shared graph."""
+        stage_id = self.measurement_stage.currentData()
+        if not stage_id:
+            return
+        stage = get_stage(stage_id)
+        if row < 0 or row >= len(stage.required_emitters):
+            return
+        emitter_index = stage.required_emitters[row]
+        response = self.drafts.get(stage_id, {}).get(emitter_index)
+        if response is None:
+            self.graph_plot.clear()
+            self._plot_response_data = None
+            self._plot_impulse_data = None
+            self.plot_cursor_readout.setText(
+                f"Для {EMITTER_NAMES[emitter_index]} измерение ещё не загружено"
+            )
+            return
+        impulse = self.impulse_drafts.get(stage_id, {}).get(emitter_index)
+        self._plot_response(response, impulse)
+        self.statusBar().showMessage(
+            f"График: {EMITTER_NAMES[emitter_index]} · {response.source_name}", 5000
+        )
 
     def _store_drift(self, stage_id: str, emitter: int, value: str) -> None:
         self.draft_metadata.setdefault(stage_id, {}).setdefault(
@@ -1069,6 +1104,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Ошибка импорта REW", str(exc))
             return
         self.drafts.setdefault(stage_id, {})[emitter_index] = response
+        self.impulse_drafts.setdefault(stage_id, {}).pop(emitter_index, None)
         metadata = self.draft_metadata.setdefault(stage_id, {}).setdefault(
             emitter_index, {"drift": "", "clipped": None, "sample_rate": None}
         )
@@ -1112,6 +1148,10 @@ class MainWindow(QMainWindow):
             return
 
         self.drafts.setdefault(stage_id, {})[emitter_index] = response
+        if impulse_response is None:
+            self.impulse_drafts.setdefault(stage_id, {}).pop(emitter_index, None)
+        else:
+            self.impulse_drafts.setdefault(stage_id, {})[emitter_index] = impulse_response
         metadata = self.draft_metadata.setdefault(stage_id, {}).setdefault(
             emitter_index, {"drift": "", "clipped": None, "sample_rate": None}
         )
