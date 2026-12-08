@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .alignment import _log_frequency_weights as _alignment_log_frequency_weights
 from .numeric import finite_real_float, real_float_array
 from .phase_models import first_order_all_pass, second_order_all_pass
 
@@ -113,13 +114,8 @@ class PhaseRotationIdentification:
 
 
 def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
-    """Trapezoidal quadrature weights for an RMS integral per log-frequency."""
-    x = np.log(frequency_hz)
-    weights = np.empty_like(x)
-    weights[0] = 0.5 * (x[1] - x[0])
-    weights[-1] = 0.5 * (x[-1] - x[-2])
-    if len(x) > 2:
-        weights[1:-1] = 0.5 * (x[2:] - x[:-2])
+    """Normalized trapezoidal weights using the shared precision-safe quadrature."""
+    weights = _alignment_log_frequency_weights(frequency_hz)
     total = float(np.sum(weights))
     if not math.isfinite(total) or total <= 0.0:
         raise ValueError("frequency grid cannot define log-frequency integration weights")
