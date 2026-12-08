@@ -291,6 +291,8 @@ def test_candidate_fit_metrics_handle_finite_components_with_overflowing_complex
     frequency = np.geomspace(80.0, 16000.0, 100)
     measured = np.ones(100, dtype=complex)
     measured[0] = complex(1.7e308, 1.7e308)
+    with np.errstate(over="ignore"):
+        assert np.isinf(np.hypot(measured[0].real, measured[0].imag))
     weights = _log_frequency_weights(frequency)
     measured_rms = 1.7e308 * np.sqrt(np.sum(
         weights * np.square(np.hypot(
