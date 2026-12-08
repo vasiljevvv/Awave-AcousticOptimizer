@@ -2,6 +2,22 @@ import numpy as np
 import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+
+
+def _synthetic_validation_evidence(emitter_index=2):
+    from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
+
+    return PhaseRotationValidationEvidence(
+        run_ids=("synthetic-validation-run-1", "synthetic-validation-run-2"),
+        emitter_index=emitter_index,
+        reference_emitter_index=1,
+        measured_angles_deg=tuple(range(0, 361, 6)),
+        frequency_bin_count=121,
+        max_complex_nrmse=0.0,
+        max_magnitude_delta_rms_db=0.0,
+        max_phase_delta_rms_deg=0.0,
+        conditions_confirmed_by_user=True,
+    )
 from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
 from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
 from awave_acoustic_optimizer.pair_optimizer import _pair_score, optimize_a10d_pair
@@ -152,7 +168,8 @@ def test_pair_optimizer_uses_only_validated_frequency_dependent_rotation_model()
     transfer = np.ones((len(angles), len(f)), dtype=complex)
     transfer[angles.index(60)] = np.exp(1j * np.deg2rad(phase))
     model = PhaseRotationTransferModel(f, angles, transfer, validated=True,
-                                        provenance="synthetic validation fixture")
+                                        provenance="synthetic validation fixture",
+                                        validation_evidence=_synthetic_validation_evidence(0))
     decision = optimize_a10d_pair(
         reference_emitter_index=1,
         target_emitter_index=0,
