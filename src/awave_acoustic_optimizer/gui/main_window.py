@@ -43,6 +43,7 @@ from ..models import (
 )
 from ..project_engine import ProjectEngine
 from ..pair_optimizer import optimize_a10d_pair
+from ..all_pass import A10DAllPassSetting
 from ..front_joint_optimizer import optimize_front_joint
 from ..subwoofer_integration import optimize_subwoofer_integration
 from ..rear_fill_optimizer import RearFillPolicy, optimize_rear_fill
@@ -446,6 +447,43 @@ class MainWindow(QMainWindow):
         self.run_pair_button.clicked.connect(self._run_pair_optimization)
         controls.addWidget(self.run_pair_button)
         layout.addLayout(controls)
+
+        feature_controls = QHBoxLayout()
+        self.phase_rotation_toggle = QCheckBox("Phase Rotation")
+        self.phase_rotation_toggle.setChecked(False)
+        self.phase_rotation_toggle.setToolTip(
+            "Поиск доступен только при наличии подтверждённой комплексной модели A10D."
+        )
+        feature_controls.addWidget(self.phase_rotation_toggle)
+        self.all_pass_toggle = QCheckBox("All-Pass — последний выбор")
+        self.all_pass_toggle.setChecked(False)
+        feature_controls.addWidget(self.all_pass_toggle)
+        self.all_pass_order = QComboBox()
+        self.all_pass_order.addItem("1-й порядок", 1)
+        self.all_pass_order.addItem("2-й порядок", 2)
+        self.all_pass_order.setEnabled(False)
+        feature_controls.addWidget(self.all_pass_order)
+        self.all_pass_frequency_candidates = QLineEdit()
+        self.all_pass_frequency_candidates.setPlaceholderText("Частоты AP, Hz через ;")
+        self.all_pass_frequency_candidates.setEnabled(False)
+        feature_controls.addWidget(self.all_pass_frequency_candidates, 2)
+        self.all_pass_q_candidates = QLineEdit()
+        self.all_pass_q_candidates.setPlaceholderText("Q кандидаты (для 2-го порядка)")
+        self.all_pass_q_candidates.setEnabled(False)
+        feature_controls.addWidget(self.all_pass_q_candidates, 2)
+        layout.addLayout(feature_controls)
+        self.all_pass_toggle.toggled.connect(self.all_pass_order.setEnabled)
+        self.all_pass_toggle.toggled.connect(self.all_pass_frequency_candidates.setEnabled)
+        self.all_pass_toggle.toggled.connect(self.all_pass_q_candidates.setEnabled)
+        all_pass_hint = QLabel(
+            "Оба режима выключены по умолчанию. All-Pass запускается только если Delay/Polarity "
+            "не дают заданного улучшения. Диапазоны частоты и Q A10D не подтверждены: "
+            "введите только значения, допустимость которых проверена в DSP. AP-кандидат "
+            "пока экспериментальный и не может быть принят как готовая настройка."
+        )
+        all_pass_hint.setWordWrap(True)
+        all_pass_hint.setObjectName("Hint")
+        layout.addWidget(all_pass_hint)
 
         self.pair_result_view = QTextBrowser()
         self.pair_result_view.setMinimumHeight(145)
