@@ -1217,7 +1217,7 @@ def test_crossover_weighting_rejects_lossy_or_non_numeric_frequency_inputs(frequ
 
 @pytest.mark.parametrize("helper", [
     _frequency_support_diagnostics,
-    _log_frequency_weights,
+    crossover_weighted_log_frequency_weights,
 ])
 @pytest.mark.parametrize("frequency", [
     np.array([100.0, 200.0 + 1j, 400.0]),
