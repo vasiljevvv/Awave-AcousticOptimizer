@@ -209,3 +209,16 @@ def test_robustness_baseline_uses_pair_crossover_objective():
         crossover_priority_multiplier=pair.crossover_priority_multiplier,
     )
     assert robustness.baseline_delay_ms == pytest.approx(pair.delay_correction_ms)
+
+
+
+@pytest.mark.parametrize("anchor", [True, "1000"])
+def test_delay_robustness_rejects_non_real_crossover_anchor(anchor):
+    frequency = np.geomspace(100.0, 10000.0, 9)
+    reference = np.ones(9, dtype=complex)
+    target = np.ones(9, dtype=complex)
+    with pytest.raises(ValueError, match="crossover priority"):
+        analyze_delay_robustness(
+            frequency, reference, target, np.array([-1.0, 0.0, 1.0]),
+            crossover_priority_hz=anchor, trials_per_level=10,
+        )
