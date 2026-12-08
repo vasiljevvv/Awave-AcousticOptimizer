@@ -324,7 +324,10 @@ class PairAlignmentResult:
 
 def _stable_positive_median(values: np.ndarray) -> float:
     """Median positive finite values without overflowing an even midpoint."""
-    ordered = np.sort(np.asarray(values, dtype=np.float64))
+    try:
+        ordered = np.sort(real_float_array(values, "median values"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("median values must be real numeric values") from exc
     if ordered.ndim != 1 or len(ordered) == 0:
         raise ValueError("median requires a non-empty one-dimensional array")
     middle = len(ordered) // 2
@@ -416,8 +419,15 @@ def _delay_ambiguity_diagnostics(
     delay, avoiding the immediate neighboring samples of the same peak.
     These are search-grid diagnostics, not statistical confidence estimates.
     """
-    scores = np.asarray(best_by_delay, dtype=np.float64)
-    delays = np.asarray(delays_ms, dtype=np.float64)
+    try:
+        scores = real_float_array(best_by_delay, "delay scores")
+        delays = real_float_array(delays_ms, "delay candidates")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("delay scores and candidates must be real numeric arrays") from exc
+    if (scores.ndim != 1 or delays.ndim != 1 or scores.shape != delays.shape
+            or len(delays) == 0 or not np.all(np.isfinite(scores))
+            or not np.all(np.isfinite(delays)) or np.any(np.diff(delays) <= 0.0)):
+        raise ValueError("delay scores and candidates must be finite matching vectors with increasing delays")
     spread = float(np.max(scores) - np.min(scores))
     if len(delays) < 3:
         return spread, None, None
@@ -450,8 +460,15 @@ def _delay_peak_topology(
     interior peaks; a best endpoint is separately flagged because the search
     interval may have truncated the optimum.
     """
-    delays = np.asarray(delays_ms, dtype=np.float64)
-    values = np.asarray(scores, dtype=np.float64)
+    try:
+        delays = real_float_array(delays_ms, "delay candidates")
+        values = real_float_array(scores, "delay scores")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("delay candidates and scores must be real numeric arrays") from exc
+    if (delays.ndim != 1 or values.ndim != 1 or delays.shape != values.shape
+            or len(delays) < 2 or not np.all(np.isfinite(delays))
+            or not np.all(np.isfinite(values)) or np.any(np.diff(delays) <= 0.0)):
+        raise ValueError("delay candidates and scores must be finite matching vectors with increasing delays")
     peak_value = float(np.max(values))
     boundary_peak = bool(
         values[0] >= peak_value - 1e-12
@@ -558,7 +575,10 @@ def crossover_weighted_log_frequency_weights(
     cause exponential weight amplification as the number of junctions grows.
     A single anchor preserves the previous single-crossover weighting curve.
     """
-    f = np.asarray(frequency_hz, dtype=np.float64)
+    try:
+        f = real_float_array(frequency_hz, "crossover weighting frequency grid")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("frequency grid must contain real numeric values") from exc
     if (f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f))
             or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
         raise ValueError("frequency grid must be finite, positive and increasing")
