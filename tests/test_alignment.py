@@ -1012,3 +1012,18 @@ def test_coherent_energy_ratio_rejects_lossy_or_non_numeric_coercions(
 ):
     with pytest.raises(ValueError, match="coherent responses must be numeric"):
         coherent_energy_ratio(responses, weights)
+
+
+
+@pytest.mark.parametrize("response", [
+    np.ones(3, dtype=bool),
+    np.array(["1", "2", "3"]),
+    [True, 1.0 + 0j, 1.0 + 0j],
+])
+def test_phase_rotation_application_rejects_lossy_or_non_numeric_response(response):
+    frequency = np.array([100.0, 200.0, 400.0])
+    model = PhaseRotationTransferModel(
+        frequency, (0, 6), np.ones((2, 3), dtype=complex)
+    )
+    with pytest.raises(ValueError, match="numeric real/complex array"):
+        apply_phase_rotation_transfer(response, model, 6)
