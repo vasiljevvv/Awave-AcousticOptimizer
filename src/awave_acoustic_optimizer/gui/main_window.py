@@ -1423,11 +1423,16 @@ class MainWindow(QMainWindow):
         indices = self._comparison_emitter_indices(emitter_index)
         responses = self.drafts.get(stage_id, {})
         selected_graph = self.graph_selector.currentData()
+        selected_response = responses.get(emitter_index)
+        selected_phase_available = (
+            selected_graph != "phase"
+            or (selected_response is not None and selected_response.phase_deg is not None)
+        )
         if len(indices) == 3:
             self.graph_compare_button.setText("Сравнить фронт + саб")
             impulses = self.impulse_drafts.get(stage_id, {})
             selected_impulse = impulses.get(emitter_index)
-            available = all(
+            available = selected_phase_available and all(
                 (selected_impulse is not None and impulses.get(index) is not None
                  and impulse_responses_share_timing(selected_impulse, impulses[index]))
                 if selected_graph == "impulse"
@@ -1438,7 +1443,7 @@ class MainWindow(QMainWindow):
             self.graph_compare_button.setText("Сравнить L/R")
             paired = indices[1] if len(indices) == 2 else None
             paired_response = responses.get(paired) if paired is not None else None
-            available = paired_response is not None and (
+            available = selected_phase_available and paired_response is not None and (
                 selected_graph != "phase" or paired_response.phase_deg is not None
             )
             if selected_graph == "impulse":
