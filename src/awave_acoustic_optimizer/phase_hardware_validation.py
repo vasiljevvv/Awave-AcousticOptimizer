@@ -1,0 +1,166 @@
+"""Repeatability-based hardware validation for the Awave A10D Phase Rotation model.
+
+A preliminary sparse-angle fit is never sufficient. This protocol requires two
+independent complete acquisitions of all 61 hardware settings and uses the
+second run as a hold-out repeatability check.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from .alignment import PhaseRotationTransferModel, PhaseRotationValidationEvidence
+from .phase_identification import RotationMeasurement
+
+
+REQUIRED_ANGLES = tuple(range(0, 361, 6))
+
+
+@dataclass(frozen=True)
+class PhaseRotationValidationRun:
+    """One complete acquisition pass over all hardware Phase Rotation settings."""
+
+    run_id: str
+    emitter_index: int
+    reference_emitter_index: int
+    reference_unchanged: bool
+    conditions_confirmed_by_user: bool
+    measurements: tuple[RotationMeasurement, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.run_id, str) or not self.run_id.strip():
+            raise ValueError("validation run requires a non-empty run_id")
+        if type(self.emitter_index) is not int or self.emitter_index not in (0, 2, 3, 4, 5, 6):
+            raise ValueError("validation run must target a non-reference physical emitter")
+        if type(self.reference_emitter_index) is not int or self.reference_emitter_index != 1:
+            raise ValueError("right CDT emitter 1 must remain the fixed reference")
+        if type(self.reference_unchanged) is not bool or not self.reference_unchanged:
+            raise ValueError("right CDT reference must be explicitly confirmed unchanged")
+        if type(self.conditions_confirmed_by_user) is not bool or not self.conditions_confirmed_by_user:
+            raise ValueError("DSP and acquisition conditions must be explicitly confirmed")
+        items = tuple(self.measurements)
+        if len(items) != len(REQUIRED_ANGLES) or any(
+            not isinstance(item, RotationMeasurement) for item in items
+        ):
+            raise ValueError("each validation run requires exactly 61 RotationMeasurement records")
+        by_angle = {item.angle_deg: item for item in items}
+        if len(by_angle) != len(items) or tuple(sorted(by_angle)) != REQUIRED_ANGLES:
+            raise ValueError("validation run must contain every 6-degree setting from 0 to 360 exactly once")
+        timing_ids = {item.timing_reference_id for item in items}
+        if len(timing_ids) != 1:
+            raise ValueError("all measurements in one run must share one timing reference")
+        grid = items[0].frequency_hz
+        if any(not np.array_equal(item.frequency_hz, grid) for item in items[1:]):
+            raise ValueError("all 61 measurements in one run must use an identical frequency grid")
+        object.__setattr__(self, "measurements", tuple(by_angle[a] for a in REQUIRED_ANGLES))
+
+
+def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
+    x = np.log(frequency_hz)
+    intervals = np.diff(x)
+    weights = np.empty_like(x)
+    weights[0] = intervals[0] / 2.0
+    weights[-1] = intervals[-1] / 2.0
+    if len(x) > 2:
+        weights[1:-1] = (intervals[:-1] + intervals[1:]) / 2.0
+    total = float(np.sum(weights))
+    if not math.isfinite(total) or total <= 0.0:
+        raise ValueError("frequency grid cannot define log-frequency validation weights")
+    return weights / total
+
+
+def validate_phase_rotation_hardware(
+    first_run: PhaseRotationValidationRun,
+    repeat_run: PhaseRotationValidationRun,
+) -> PhaseRotationTransferModel:
+    """Validate repeatability and construct the measured 61-position transfer model.
+
+    The first complete run supplies the transfer matrix. The second independent
+    run is held out and compared angle-by-angle after normalization to each run's
+    own 0-degree baseline. The function verifies measurement consistency and
+    user-attested conditions; it cannot independently observe the physical DSP
+    controls or prove the authenticity of REW metadata.
+    """
+    if not isinstance(first_run, PhaseRotationValidationRun) or not isinstance(
+        repeat_run, PhaseRotationValidationRun
+    ):
+        raise TypeError("both inputs must be PhaseRotationValidationRun instances")
+    if first_run.run_id == repeat_run.run_id:
+        raise ValueError("validation requires two distinct acquisition runs")
+    if first_run.emitter_index != repeat_run.emitter_index:
+        raise ValueError("both runs must measure the same physical emitter")
+    first_ref = first_run.measurements[0].timing_reference_id
+    repeat_ref = repeat_run.measurements[0].timing_reference_id
+    if first_ref == repeat_ref:
+        raise ValueError("repeat run must use an independent timing-reference acquisition")
+    f = first_run.measurements[0].frequency_hz
+    if not np.array_equal(f, repeat_run.measurements[0].frequency_hz):
+        raise ValueError("independent runs must use an identical frequency grid")
+    weights = _log_frequency_weights(f)
+    first = np.stack([item.complex_response for item in first_run.measurements])
+    repeat = np.stack([item.complex_response for item in repeat_run.measurements])
+    first_zero = first[0]
+    repeat_zero = repeat[0]
+    if np.any(np.abs(first_zero) <= 1e-12) or np.any(np.abs(repeat_zero) <= 1e-12):
+        raise ValueError("a 0-degree baseline contains near-zero bins and cannot anchor validation")
+    first_relative = first / first_zero
+    repeat_relative = repeat / repeat_zero
+    if not (np.all(np.isfinite(first_relative.real))
+            and np.all(np.isfinite(first_relative.imag))
+            and np.all(np.isfinite(repeat_relative.real))
+            and np.all(np.isfinite(repeat_relative.imag))):
+        raise ValueError("relative repeatability transfer contains non-finite values")
+
+    complex_errors = []
+    magnitude_errors = []
+    phase_errors = []
+    for angle_index in range(len(REQUIRED_ANGLES)):
+        reference = first_relative[angle_index]
+        measured = repeat_relative[angle_index]
+        scale = max(float(np.max(np.abs(reference))), float(np.max(np.abs(measured))))
+        if not math.isfinite(scale) or scale <= 0.0:
+            raise ValueError("repeatability comparison contains no finite non-zero response")
+        normalized_reference = reference / scale
+        normalized_measured = measured / scale
+        numerator = float(np.sqrt(np.sum(
+            weights * np.square(np.abs(normalized_measured - normalized_reference))
+        )))
+        denominator = float(np.sqrt(np.sum(
+            weights * np.square(np.abs(normalized_reference))
+        )))
+        if not math.isfinite(denominator) or denominator <= 0.0:
+            raise ValueError("repeatability reference response has zero weighted energy")
+        complex_errors.append(numerator / denominator)
+        magnitude_delta = 20.0 * np.log10(np.abs(measured)) - 20.0 * np.log10(np.abs(reference))
+        magnitude_errors.append(float(np.sqrt(np.sum(weights * np.square(magnitude_delta)))))
+        phase_delta = np.angle(measured * np.conj(reference), deg=True)
+        phase_errors.append(float(np.sqrt(np.sum(weights * np.square(phase_delta)))))
+
+    max_complex = max(complex_errors)
+    max_magnitude = max(magnitude_errors)
+    max_phase = max(phase_errors)
+    evidence = PhaseRotationValidationEvidence(
+        run_ids=(first_run.run_id, repeat_run.run_id),
+        emitter_index=first_run.emitter_index,
+        reference_emitter_index=1,
+        measured_angles_deg=REQUIRED_ANGLES,
+        frequency_bin_count=len(f),
+        max_complex_nrmse=max_complex,
+        max_magnitude_delta_rms_db=max_magnitude,
+        max_phase_delta_rms_deg=max_phase,
+        conditions_confirmed_by_user=(
+            first_run.reference_unchanged and repeat_run.reference_unchanged
+            and first_run.conditions_confirmed_by_user
+            and repeat_run.conditions_confirmed_by_user
+        ),
+    )
+    return PhaseRotationTransferModel(
+        frequency_hz=f,
+        angles_deg=REQUIRED_ANGLES,
+        transfer=first,
+        validated=True,
+        provenance=f"two-run repeatability validation: {first_run.run_id}; {repeat_run.run_id}",
+        validation_evidence=evidence,
+    )
