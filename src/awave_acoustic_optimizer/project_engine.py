@@ -327,8 +327,20 @@ class ProjectEngine:
         def reject_nonstandard_constant(value: str):
             raise ValueError(f"non-standard JSON numeric constant: {value}")
 
+        def reject_duplicate_keys(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(f"duplicate JSON object key: {key!r}")
+                result[key] = value
+            return result
+
         try:
-            data = json.loads(payload, parse_constant=reject_nonstandard_constant)
+            data = json.loads(
+                payload,
+                parse_constant=reject_nonstandard_constant,
+                object_pairs_hook=reject_duplicate_keys,
+            )
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ValueError("project payload is not valid JSON") from exc
         return cls(_snapshot_from_dict(data))
