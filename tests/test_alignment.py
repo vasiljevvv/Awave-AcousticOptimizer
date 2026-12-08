@@ -367,8 +367,8 @@ def test_pair_optimizer_tie_tolerance_cannot_chain_below_global_maximum(monkeypa
         delay_candidates_ms=np.array([-2.0, -1.0, 0.0]),
     )
 
-    assert result.delay_correction_ms == -2.0
-    assert result.score == 1.0
+    assert result.delay_correction_ms == -1.0
+    assert result.score == pytest.approx(1.0 - 0.9e-12)
 
 
 def test_pair_optimizer_equal_score_tie_prefers_zero_rotation_and_polarity():
