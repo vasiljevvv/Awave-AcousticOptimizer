@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
     QHeaderView,
+    QGridLayout,
 )
 
 from ..models import (
@@ -41,6 +42,7 @@ from ..project_engine import ProjectEngine
 from ..pair_optimizer import optimize_a10d_pair
 from ..front_joint_optimizer import optimize_front_joint
 from ..subwoofer_integration import optimize_subwoofer_integration
+from ..rear_fill_optimizer import RearFillPolicy, optimize_rear_fill
 from ..reporting import build_project_report, render_markdown_report, save_report
 from ..rew_import import load_rew_text
 from ..validation import MeasurementEvidence
@@ -147,6 +149,7 @@ class MainWindow(QMainWindow):
         self.latest_pair_stage_id: str | None = None
         self.latest_group_decision = None
         self.latest_group_stage_id: str | None = None
+        self.latest_rear_decision = None
         self.setWindowTitle("Awave AcousticOptimizer")
         self.resize(1420, 900)
         self._build_shell()
@@ -453,6 +456,55 @@ class MainWindow(QMainWindow):
         self.accept_group_button.setEnabled(False)
         self.accept_group_button.clicked.connect(self._accept_group_optimization)
         layout.addWidget(self.accept_group_button)
+
+        rear_title = QLabel("Rear Fill — ограничения пользователя")
+        rear_title.setObjectName("SectionTitle")
+        layout.addWidget(rear_title)
+        rear_hint = QLabel(
+            "Все четыре ограничения обязательны. Здесь нет предустановленного «правильного» уровня тыла "
+            "или допустимой потери качества фронта."
+        )
+        rear_hint.setWordWrap(True)
+        rear_hint.setObjectName("Hint")
+        layout.addWidget(rear_hint)
+        rear_grid = QGridLayout()
+        self.rear_band_low = QLineEdit()
+        self.rear_band_low.setPlaceholderText("Нижняя граница, Hz")
+        self.rear_band_high = QLineEdit()
+        self.rear_band_high.setPlaceholderText("Верхняя граница, Hz")
+        self.rear_level_min = QLineEdit()
+        self.rear_level_min.setPlaceholderText("Мин. тыл/фронт, dB")
+        self.rear_level_max = QLineEdit()
+        self.rear_level_max.setPlaceholderText("Макс. тыл/фронт, dB")
+        self.rear_degradation = QLineEdit()
+        self.rear_degradation.setPlaceholderText("Макс. потеря score, 0…1")
+        rear_fields = (
+            ("Полоса оценки", self.rear_band_low),
+            ("", self.rear_band_high),
+            ("Диапазон тыл/фронт", self.rear_level_min),
+            ("", self.rear_level_max),
+            ("Допустимое ухудшение", self.rear_degradation),
+        )
+        for column, (label, control) in enumerate(rear_fields):
+            if label:
+                rear_grid.addWidget(QLabel(label), 0, column)
+            rear_grid.addWidget(control, 1, column)
+            control.setMinimumWidth(120)
+        layout.addLayout(rear_grid)
+        self.run_rear_button = QPushButton("Рассчитать Rear Fill")
+        self.run_rear_button.setObjectName("Primary")
+        self.run_rear_button.clicked.connect(self._run_rear_fill_optimization)
+        layout.addWidget(self.run_rear_button)
+        self.rear_result_view = QTextBrowser()
+        self.rear_result_view.setMinimumHeight(115)
+        self.rear_result_view.setMarkdown(
+            "Заполните все ограничения и завершите предыдущие пять этапов."
+        )
+        layout.addWidget(self.rear_result_view)
+        self.accept_rear_button = QPushButton("Принять Rear Fill после ручного ввода в DSP")
+        self.accept_rear_button.setEnabled(False)
+        self.accept_rear_button.clicked.connect(self._accept_rear_fill_optimization)
+        layout.addWidget(self.accept_rear_button)
         return page
 
     def _build_report_page(self) -> QWidget:
@@ -996,6 +1048,117 @@ class MainWindow(QMainWindow):
         self.accept_group_button.setEnabled(False)
         self._refresh_all()
         self.statusBar().showMessage(f"Групповой этап {stage_id} принят по подтверждению пользователя.", 7000)
+
+    def _run_rear_fill_optimization(self) -> None:
+        """Run Rear Fill only with explicitly supplied user constraints."""
+        if self.engine is None:
+            return
+        stage_id = "rear_fill"
+        stage = get_stage(stage_id)
+        snapshot = self.engine.snapshot
+        if not snapshot.progress.can_start(stage_id):
+            QMessageBox.warning(
+                self, "Rear Fill заблокирован",
+                "Сначала завершите предыдущие этапы: " + ", ".join(stage.dependencies),
+            )
+            return
+        measurement_sets = {item.stage_id: item for item in snapshot.measurement_sets}
+        if stage_id not in measurement_sets:
+            QMessageBox.warning(self, "Нет измерений", "Сначала прикрепите и проверьте полный набор REW для семи излучателей.")
+            return
+        try:
+            corrections = self._read_group_delay_grid()
+            policy = RearFillPolicy(
+                evaluation_band_hz=(
+                    float(self.rear_band_low.text().replace(",", ".")),
+                    float(self.rear_band_high.text().replace(",", ".")),
+                ),
+                minimum_rear_to_front_level_db=float(self.rear_level_min.text().replace(",", ".")),
+                maximum_rear_to_front_level_db=float(self.rear_level_max.text().replace(",", ".")),
+                maximum_system_score_degradation=float(self.rear_degradation.text().replace(",", ".")),
+            )
+            evidence = {
+                item.emitter_index: item
+                for item in measurement_sets[stage_id].measurements
+            }
+            baseline = {index: snapshot.current_states[index] for index in range(7)}
+            candidates = {
+                index: self._build_absolute_candidate_grid(index, corrections)
+                for index in (4, 5)
+            }
+            combinations = len(candidates[4]) * len(candidates[5])
+            if combinations > 100_000:
+                raise ValueError(
+                    f"Слишком большая сетка Rear Fill: {combinations} комбинаций. "
+                    "Уменьшите диапазон или увеличьте шаг Delay."
+                )
+            result = optimize_rear_fill(
+                measurements=evidence,
+                baseline_states=baseline,
+                candidate_states=candidates,
+                policy=policy,
+                validation_policy=measurement_sets[stage_id].validation_policy,
+                maximum_candidate_combinations=100_000,
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            self.latest_rear_decision = None
+            self.accept_rear_button.setEnabled(False)
+            self.rear_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
+            return
+
+        self.latest_rear_decision = result
+        before = result.baseline_metrics
+        after = result.proposed_metrics
+        self.rear_result_view.setMarkdown(
+            f"### {'Кандидат найден' if result.recommendation_ready else 'Изменение не рекомендовано'}\n\n"
+            f"- Тыл/фронт до / после: **{before.rear_to_front_level_db:.2f} / "
+            f"{after.rear_to_front_level_db:.2f} dB**\n"
+            f"- Потеря score до / после: **{before.system_score_degradation:.4f} / "
+            f"{after.system_score_degradation:.4f}**\n"
+            f"- Согласованность тыловой пары: **{before.rear_pair_score:.4f} / "
+            f"{after.rear_pair_score:.4f}**\n"
+            f"- Проверено комбинаций: **{result.evaluated_combinations}**\n\n"
+            f"{result.explanation}\n\n"
+            "Передняя группа и сабвуфер не изменялись. Phase Rotation не оптимизировался. "
+            "DSP не изменён; настройки необходимо внести вручную."
+        )
+        self.accept_rear_button.setEnabled(result.recommendation_ready)
+        self.statusBar().showMessage("Расчёт Rear Fill завершён; DSP не изменён.", 7000)
+
+    def _accept_rear_fill_optimization(self) -> None:
+        if self.engine is None or self.latest_rear_decision is None:
+            return
+        result = self.latest_rear_decision
+        proposed = {index: result.proposed_states[index] for index in (4, 5)}
+        details = "\n".join(
+            f"{EMITTER_NAMES[index]}: Delay {state.delay_ms:.3f} ms, Polarity {state.polarity_deg}°"
+            for index, state in proposed.items()
+        )
+        answer = QMessageBox.question(
+            self,
+            "Подтверждение Rear Fill",
+            "Вы вручную внесли в Awave A10D обе настройки тыловых каналов?\n\n"
+            + details
+            + "\n\nФронт и сабвуфер остаются без изменений. Подтвердить принятие этапа?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.engine.accept_stage(
+                "rear_fill",
+                proposed,
+                user_confirmed=True,
+                result_summary=result.explanation,
+            )
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Не удалось принять Rear Fill", str(exc))
+            return
+        self.latest_rear_decision = None
+        self.accept_rear_button.setEnabled(False)
+        self._refresh_all()
+        self.statusBar().showMessage("Этап Rear Fill принят по подтверждению пользователя.", 7000)
 
     def _refresh_all(self) -> None:
         if self.engine is None:
