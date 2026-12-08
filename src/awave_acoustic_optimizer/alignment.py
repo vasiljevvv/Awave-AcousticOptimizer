@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .models import DSPProfile, FrequencyResponse, GENERIC_DSP_PROFILE
-from .numeric import finite_real_float, real_float_array
+from .numeric import complex_float_array, finite_real_float, real_float_array
 
 
 @dataclass(frozen=True)
@@ -27,8 +27,13 @@ class PhaseRotationTransferModel:
     provenance: str = ""
 
     def __post_init__(self) -> None:
-        f = np.asarray(self.frequency_hz, dtype=np.float64).copy()
-        h = np.asarray(self.transfer, dtype=np.complex128).copy()
+        try:
+            f = real_float_array(self.frequency_hz, "Phase Rotation frequency")
+            h = complex_float_array(self.transfer, "Phase Rotation transfer")
+        except (TypeError, ValueError) as exc:
+            raise TypeError(
+                "Phase Rotation frequency and transfer must use real and complex numeric arrays"
+            ) from exc
         angles = tuple(self.angles_deg)
         if type(self.validated) is not bool:
             raise TypeError("validated must be a boolean")
