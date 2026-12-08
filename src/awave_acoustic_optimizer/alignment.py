@@ -643,18 +643,31 @@ def scaled_complex_sum(
     if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
            for item in items):
         raise ValueError("complex responses must contain only finite values")
-    scale = max(float(np.max(np.hypot(item.real, item.imag))) for item in items)
-    if not math.isfinite(scale):
-        raise ValueError("coherent source amplitude is outside float64 range")
+    # Scale by the largest Cartesian component, not complex magnitude:
+    # hypot(real, imag) can overflow even when both finite components are
+    # representable. Component scaling also permits exact cancellation of
+    # very large complex pressures before restoring the final scale.
+    scale = max(
+        float(max(np.max(np.abs(item.real)), np.max(np.abs(item.imag))))
+        for item in items
+    )
     if scale == 0.0:
         return np.zeros(shape, dtype=np.complex128)
-    normalized = np.sum(np.stack([item / scale for item in items]), axis=0)
+    normalized_items = tuple(item / scale for item in items)
+    if any(
+        np.any((item.real != 0.0) & (normalized.real == 0.0))
+        or np.any((item.imag != 0.0) & (normalized.imag == 0.0))
+        for item, normalized in zip(items, normalized_items)
+    ):
+        raise ValueError("coherent input is lost during float64 normalization")
+    normalized = np.sum(np.stack(normalized_items), axis=0)
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         total = normalized * scale
+    lost_real = (normalized.real != 0.0) & (total.real == 0.0)
+    lost_imag = (normalized.imag != 0.0) & (total.imag == 0.0)
     if (not np.all(np.isfinite(total.real))
             or not np.all(np.isfinite(total.imag))
-            or np.any((np.hypot(normalized.real, normalized.imag) > 0.0)
-                      & (np.hypot(total.real, total.imag) == 0.0))):
+            or np.any(lost_real) or np.any(lost_imag)):
         raise ValueError("coherent sum exceeds float64 representability")
     return total
 
