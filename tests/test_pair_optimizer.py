@@ -1,0 +1,168 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
+from awave_acoustic_optimizer.pair_optimizer import optimize_a10d_pair
+from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
+
+
+def pair_evidence(reference_phase, target_phase, *, clipped=False):
+    f = np.geomspace(100.0, 1000.0, 81)
+    reference = FrequencyResponse(f, np.zeros(len(f)), reference_phase)
+    target = FrequencyResponse(f, np.zeros(len(f)), target_phase)
+    return f, {
+        1: MeasurementEvidence(1, "right-cdt", reference, "external-ref", 48000,
+                              reference_drift_ms=0.0, clipped=clipped),
+        0: MeasurementEvidence(0, "left-cdt", target, "external-ref", 48000,
+                              reference_drift_ms=0.0, clipped=False),
+    }
+
+
+def test_pair_optimizer_converts_signed_correction_to_feasible_a10d_delay():
+    f = np.geomspace(100.0, 1000.0, 81)
+    target_phase = -0.36 * f  # Equivalent to 1 ms additional acoustic delay.
+    _, measurements = pair_evidence(np.zeros(len(f)), target_phase)
+    reference_state = A10DEmitterState(2.0, 0, 0)
+    target_state = A10DEmitterState(5.0, 0, 0)
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=reference_state,
+        target_state=target_state,
+        delay_corrections_ms=np.array([-1.0, 0.0, 1.0]),
+        validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
+    )
+    assert decision.alignment.delay_correction_ms == pytest.approx(-1.0)
+    assert decision.proposed_target_state.delay_ms == pytest.approx(4.0)
+    assert decision.proposed_target_state.polarity_deg == 0
+    assert decision.proposed_target_state.phase_rotation_deg == 0
+    assert decision.reference_state_unchanged is reference_state
+    assert decision.recommendation_ready
+    assert decision.alignment.score == pytest.approx(1.0)
+
+
+def test_pair_optimizer_toggles_polarity_relative_to_current_baseline():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.full(len(f), 180.0))
+    target_state = A10DEmitterState(3.0, 180, 0)
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=target_state,
+        delay_corrections_ms=np.array([0.0]),
+    )
+    assert decision.alignment.polarity_deg == 180
+    assert decision.proposed_target_state.polarity_deg == 0
+    assert decision.proposed_target_state.delay_ms == 3.0
+    assert decision.recommendation_ready
+
+
+def test_pair_optimizer_does_not_recommend_when_baseline_is_already_optimal():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([0.0]),
+    )
+    assert decision.improvement == pytest.approx(0.0)
+    assert not decision.recommendation_ready
+    assert "retain the current DSP settings" in decision.explanation
+
+
+def test_pair_optimizer_filters_corrections_outside_a10d_delay_limits():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(15.0, 0, 0),
+        delay_corrections_ms=np.array([0.0, 1.0]),
+    )
+    assert decision.proposed_target_state.delay_ms == 15.0
+
+
+def test_pair_optimizer_rejects_unvalidated_phase_rotation_model():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    angles = tuple(range(0, 361, 6))
+    model = PhaseRotationTransferModel(f, angles, np.ones((len(angles), len(f)), complex))
+    with pytest.raises(ValueError, match="must be validated"):
+        optimize_a10d_pair(
+            reference_emitter_index=1,
+            target_emitter_index=0,
+            measurements=measurements,
+            reference_state=A10DEmitterState(2.0, 0, 0),
+            target_state=A10DEmitterState(3.0, 0, 0),
+            delay_corrections_ms=np.array([0.0]),
+            phase_rotation_model=model,
+        )
+
+
+def test_pair_optimizer_uses_only_validated_frequency_dependent_rotation_model():
+    f = np.geomspace(100.0, 1000.0, 81)
+    phase = np.linspace(20.0, 140.0, len(f))
+    _, measurements = pair_evidence(np.zeros(len(f)), -phase)
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    transfer[angles.index(60)] = np.exp(1j * np.deg2rad(phase))
+    model = PhaseRotationTransferModel(f, angles, transfer, validated=True,
+                                        provenance="synthetic validation fixture")
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([0.0]),
+        phase_rotation_model=model,
+    )
+    assert decision.proposed_target_state.phase_rotation_deg == 60
+    assert decision.alignment.phase_model_verified
+    assert decision.recommendation_ready
+
+
+def test_pair_optimizer_blocks_invalid_measurement_and_nonzero_rotation_baseline():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, clipped = pair_evidence(np.zeros(len(f)), np.zeros(len(f)), clipped=True)
+    kwargs = dict(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([0.0]),
+    )
+    with pytest.raises(ValueError, match="measurement validation failed"):
+        optimize_a10d_pair(measurements=clipped, **kwargs)
+    _, clean = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    with pytest.raises(ValueError, match="0-degree Phase Rotation"):
+        optimize_a10d_pair(
+            measurements=clean,
+            target_state=A10DEmitterState(3.0, 0, 6),
+            **{key: value for key, value in kwargs.items() if key != "target_state"},
+        )
+
+
+def test_pair_optimizer_requires_zero_and_feasible_delay_candidate_grid():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    kwargs = dict(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(0.0, 0, 0),
+    )
+    with pytest.raises(ValueError, match="include zero"):
+        optimize_a10d_pair(delay_corrections_ms=np.array([1.0, 2.0]), **kwargs)
+    with pytest.raises(ValueError, match="no feasible delay correction"):
+        optimize_a10d_pair(delay_corrections_ms=np.array([-1.0, 0.0]), **kwargs)
