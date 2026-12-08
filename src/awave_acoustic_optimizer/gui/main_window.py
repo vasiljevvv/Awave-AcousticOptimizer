@@ -49,6 +49,7 @@ from ..rear_fill_optimizer import RearFillPolicy, optimize_rear_fill
 from ..reporting import build_project_report, render_markdown_report, save_report
 from ..rew_import import load_rew_text
 from ..rew_api import RewApiClient
+from ..phase_identification import RotationMeasurement, identify_phase_rotation
 from ..validation import MeasurementEvidence
 from ..workflow import STAGED_ALIGNMENT_PLAN, get_stage
 
@@ -148,6 +149,8 @@ class MainWindow(QMainWindow):
         self.engine: ProjectEngine | None = None
         self.project_path: Path | None = None
         self.rew_api_client = RewApiClient()
+        self.rotation_drafts: dict[int, tuple[object, float | None, object]] = {}
+        self.rotation_report = None
         self.drafts: dict[str, dict[int, object]] = {}
         self.draft_metadata: dict[str, dict[int, dict[str, object]]] = {}
         self.latest_pair_decision = None
@@ -185,8 +188,12 @@ class MainWindow(QMainWindow):
             self._build_measurement_page(),
             self._build_stage_page(),
             self._build_report_page(),
+            self._build_phase_rotation_page(),
         ]
-        self.page_titles = ("Проект", "Акустические кроссоверы", "Измерения REW", "Этапы", "Отчёт")
+        self.page_titles = (
+            "Проект", "Акустические кроссоверы", "Измерения REW",
+            "Этапы", "Отчёт", "Phase Rotation",
+        )
         self.nav_buttons = []
         for index, title in enumerate(self.page_titles):
             button = QPushButton(f"{index + 1:02d}   {title}")
@@ -529,6 +536,67 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.accept_rear_button)
         return page
 
+    def _build_phase_rotation_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        warning = QLabel(
+            "ЭКСПЕРИМЕНТАЛЬНАЯ ИДЕНТИФИКАЦИЯ — результат предварительный. "
+            "Пять измеренных углов не подтверждают промежуточные положения 6°…354°."
+        )
+        warning.setWordWrap(True)
+        warning.setObjectName("Hint")
+        layout.addWidget(warning)
+        instructions = QLabel(
+            "Один и тот же излучатель и неподвижный микрофон. Остальные излучатели выключены. "
+            "Не меняйте Delay, Polarity, EQ, кроссоверы, громкость и timing reference. "
+            "Меняется только Phase Rotation. Все пять измерений должны иметь общую временную опору."
+        )
+        instructions.setWordWrap(True)
+        instructions.setObjectName("Muted")
+        layout.addWidget(instructions)
+
+        timing_row = QHBoxLayout()
+        timing_row.addWidget(QLabel("ID независимой временной опоры:"))
+        self.rotation_timing_reference = QLineEdit()
+        self.rotation_timing_reference.setPlaceholderText("Одинаковый ID для всех пяти измерений")
+        timing_row.addWidget(self.rotation_timing_reference, 1)
+        layout.addLayout(timing_row)
+
+        self.rotation_table = QTableWidget(5, 3)
+        self.rotation_table.setHorizontalHeaderLabels([
+            "Phase Rotation", "Измерение REW", "Импорт",
+        ])
+        self.rotation_table.verticalHeader().setVisible(False)
+        self.rotation_table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.Stretch
+        )
+        for row, angle in enumerate((0, 90, 180, 270, 360)):
+            self.rotation_table.setItem(row, 0, _readonly_item(f"{angle}°"))
+            self.rotation_table.setItem(row, 1, _readonly_item("Не загружено"))
+            button = QPushButton("Выбрать из REW…")
+            button.clicked.connect(
+                lambda checked=False, selected_angle=angle:
+                self._import_rotation_measurement(selected_angle)
+            )
+            self.rotation_table.setCellWidget(row, 2, button)
+        layout.addWidget(self.rotation_table)
+
+        self.rotation_confirm = QCheckBox(
+            "Подтверждаю: указанные углы соответствуют фактическим настройкам DSP; "
+            "между измерениями менялась только Phase Rotation."
+        )
+        layout.addWidget(self.rotation_confirm)
+        self.rotation_run_button = QPushButton("Идентифицировать Phase Rotation")
+        self.rotation_run_button.setObjectName("Primary")
+        self.rotation_run_button.clicked.connect(self._run_phase_rotation_identification)
+        layout.addWidget(self.rotation_run_button)
+        self.rotation_result_view = QTextBrowser()
+        self.rotation_result_view.setMarkdown(
+            "Импортируйте пять измерений 0°, 90°, 180°, 270° и 360° из открытого REW."
+        )
+        layout.addWidget(self.rotation_result_view, 1)
+        return page
+
     def _build_report_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -770,6 +838,136 @@ class MainWindow(QMainWindow):
         version_text = f", REW {summary.rew_version}" if summary.rew_version else ""
         self.statusBar().showMessage(
             f"Импортировано из REW: {summary.title}{rate_text}{version_text}", 7000
+        )
+
+    def _import_rotation_measurement(self, angle_deg: int) -> None:
+        """Assign a selected REW measurement to one declared hardware angle."""
+        try:
+            summaries = self.rew_api_client.list_measurements()
+            if not summaries:
+                raise ValueError("В REW нет загруженных измерений.")
+            labels = [
+                f"{item.title}  |  {item.uuid}  |  "
+                f"{item.sample_rate_hz:g} Hz" if item.sample_rate_hz is not None
+                else f"{item.title}  |  {item.uuid}"
+                for item in summaries
+            ]
+            selected, accepted = QInputDialog.getItem(
+                self, "Выбор REW-измерения",
+                f"Измерение при Phase Rotation {angle_deg}°",
+                labels, 0, False,
+            )
+            if not accepted:
+                return
+            summary = summaries[labels.index(selected)]
+            response = self.rew_api_client.fetch_frequency_response(summary.uuid)
+        except (RuntimeError, TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Импорт Phase Rotation", str(exc))
+            return
+        self.rotation_drafts[angle_deg] = (response, summary.sample_rate_hz, summary)
+        row = (0, 90, 180, 270, 360).index(angle_deg)
+        self.rotation_table.setItem(row, 1, _readonly_item(
+            f"{summary.title} [{summary.uuid}]"
+        ))
+        self.rotation_report = None
+        self.rotation_result_view.setMarkdown(
+            f"Измерение {angle_deg}° импортировано: **{summary.title}**. "
+            "После загрузки всех пяти углов запустите идентификацию."
+        )
+
+    def _run_phase_rotation_identification(self) -> None:
+        """Run preliminary measured-angle identification; never validate 61 settings."""
+        required_angles = (0, 90, 180, 270, 360)
+        missing = [angle for angle in required_angles if angle not in self.rotation_drafts]
+        if missing:
+            QMessageBox.warning(
+                self, "Неполный набор Phase Rotation",
+                "Не загружены измерения: " + ", ".join(f"{angle}°" for angle in missing),
+            )
+            return
+        timing_id = self.rotation_timing_reference.text().strip()
+        if not timing_id:
+            QMessageBox.warning(
+                self, "Timing reference",
+                "Укажите один и тот же ID независимой временной опоры для всех пяти измерений.",
+            )
+            return
+        if not self.rotation_confirm.isChecked():
+            QMessageBox.warning(
+                self, "Подтверждение условий",
+                "Подтвердите, что между измерениями менялась только Phase Rotation.",
+            )
+            return
+        sample_rates = {
+            sample_rate for _, sample_rate, _ in self.rotation_drafts.values()
+            if sample_rate is not None
+        }
+        if len(sample_rates) > 1:
+            QMessageBox.warning(
+                self, "Несовпадение sample rate",
+                "Пять измерений должны иметь одинаковую частоту дискретизации.",
+            )
+            return
+        try:
+            measurements = [
+                RotationMeasurement(
+                    angle_deg=angle,
+                    frequency_hz=self.rotation_drafts[angle][0].frequency_hz,
+                    magnitude_db=self.rotation_drafts[angle][0].magnitude_db,
+                    phase_deg=self.rotation_drafts[angle][0].phase_deg,
+                    timing_reference_id=timing_id,
+                )
+                for angle in required_angles
+            ]
+            if any(item.phase_deg is None for item in (self.rotation_drafts[a][0] for a in required_angles)):
+                raise ValueError("Все пять измерений должны содержать фазу.")
+            if len(measurements[0].frequency_hz) > 5000:
+                raise ValueError(
+                    "Частотная сетка содержит более 5000 точек. "
+                    "Экспортируйте из REW несглаженные данные с меньшей плотностью PPO."
+                )
+            report = identify_phase_rotation(measurements)
+        except (TypeError, ValueError, OverflowError) as exc:
+            QMessageBox.warning(self, "Идентификация Phase Rotation", str(exc))
+            return
+
+        self.rotation_report = report
+        lines = [
+            "### Предварительная идентификация — не аппаратная валидация",
+            f"- Измеренные углы: {', '.join(f'{angle}°' for angle in report.measured_angles_deg)}",
+            f"- Общая временная опора: **{report.common_timing_reference_id}**",
+        ]
+        if report.zero_to_360_magnitude_rms_db is not None:
+            lines.append(
+                f"- 0° ↔ 360°: magnitude RMS **{report.zero_to_360_magnitude_rms_db:.4f} dB**"
+            )
+        if report.zero_to_360_phase_rms_deg is not None:
+            lines.append(
+                f"- 0° ↔ 360°: phase RMS **{report.zero_to_360_phase_rms_deg:.4f}°**"
+            )
+        for diagnostic in report.diagnostics:
+            best = diagnostic.best_candidate
+            alternative = diagnostic.alternative_candidate
+            lines.extend([
+                f"#### Угол {diagnostic.angle_deg}°",
+                f"- Отклонение magnitude RMS: **{diagnostic.magnitude_deviation_rms_db:.4f} dB**",
+                f"- Изменение фазы: **{diagnostic.phase_change_min_deg:.2f}° … "
+                f"{diagnostic.phase_change_max_deg:.2f}°**",
+                f"- Лучшая модель: **{best.family}**, f₀ **{best.center_hz:.2f} Hz**, "
+                f"Q **{best.q if best.q is not None else '—'}**, complex NRMSE **{best.complex_nrmse:.5f}**",
+                f"- Альтернатива: **{alternative.family}**, f₀ **{alternative.center_hz:.2f} Hz**, "
+                f"complex NRMSE **{alternative.complex_nrmse:.5f}**",
+            ])
+        lines.extend(["", "**Ограничения**"])
+        lines.extend(f"- {warning}" for warning in report.warnings)
+        lines.append(
+            "\n**Результат не разрешён для управления оптимизатором:** "
+            "61 аппаратное положение и промежуточные углы не валидированы."
+        )
+        self.rotation_result_view.setMarkdown("\n\n".join(lines))
+        self.statusBar().showMessage(
+            "Идентификация завершена: только предварительный отчёт, Phase Rotation не разблокирован.",
+            9000,
         )
 
     def _plot_response(self, response) -> None:
