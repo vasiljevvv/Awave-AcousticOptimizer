@@ -304,8 +304,11 @@ def optimize_pair(
                 or not math.isfinite(crossover_priority_hz)
                 or crossover_priority_hz <= 0):
             raise ValueError("crossover priority frequency must be finite and positive")
-        if not math.isfinite(crossover_priority_multiplier) or crossover_priority_multiplier < 0:
-            raise ValueError("crossover priority multiplier must be finite and non-negative")
+    if (isinstance(crossover_priority_multiplier, bool)
+            or not isinstance(crossover_priority_multiplier, (int, float))
+            or not math.isfinite(crossover_priority_multiplier)
+            or crossover_priority_multiplier < 0):
+        raise ValueError("crossover priority multiplier must be finite and non-negative")
 
     if type(measurement_phase_rotation_deg) is not int or measurement_phase_rotation_deg != 0:
         raise ValueError("REW baseline must have been measured with Phase Rotation at 0 degrees")
