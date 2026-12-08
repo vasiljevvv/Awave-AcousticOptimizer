@@ -99,9 +99,25 @@ def predict_emitter_response(
             raise ValueError("Phase Rotation model and REW response must share the exact frequency grid")
         baseline = phase_rotation_model.relative_response(baseline_state.phase_rotation_deg)
         proposed = phase_rotation_model.relative_response(proposed_state.phase_rotation_deg)
-        transfer = transfer * (proposed / baseline)
+        with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+            rotation_delta = proposed / baseline
+        if (not np.all(np.isfinite(rotation_delta.real))
+                or not np.all(np.isfinite(rotation_delta.imag))
+                or np.any(np.abs(rotation_delta) == 0.0)):
+            raise ValueError(
+                "relative Phase Rotation change is not numerically representable"
+            )
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            transfer = transfer * rotation_delta
+        if (not np.all(np.isfinite(transfer.real))
+                or not np.all(np.isfinite(transfer.imag))
+                or np.any(np.abs(transfer) == 0.0)):
+            raise ValueError("combined DSP transfer is not numerically representable")
 
-    predicted = measured.complex_response * transfer
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        predicted = measured.complex_response * transfer
+    if not np.all(np.isfinite(predicted.real)) or not np.all(np.isfinite(predicted.imag)):
+        raise ValueError("predicted complex response exceeds float64 representability")
     magnitude = 20.0 * np.log10(np.maximum(np.abs(predicted), 1e-15))
     phase = np.angle(predicted, deg=True)
     return PredictedResponse(f, magnitude, phase, predicted)
