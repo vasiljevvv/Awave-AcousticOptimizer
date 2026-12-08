@@ -126,6 +126,33 @@ def _weighted_rms(values: np.ndarray, weights: np.ndarray) -> float:
     return float(np.sqrt(np.sum(weights * np.square(values))))
 
 
+def _candidate_complex_nrmse(
+    candidate: np.ndarray,
+    measured: np.ndarray,
+    weights: np.ndarray,
+    measured_scale: float,
+) -> float:
+    """Score candidates against one fixed measured-response RMS scale."""
+    scale, (normalized_candidate, normalized_measured) = scale_complex_arrays(
+        (candidate, measured), "candidate search responses"
+    )
+    if scale <= 0.0:
+        raise ValueError("candidate fit has no finite non-zero complex scale")
+    residual_rms = float(np.sqrt(np.sum(
+        weights * np.square(np.abs(normalized_candidate - normalized_measured))
+    )))
+    if residual_rms == 0.0:
+        return 0.0
+    log_error = math.log(residual_rms) + math.log(scale) - math.log(measured_scale)
+    log_min = math.log(float(np.nextafter(0.0, 1.0)))
+    log_max = math.log(float(np.finfo(np.float64).max))
+    if log_error < log_min or log_error > log_max:
+        raise ValueError(
+            "complex NRMSE is outside the representable finite float64 range"
+        )
+    return math.exp(log_error)
+
+
 def _candidate_metrics(
     candidate: np.ndarray,
     measured: np.ndarray,
@@ -215,13 +242,9 @@ def _fit_candidates(
     log_high = math.log(float(frequency_hz[-1]))
 
     def score(candidate: np.ndarray) -> float:
-        # A common scale leaves the candidate ordering unchanged while
-        # preventing overflow in complex residual energy.
-        _, (normalized_candidate, normalized_response) = scale_complex_arrays(
-            (candidate, measured), "candidate search responses"
+        return _candidate_complex_nrmse(
+            candidate, measured, weights, measured_scale
         )
-        residual = normalized_candidate - normalized_response
-        return float(np.sum(weights * np.square(np.abs(residual))))
 
     # First-order: coarse global scan followed by four local log-frequency refinements.
     center_grid = np.linspace(log_low, log_high, 96)
