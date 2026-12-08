@@ -135,3 +135,24 @@ def test_gui_stage_dashboard_has_progress_and_semantic_status_colors():
     assert '"Заблокирован": ("#392b20", "#e7b77c")' in source
     assert "item.setBackground(QColor(background))" in source
     assert "QProgressBar::chunk" in theme
+
+
+def test_gui_can_import_from_running_rew_without_direct_mdat_parsing():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "from ..rew_api import RewApiClient" in source
+    assert "self.rew_api_client = RewApiClient()" in source
+    assert "self.rew_api_client.list_measurements()" in source
+    assert "self.rew_api_client.fetch_frequency_response(summary.uuid)" in source
+    assert "QInputDialog.getItem(" in source
+    assert 'metadata["sample_rate"] = summary.sample_rate_hz' in source
+    assert 'sample_rate_hz=float(metadata.get("sample_rate") or self.sample_rate.value())' in source
+    assert "self.measurement_table.setColumnCount(7)" in source
+    assert "localhost:4735" in source
+
+
+def test_rew_api_import_is_read_only_and_rejects_non_loopback_hosts():
+    source = (ROOT / "src" / "awave_acoustic_optimizer" / "rew_api.py").read_text(encoding="utf-8")
+    assert "urlopen(request_url" in source
+    assert 'host not in {"127.0.0.1", "localhost"}' in source
+    assert 'urlencode({"smoothing": no_smoothing})' in source
+    assert "frequency_response_from_api(payload" in source
