@@ -165,11 +165,14 @@ class MainWindow(QMainWindow):
         self.latest_pair_decision = None
         self.latest_pair_stage_id: str | None = None
         self.latest_pair_source_measurement_ids: tuple[str, ...] | None = None
+        self.latest_pair_source_measurement_fingerprints: tuple[tuple[int, str], ...] | None = None
         self.latest_group_decision = None
         self.latest_group_stage_id: str | None = None
         self.latest_group_source_measurement_ids: tuple[str, ...] | None = None
+        self.latest_group_source_measurement_fingerprints: tuple[tuple[int, str], ...] | None = None
         self.latest_rear_decision = None
         self.latest_rear_source_measurement_ids: tuple[str, ...] | None = None
+        self.latest_rear_source_measurement_fingerprints: tuple[tuple[int, str], ...] | None = None
         self.setWindowTitle("Awave AcousticOptimizer")
         self.resize(1480, 940)
         self.setMinimumSize(1120, 760)
@@ -1789,11 +1792,14 @@ class MainWindow(QMainWindow):
         self.latest_pair_decision = None
         self.latest_pair_stage_id = None
         self.latest_pair_source_measurement_ids = None
+        self.latest_pair_source_measurement_fingerprints = None
         self.latest_group_decision = None
         self.latest_group_stage_id = None
         self.latest_group_source_measurement_ids = None
+        self.latest_group_source_measurement_fingerprints = None
         self.latest_rear_decision = None
         self.latest_rear_source_measurement_ids = None
+        self.latest_rear_source_measurement_fingerprints = None
         self.accept_pair_button.setEnabled(False)
         self.accept_group_button.setEnabled(False)
         self.accept_rear_button.setEnabled(False)
@@ -1859,6 +1865,7 @@ class MainWindow(QMainWindow):
             self.latest_pair_decision = None
             self.latest_pair_stage_id = None
             self.latest_pair_source_measurement_ids = None
+            self.latest_pair_source_measurement_fingerprints = None
             self.accept_pair_button.setEnabled(False)
             self.pair_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
             return
@@ -1868,6 +1875,7 @@ class MainWindow(QMainWindow):
         self.latest_pair_source_measurement_ids = tuple(
             item.measurement_id for item in measurement_sets[stage_id].measurements
         )
+        self.latest_pair_source_measurement_fingerprints = self.engine.measurement_fingerprint(stage_id)
         proposed = decision.proposed_target_state
         status = "Кандидат найден" if decision.recommendation_ready else "Изменение не рекомендовано"
         self.pair_result_view.setMarkdown(
@@ -1949,6 +1957,7 @@ class MainWindow(QMainWindow):
                 stage_id,
                 {target_index: state},
                 source_measurement_ids=self.latest_pair_source_measurement_ids or (),
+                source_measurement_fingerprints=self.latest_pair_source_measurement_fingerprints or (),
                 user_confirmed=True,
                 result_summary=(
                     f"Pair optimizer score {decision.baseline_score:.6f} -> "
@@ -2073,6 +2082,7 @@ class MainWindow(QMainWindow):
             self.latest_group_decision = None
             self.latest_group_stage_id = None
             self.latest_group_source_measurement_ids = None
+            self.latest_group_source_measurement_fingerprints = None
             self.accept_group_button.setEnabled(False)
             self.group_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
             return
@@ -2082,6 +2092,7 @@ class MainWindow(QMainWindow):
         self.latest_group_source_measurement_ids = tuple(
             item.measurement_id for item in measurement_sets[stage_id].measurements
         )
+        self.latest_group_source_measurement_fingerprints = self.engine.measurement_fingerprint(stage_id)
         changes = []
         for index in adjustable:
             before = snapshot.current_states[index]
@@ -2142,6 +2153,7 @@ class MainWindow(QMainWindow):
                 stage_id,
                 proposed,
                 source_measurement_ids=self.latest_group_source_measurement_ids or (),
+                source_measurement_fingerprints=self.latest_group_source_measurement_fingerprints or (),
                 user_confirmed=True,
                 result_summary=result.explanation,
             )
@@ -2208,6 +2220,7 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError, OverflowError) as exc:
             self.latest_rear_decision = None
             self.latest_rear_source_measurement_ids = None
+            self.latest_rear_source_measurement_fingerprints = None
             self.accept_rear_button.setEnabled(False)
             self.rear_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
             return
@@ -2216,6 +2229,7 @@ class MainWindow(QMainWindow):
         self.latest_rear_source_measurement_ids = tuple(
             item.measurement_id for item in measurement_sets[stage_id].measurements
         )
+        self.latest_rear_source_measurement_fingerprints = self.engine.measurement_fingerprint(stage_id)
         before = result.baseline_metrics
         after = result.proposed_metrics
         self.rear_result_view.setMarkdown(
@@ -2265,6 +2279,7 @@ class MainWindow(QMainWindow):
                 "rear_fill",
                 proposed,
                 source_measurement_ids=self.latest_rear_source_measurement_ids or (),
+                source_measurement_fingerprints=self.latest_rear_source_measurement_fingerprints or (),
                 user_confirmed=True,
                 result_summary=result.explanation,
             )
