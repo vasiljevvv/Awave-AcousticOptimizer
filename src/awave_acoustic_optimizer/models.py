@@ -91,6 +91,10 @@ class FrequencyResponse:
                 raise ValueError(
                     "phase contains more than 2^52 cycles; fractional phase is not resolvable in float64"
                 )
+            if np.any(np.spacing(np.abs(phase)) > 0.01):
+                raise ValueError(
+                    "phase precision is insufficient for 0.01-degree modulo accuracy"
+                )
         f.setflags(write=False)
         mag.setflags(write=False)
         if phase is not None:
@@ -108,7 +112,8 @@ class FrequencyResponse:
         """Return phase in [-180, 180); wrapping does not alter the complex FRF."""
         if self.phase_deg is None:
             raise ValueError("wrapped phase unavailable: imported file has no phase column")
-        result = np.remainder(self.phase_deg + 180.0, 360.0) - 180.0
+        result = np.remainder(self.phase_deg, 360.0)
+        result = np.where(result >= 180.0, result - 360.0, result)
         result.setflags(write=False)
         return result
 
