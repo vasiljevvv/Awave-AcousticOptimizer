@@ -220,15 +220,7 @@ def optimize_front_joint(
             )
         if not np.array_equal(original_frequency, model.frequency_hz):
             raise ValueError(f"Phase Rotation model for emitter {index} uses a different frequency grid")
-        models[index] = PhaseRotationTransferModel(
-            frequency_hz=frequency,
-            angles_deg=model.angles_deg,
-            transfer=model.transfer[:, common_mask],
-            validated=model.validated,
-            provenance=model.provenance,
-            validation_evidence=model.validation_evidence,
-            source_model_sha256=model.source_model_sha256,
-        )
+        models[index] = model.restrict_frequency(common_mask)
 
     for index, candidates in candidate_states.items():
         for state in candidates:
