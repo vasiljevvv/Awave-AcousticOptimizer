@@ -111,7 +111,7 @@ def test_complex_frf_reconstruction_rejects_unresolvable_phase_cycle_count():
     frequency = np.array([100.0, 200.0, 400.0])
     with pytest.raises(ValueError, match="2\^52 cycles"):
         FrequencyResponse(
-            frequency, np.zeros(3), np.array([0.0, 360.0 * (2.0 ** 53), 0.0])
+            frequency, np.zeros(3), np.array([0.0, 360.0 * (2.0 ** 52), 0.0])
         )
 
 
