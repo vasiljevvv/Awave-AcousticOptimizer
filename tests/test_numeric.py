@@ -158,3 +158,15 @@ def test_score_drop_tolerance_uses_precision_safe_boundary(
     baseline, candidate, tolerance, expected
 ):
     assert score_drop_exceeds_tolerance(baseline, candidate, tolerance) is expected
+
+
+@pytest.mark.parametrize(
+    "candidate,expected",
+    [
+        (np.nextafter(1.0 - 1e-12, -np.inf), True),
+        (1.0 - 1e-12, False),
+        (np.nextafter(1.0 - 1e-12, np.inf), False),
+    ],
+)
+def test_score_drop_tolerance_preserves_optimizer_tie_boundary(candidate, expected):
+    assert score_drop_exceeds_tolerance(1.0, candidate, 1e-12) is expected
