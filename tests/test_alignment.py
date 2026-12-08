@@ -213,3 +213,40 @@ def test_acoustic_crossover_configuration_rejects_wrong_emitter_order():
 def test_acoustic_filter_edge_rejects_invalid_slope():
     with pytest.raises(ValueError, match="acoustic slope"):
         AcousticFilterEdge(400.0, 0.0)
+
+
+
+def test_phase_rotation_model_requires_a_real_boolean_validation_flag():
+    f = np.array([100.0, 200.0, 400.0])
+    with pytest.raises(TypeError, match="validated must be a boolean"):
+        PhaseRotationTransferModel(
+            frequency_hz=f,
+            angles_deg=(0, 6),
+            transfer=np.ones((2, 3), dtype=complex),
+            validated=1,
+            provenance="test fixture",
+        )
+
+
+def test_phase_rotation_model_freezes_angle_sequence_as_a_tuple():
+    f = np.array([100.0, 200.0, 400.0])
+    angles = [0, 6]
+    model = PhaseRotationTransferModel(
+        frequency_hz=f,
+        angles_deg=angles,
+        transfer=np.ones((2, 3), dtype=complex),
+    )
+    angles.append(12)
+    assert model.angles_deg == (0, 6)
+    assert isinstance(model.angles_deg, tuple)
+
+
+def test_phase_rotation_model_requires_string_provenance():
+    f = np.array([100.0, 200.0, 400.0])
+    with pytest.raises(TypeError, match="provenance must be a string"):
+        PhaseRotationTransferModel(
+            frequency_hz=f,
+            angles_deg=(0, 6),
+            transfer=np.ones((2, 3), dtype=complex),
+            provenance=None,
+        )
