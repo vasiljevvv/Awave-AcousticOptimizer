@@ -72,7 +72,7 @@ class FrequencyResponse:
         if phase is not None:
             if phase.shape != f.shape or not np.all(np.isfinite(phase)):
                 raise ValueError("phase must be finite and match the frequency grid")
-            if np.any(np.abs(phase / 360.0) > 2.0 ** 52):
+            if np.any(np.abs(phase / 360.0) >= 2.0 ** 52):
                 raise ValueError(
                     "phase contains more than 2^52 cycles; fractional phase is not resolvable in float64"
                 )
