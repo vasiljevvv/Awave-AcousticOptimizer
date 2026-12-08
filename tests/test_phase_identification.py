@@ -34,7 +34,7 @@ def test_identification_compares_zero_and_360_without_assuming_equivalence():
     items = [
         _measurement(0, f, np.ones_like(f, dtype=complex)),
         _measurement(90, f, first_order_all_pass(f, 500.0)),
-        _measurement(360, f, np.full_like(f, 0.8 + 0j)),
+        _measurement(360, f, np.full(f.shape, 0.8 + 0j, dtype=complex)),
     ]
     report = identify_phase_rotation(items)
     assert report.zero_to_360_magnitude_rms_db == pytest.approx(abs(20 * np.log10(0.8)))
@@ -93,7 +93,7 @@ def test_identification_is_invariant_to_nonuniform_log_frequency_sampling():
 def test_near_zero_baseline_bins_are_rejected_as_ill_conditioned():
     f = np.geomspace(40.0, 16000.0, 40)
     baseline = np.ones_like(f, dtype=complex)
-    baseline[17] = 0.0
+    baseline[17] = 1e-16 + 0j
     with pytest.raises(ValueError, match="near-zero"):
         identify_phase_rotation([
             _measurement(0, f, baseline),
