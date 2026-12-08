@@ -55,6 +55,22 @@ class FrontJointOptimizationResult:
     exploratory_all_pass_score: float | None = None
 
 
+
+
+def _state_change_preference(
+    state: A10DEmitterState, baseline: A10DEmitterState
+) -> tuple[float, int, int, float, int, int]:
+    """Stable tie-break: prefer the smallest change from the accepted baseline."""
+    return (
+        abs(float(state.delay_ms) - float(baseline.delay_ms)),
+        int(state.polarity_deg != baseline.polarity_deg),
+        abs(state.phase_rotation_deg - baseline.phase_rotation_deg),
+        float(state.delay_ms),
+        state.polarity_deg,
+        state.phase_rotation_deg,
+    )
+
+
 def _pair_score(a: np.ndarray, b: np.ndarray, frequency_hz: np.ndarray) -> float:
     weights = _log_frequency_weights(frequency_hz)
     denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
@@ -263,7 +279,15 @@ def optimize_front_joint(
                 score = _group_score(
                     trial_responses, frequency, junctions, float(crossover_multiplier)
                 )
-                if score > best_score + 1e-12:
+                candidate_preference = _state_change_preference(
+                    candidate, baseline_states[emitter_index]
+                )
+                best_preference = _state_change_preference(
+                    best_state, baseline_states[emitter_index]
+                )
+                if (score > best_score + 1e-12
+                        or (abs(score - best_score) <= 1e-12
+                            and candidate_preference < best_preference)):
                     best_score = score
                     best_state = candidate
             if best_state != current_states[emitter_index]:
