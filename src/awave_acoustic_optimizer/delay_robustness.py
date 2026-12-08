@@ -89,8 +89,17 @@ def _best_delay(
         ) / denominator
         if not np.isfinite(score):
             raise ValueError("Delay robustness score is not numerically representable")
+        candidate_preference = (
+            abs(float(delay)),
+            0 if float(delay) >= 0.0 else 1,
+        )
+        best_preference = (
+            abs(best_delay),
+            0 if best_delay >= 0.0 else 1,
+        )
         if score > best_score + 1e-12 or (
-            abs(score - best_score) <= 1e-12 and abs(float(delay)) < abs(best_delay)
+            abs(score - best_score) <= 1e-12
+            and candidate_preference < best_preference
         ):
             best_score = score
             best_delay = float(delay)
