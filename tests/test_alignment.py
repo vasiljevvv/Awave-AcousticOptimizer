@@ -1046,3 +1046,16 @@ def test_scaled_complex_sum_rejects_unrepresentable_final_result():
     large = np.full(3, 1e308 + 0j)
     with pytest.raises(ValueError, match="coherent sum exceeds float64 representability"):
         scaled_complex_sum((large, large))
+
+
+def test_scaled_complex_sum_handles_complex_components_whose_hypot_overflows():
+    from awave_acoustic_optimizer.alignment import scaled_complex_sum
+
+    large = np.full(3, complex(1.7e308, 1.7e308))
+    assert np.all(np.isfinite(large.real))
+    assert np.all(np.isfinite(large.imag))
+    assert np.all(np.isinf(np.hypot(large.real, large.imag)))
+
+    result = scaled_complex_sum((large, -large))
+    np.testing.assert_array_equal(result, np.zeros(3, dtype=complex))
+
