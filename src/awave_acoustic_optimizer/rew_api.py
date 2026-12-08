@@ -16,7 +16,7 @@ from urllib.request import urlopen
 
 import numpy as np
 
-from .models import FrequencyResponse
+from .models import FrequencyResponse, ImpulseResponse
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,31 @@ def frequency_response_from_api(payload: dict, *, source_name: str = "REW API") 
         magnitude_db=magnitude,
         phase_deg=phase,
         source_name=f"{source_name} [smoothing=None]",
+    )
+
+
+def impulse_response_from_api(payload: dict, *, source_name: str = "REW API") -> ImpulseResponse:
+    """Decode REW's raw impulse-response object without resampling or time shifting."""
+    if not isinstance(payload, dict):
+        raise TypeError("REW impulse response payload must be an object")
+    encoded = payload.get("response", payload.get("data"))
+    values = _decode_float32_array(encoded, label="impulse response")
+    try:
+        start_time_s = float(payload["startTime"])
+        sample_interval_s = float(payload["timeStep"])
+        sample_rate_hz = float(payload["sampleRate"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "REW impulse response requires startTime, timeStep and sampleRate"
+        ) from exc
+    timing_reference = payload.get("timingRef", payload.get("timingReference", ""))
+    return ImpulseResponse(
+        start_time_s=start_time_s,
+        sample_interval_s=sample_interval_s,
+        sample_rate_hz=sample_rate_hz,
+        amplitude=values,
+        timing_reference=str(timing_reference or ""),
+        source_name=source_name,
     )
 
 
@@ -174,3 +199,17 @@ class RewApiClient:
         if not isinstance(payload, dict):
             raise ValueError("REW API frequency response is not an object")
         return frequency_response_from_api(payload, source_name=f"REW:{measurement_uuid}")
+    def fetch_impulse_response(self, measurement_uuid: str) -> ImpulseResponse:
+        """Fetch the measurement's original impulse response from REW."""
+        if not isinstance(measurement_uuid, str) or not measurement_uuid.strip():
+            raise ValueError("measurement UUID must not be empty")
+        payload = self._get_json(
+            f"/measurements/{quote(measurement_uuid, safe='')}/impulse-response"
+            "?unit=Percent&windowed=false&normalised=false"
+        )
+        if not isinstance(payload, dict):
+            raise ValueError("REW impulse response is not an object")
+        return impulse_response_from_api(
+            payload, source_name=f"REW:{measurement_uuid} [raw IR, Percent]"
+        )
+
