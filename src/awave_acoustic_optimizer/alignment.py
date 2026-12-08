@@ -35,6 +35,10 @@ class PhaseRotationTransferModel:
             raise TypeError("provenance must be a string")
         if self.validated and not self.provenance.strip():
             raise ValueError("a validated Phase Rotation model requires non-empty provenance")
+        if self.validated and angles != tuple(range(0, 361, 6)):
+            raise ValueError(
+                "a validated A10D Phase Rotation model must cover all 61 settings from 0 to 360 degrees"
+            )
         if f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f)):
             raise ValueError("Phase Rotation model needs a finite frequency grid")
         if np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0):
