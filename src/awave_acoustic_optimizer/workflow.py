@@ -295,8 +295,7 @@ def find_measured_acoustic_junction(
             )
         else:
             log_interval = float(np.log(f[right]) - np.log(f[left]))
-            crossing_log_hz = float(np.log(f[left]) + fraction * log_interval)
-            crossing_hz = float(np.exp(crossing_log_hz))
+            crossing_hz = float(np.exp(np.log(f[left]) + fraction * log_interval))
         offset = float(_log2_frequency_offset(
             np.asarray([crossing_hz], dtype=np.float64), hint_frequency_hz
         )[0])
