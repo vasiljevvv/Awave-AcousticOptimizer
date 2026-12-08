@@ -151,6 +151,10 @@ def optimize_front_joint(
             raise ValueError("Phase Rotation models may only be supplied for adjustable front emitters")
         if not model.validated:
             raise ValueError(f"Phase Rotation model for emitter {index} is not validated")
+        if model.angles_deg != tuple(range(0, 361, 6)):
+            raise ValueError(
+                f"Phase Rotation model for emitter {index} must validate all 61 A10D settings"
+            )
         if not np.array_equal(frequency, model.frequency_hz):
             raise ValueError(f"Phase Rotation model for emitter {index} uses a different frequency grid")
 
