@@ -14,7 +14,11 @@ from .alignment import (
     coherent_energy_ratio,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
-from .numeric import nonnegative_real_float, require_python_int_mapping_keys
+from .numeric import (
+    nonnegative_real_float,
+    require_python_int_mapping_keys,
+    snapshot_nonempty_sequence,
+)
 from .models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
@@ -147,6 +151,10 @@ def optimize_front_joint(
 
     require_python_int_mapping_keys(baseline_states, "baseline_states")
     require_python_int_mapping_keys(candidate_states, "candidate_states")
+    candidate_states = {
+        index: snapshot_nonempty_sequence(candidates, f"candidate states for emitter {index}")
+        for index, candidates in candidate_states.items()
+    }
     if set(baseline_states) != set(FRONT_EMITTERS):
         raise ValueError("baseline_states must contain exactly front emitters 0, 1, 2, and 3")
     if set(candidate_states) != set(FRONT_ADJUSTABLE_EMITTERS):
@@ -154,7 +162,7 @@ def optimize_front_joint(
     if any(not isinstance(state, A10DEmitterState) for state in baseline_states.values()):
         raise TypeError("all baseline states must be A10DEmitterState instances")
     for index, candidates in candidate_states.items():
-        if not candidates or any(not isinstance(item, A10DEmitterState) for item in candidates):
+        if any(not isinstance(item, A10DEmitterState) for item in candidates):
             raise ValueError(f"candidate states for emitter {index} must be a non-empty state sequence")
         if baseline_states[index] not in candidates:
             raise ValueError(f"candidate states for emitter {index} must include its current baseline state")
