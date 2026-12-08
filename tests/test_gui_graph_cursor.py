@@ -39,3 +39,14 @@ def test_rew_graph_selector_redraws_without_mutating_measurement_data():
     assert "setLogMode(x=False, y=False)" in source
     assert "setLogMode(x=True, y=False)" in source
     assert "Курсор: наведите на график" in source
+
+
+def test_single_graph_has_an_explicit_reset_view_control():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    theme = (GUI / "theme.py").read_text(encoding="utf-8")
+    assert 'self.graph_reset_button = QPushButton("Сбросить масштаб")' in source
+    assert "self.graph_reset_button.clicked.connect(self._reset_graph_view)" in source
+    assert "def _reset_graph_view(self)" in source
+    assert "autoRange(padding=0.03)" in source
+    assert 'QComboBox#MeasurementGraphSelector' in theme
+    assert 'QPushButton#GraphReset' in theme
