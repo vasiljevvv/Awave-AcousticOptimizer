@@ -671,3 +671,41 @@ def test_coherent_energy_ratio_handles_exact_cancellation():
 def test_coherent_energy_ratio_rejects_invalid_inputs(responses, weights):
     with pytest.raises(ValueError):
         coherent_energy_ratio(responses, weights)
+
+
+def test_log_frequency_quadrature_preserves_adjacent_float_spacing():
+    from awave_acoustic_optimizer.alignment import _log_frequency_weights
+
+    first = 1000.0
+    second = np.nextafter(first, np.inf)
+    third = np.nextafter(second, np.inf)
+    frequency = np.array([first, second, third])
+    weights = _log_frequency_weights(frequency)
+    expected_step = np.log1p((second - first) / first) / np.log(2.0)
+    assert np.all(np.isfinite(weights))
+    assert np.all(weights > 0.0)
+    assert weights[0] == pytest.approx(0.5 * expected_step, rel=1e-12)
+
+
+def test_log_frequency_quadrature_rejects_unresolvable_or_invalid_grids():
+    from awave_acoustic_optimizer.alignment import _log_frequency_weights
+
+    with pytest.raises(ValueError, match="finite, positive and increasing"):
+        _log_frequency_weights(np.array([100.0, 100.0, 200.0]))
+    with pytest.raises(ValueError, match="finite, positive and increasing"):
+        _log_frequency_weights(np.array([100.0, np.nan, 200.0]))
+
+
+def test_coherent_score_remains_bounded_with_deep_null_and_narrow_resonance():
+    frequency = np.geomspace(80.0, 16000.0, 1201)
+    reference = np.ones(len(frequency), dtype=complex)
+    target = np.ones(len(frequency), dtype=complex)
+    target[600] = 1e-250 * np.exp(1j * np.pi)
+    target[601] = 1e250 * np.exp(1j * 0.2)
+    from awave_acoustic_optimizer.alignment import _log_frequency_weights
+
+    score = coherent_energy_ratio(
+        (reference, target), _log_frequency_weights(frequency)
+    )
+    assert np.isfinite(score)
+    assert 0.0 <= score <= 1.0
