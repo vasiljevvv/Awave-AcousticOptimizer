@@ -45,6 +45,22 @@ class SubwooferIntegrationResult:
     exploratory_all_pass_score: float | None = None
 
 
+
+
+def _state_change_preference(
+    state: A10DEmitterState, baseline: A10DEmitterState
+) -> tuple[float, int, int, float, int, int]:
+    """Stable tie-break: prefer the smallest change from the accepted baseline."""
+    return (
+        abs(float(state.delay_ms) - float(baseline.delay_ms)),
+        int(state.polarity_deg != baseline.polarity_deg),
+        abs(state.phase_rotation_deg - baseline.phase_rotation_deg),
+        float(state.delay_ms),
+        state.polarity_deg,
+        state.phase_rotation_deg,
+    )
+
+
 def _integration_score(
     front_sum: np.ndarray,
     sub_response: np.ndarray,
@@ -206,7 +222,11 @@ def optimize_subwoofer_integration(
         score = _integration_score(
             front_sum, response, frequency, junctions, float(crossover_multiplier)
         )
-        if score > best_score + 1e-12:
+        candidate_preference = _state_change_preference(state, baseline_sub_state)
+        best_preference = _state_change_preference(best_state, baseline_sub_state)
+        if (score > best_score + 1e-12
+                or (abs(score - best_score) <= 1e-12
+                    and candidate_preference < best_preference)):
             best_state = state
             best_score = score
             best_pair_scores = pair_scores
