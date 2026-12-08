@@ -1108,6 +1108,12 @@ class MainWindow(QMainWindow):
                 return
             summary = summaries[labels.index(selected)]
             response = self.rew_api_client.fetch_frequency_response(summary.uuid)
+            impulse_response = None
+            impulse_warning = None
+            try:
+                impulse_response = self.rew_api_client.fetch_impulse_response(summary.uuid)
+            except (RuntimeError, TypeError, ValueError) as impulse_exc:
+                impulse_warning = str(impulse_exc)
         except (RuntimeError, TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Импорт из REW", str(exc))
             return
@@ -1118,14 +1124,15 @@ class MainWindow(QMainWindow):
         )
         metadata["sample_rate"] = summary.sample_rate_hz
         self._rebuild_measurement_table()
-        self._plot_response(response)
+        self._plot_response(response, impulse_response)
         rate_text = (
             f", {summary.sample_rate_hz:g} Hz" if summary.sample_rate_hz is not None else ""
         )
         version_text = f", REW {summary.rew_version}" if summary.rew_version else ""
-        self.statusBar().showMessage(
-            f"Импортировано из REW: {summary.title}{rate_text}{version_text}", 7000
-        )
+        status_text = f"Импортировано из REW: {summary.title}{rate_text}{version_text}"
+        if impulse_warning:
+            status_text += " · Импульсная характеристика недоступна: " + impulse_warning
+        self.statusBar().showMessage(status_text, 12000)
 
     def _invalidate_phase_rotation_report(self, *_args) -> None:
         if self.rotation_report_payload is None:
