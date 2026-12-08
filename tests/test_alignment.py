@@ -821,7 +821,7 @@ def test_delay_phase_transfer_rejects_exact_float64_fractional_cycle_boundary():
 
 
 def test_validated_phase_rotation_model_requires_nonempty_provenance():
-    f = np.array([100.0, 200.0, 400.0])
+    f = np.geomspace(80.0, 8000.0, 121)
     angles = tuple(range(0, 361, 6))
     transfer = np.ones((len(angles), len(f)), dtype=complex)
     for provenance in ("", "   ", "\t\n"):
