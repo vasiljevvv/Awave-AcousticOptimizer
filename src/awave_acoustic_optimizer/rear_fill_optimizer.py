@@ -239,14 +239,7 @@ def optimize_rear_fill(
             raise ValueError(f"Phase Rotation model for rear emitter {index} must validate all 61 A10D settings")
         if not np.array_equal(original_frequency, model.frequency_hz):
             raise ValueError(f"Phase Rotation model for rear emitter {index} uses a different frequency grid")
-        models[index] = PhaseRotationTransferModel(
-            frequency_hz=frequency,
-            angles_deg=model.angles_deg,
-            transfer=model.transfer[:, common_mask][:, band_mask],
-            validated=True,
-            provenance=model.provenance,
-            validation_evidence=model.validation_evidence,
-        )
+        models[index] = model.restrict_frequency(common_mask).restrict_frequency(band_mask)
     for index, candidates in candidate_states.items():
         if any(state.phase_rotation_deg != 0 for state in candidates) and index not in models:
             raise ValueError(
