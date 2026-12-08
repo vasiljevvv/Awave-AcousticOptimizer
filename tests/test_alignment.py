@@ -6,6 +6,7 @@ from awave_acoustic_optimizer.alignment import (
     _delay_frequency_diagnostics,
     _frequency_support_diagnostics,
     optimize_pair,
+    crossover_weighted_log_frequency_weights,
 )
 from awave_acoustic_optimizer.models import (
     A10DAcousticCrossoverSet,
@@ -461,4 +462,31 @@ def test_pair_optimizer_rejects_invalid_crossover_multiplier(multiplier, priorit
             delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
             crossover_priority_hz=priority_hz,
             crossover_priority_multiplier=multiplier,
+        )
+
+
+@pytest.mark.parametrize("anchor", [50.0, 1001.0])
+def test_crossover_weighting_rejects_anchor_outside_measured_support(anchor):
+    frequency = np.geomspace(100.0, 1000.0, 31)
+    with pytest.raises(ValueError, match="inside the measured frequency support"):
+        crossover_weighted_log_frequency_weights(frequency, (anchor,))
+
+
+def test_crossover_weighting_accepts_anchor_at_measured_support_boundaries():
+    frequency = np.geomspace(100.0, 1000.0, 31)
+    weights = crossover_weighted_log_frequency_weights(
+        frequency, (100.0, 1000.0)
+    )
+    assert np.all(np.isfinite(weights))
+    assert np.all(weights > 0.0)
+
+
+def test_pair_optimizer_rejects_crossover_priority_outside_measured_support():
+    frequency = np.geomspace(100.0, 1000.0, 31)
+    measured = response(frequency, np.zeros(len(frequency)))
+    with pytest.raises(ValueError, match="inside the measured frequency support"):
+        optimize_pair(
+            measured, measured,
+            delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
+            crossover_priority_hz=1200.0,
         )
