@@ -216,7 +216,6 @@ QToolTip {
     border: 1px solid #4b667e;
     padding: 6px;
 }
-"""
 QProgressBar {
     color: #e8edf5;
     background: #101720;
@@ -230,3 +229,4 @@ QProgressBar::chunk {
     background: #43b9c9;
     border-radius: 5px;
 }
+"""
