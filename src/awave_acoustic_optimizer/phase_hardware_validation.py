@@ -19,7 +19,7 @@ from .alignment import (
     _log_frequency_weights as _alignment_log_frequency_weights,
 )
 from .phase_identification import RotationMeasurement
-from .numeric import finite_real_float, require_below_nyquist
+from .numeric import finite_real_float, require_below_nyquist, scale_complex_arrays
 
 
 REQUIRED_ANGLES = tuple(range(0, 361, 6))
@@ -132,11 +132,16 @@ def validate_phase_rotation_hardware(
     first_zero = first[0]
     repeat_zero = repeat[0]
     for baseline, label in ((first_zero, "first-run"), (repeat_zero, "repeat-run")):
-        baseline_peak = float(np.max(np.abs(baseline)))
-        if not math.isfinite(baseline_peak) or baseline_peak <= 0.0:
+        baseline_scale, (normalized_baseline,) = scale_complex_arrays(
+            (baseline,), f"{label} 0-degree baseline"
+        )
+        baseline_magnitude = np.hypot(
+            normalized_baseline.real, normalized_baseline.imag
+        )
+        baseline_peak = float(np.max(baseline_magnitude))
+        if baseline_scale <= 0.0 or not math.isfinite(baseline_peak) or baseline_peak <= 0.0:
             raise ValueError(f"{label} 0-degree baseline has no finite non-zero peak")
-        with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
-            relative_baseline = np.abs(baseline) / baseline_peak
+        relative_baseline = baseline_magnitude / baseline_peak
         if np.any(relative_baseline <= 1e-12):
             raise ValueError(
                 f"{label} 0-degree baseline contains near-zero bins relative to its peak"
@@ -161,11 +166,11 @@ def validate_phase_rotation_hardware(
     for angle_index in range(len(REQUIRED_ANGLES)):
         reference = first_relative[angle_index]
         measured = repeat_relative[angle_index]
-        scale = max(float(np.max(np.abs(reference))), float(np.max(np.abs(measured))))
-        if not math.isfinite(scale) or scale <= 0.0:
+        scale, (normalized_reference, normalized_measured) = scale_complex_arrays(
+            (reference, measured), "repeatability comparison responses"
+        )
+        if scale <= 0.0:
             raise ValueError("repeatability comparison contains no finite non-zero response")
-        normalized_reference = reference / scale
-        normalized_measured = measured / scale
         numerator = float(np.sqrt(np.sum(
             weights * np.square(np.abs(normalized_measured - normalized_reference))
         )))
@@ -175,7 +180,11 @@ def validate_phase_rotation_hardware(
         if not math.isfinite(denominator) or denominator <= 0.0:
             raise ValueError("repeatability reference response has zero weighted energy")
         complex_errors.append(numerator / denominator)
-        magnitude_delta = 20.0 * np.log10(np.abs(measured)) - 20.0 * np.log10(np.abs(reference))
+        measured_magnitude = np.hypot(normalized_measured.real, normalized_measured.imag)
+        reference_magnitude = np.hypot(normalized_reference.real, normalized_reference.imag)
+        magnitude_delta = 20.0 * (
+            np.log10(measured_magnitude) - np.log10(reference_magnitude)
+        )
         magnitude_errors.append(float(np.sqrt(np.sum(weights * np.square(magnitude_delta)))))
         phase_delta = np.angle(measured, deg=True) - np.angle(reference, deg=True)
         phase_delta = np.remainder(phase_delta + 180.0, 360.0) - 180.0
