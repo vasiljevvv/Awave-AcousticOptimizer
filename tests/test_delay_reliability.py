@@ -466,7 +466,7 @@ def test_phase_noise_quantiles_accept_numpy_linear_interpolation_of_grid_samples
 
     result = _assess((pair, band, robust))
 
-    assert result.status == "supported"
+    assert result.status == "supported", result.reasons
     assert result.diagnostics_complete
 
 
@@ -664,7 +664,7 @@ def test_integrated_pair_reliability_reuses_pair_crossover_objective():
         pair, frequency, reference.complex_response, target.complex_response,
         candidates, phase_noise_rms_levels_deg=(0.0, 0.25), trials_per_level=10, seed=4,
     )
-    assert assessment.status == "supported"
+    assert assessment.status == "supported", assessment.reasons
     assert assessment.candidate_delay_ms == pytest.approx(pair.delay_correction_ms)
 
 

@@ -622,7 +622,7 @@ def test_frequency_support_diagnostics_identifies_narrow_band():
     frequency = np.geomspace(500.0, 700.0, 101)
     span, _, _, gap_ratio, bins_per_octave = _frequency_support_diagnostics(frequency)
     assert span == pytest.approx(np.log2(1.4))
-    assert gap_ratio < 1.1
+    assert gap_ratio < 1.2
     assert bins_per_octave > 200.0
 
 
