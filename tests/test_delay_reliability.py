@@ -178,3 +178,38 @@ def test_frequency_support_thresholds_are_configurable():
     )
     result = _assess((pair, band, robust), policy=policy)
     assert result.status == "supported"
+
+
+def test_search_interval_wider_than_uniform_grid_alias_period_fails_closed():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_alias_period_ms": 2.0,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert result.search_span_alias_fraction == pytest.approx(1.5)
+    assert any("alias period" in reason for reason in result.reasons)
+
+
+def test_search_interval_within_uniform_grid_alias_period_is_reported():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_alias_period_ms": 4.0,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "supported"
+    assert result.search_span_alias_fraction == pytest.approx(0.75)
+
+
+def test_alias_search_span_policy_is_configurable_and_bounded():
+    with pytest.raises(ValueError, match="cannot exceed 1"):
+        DelayReliabilityPolicy(maximum_search_span_alias_fraction=1.1)
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_alias_period_ms": 4.0,
+    })
+    result = _assess(
+        (pair, band, robust),
+        policy=DelayReliabilityPolicy(maximum_search_span_alias_fraction=0.5),
+    )
+    assert result.status == "insufficient_evidence"
