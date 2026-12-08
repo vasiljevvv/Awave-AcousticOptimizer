@@ -37,8 +37,8 @@ def _run(run_id, timing_reference_id, *, perturb_angle=None, perturb_phase_deg=0
 
 
 def test_two_complete_independent_runs_create_validated_model():
-    first = _run("run-A", "timing-A")
-    repeat = _run("run-B", "timing-B")
+    first = _run("run-A", "fixed-right-cdt-ref")
+    repeat = _run("run-B", "fixed-right-cdt-ref")
     model = validate_phase_rotation_hardware(first, repeat)
 
     assert model.validated
@@ -52,14 +52,14 @@ def test_two_complete_independent_runs_create_validated_model():
 
 
 def test_repeat_run_is_independent_holdout_and_bad_repeatability_is_rejected():
-    first = _run("run-A", "timing-A")
-    repeat = _run("run-B", "timing-B", perturb_angle=180, perturb_phase_deg=35.0)
+    first = _run("run-A", "fixed-right-cdt-ref")
+    repeat = _run("run-B", "fixed-right-cdt-ref", perturb_angle=180, perturb_phase_deg=35.0)
     with pytest.raises(ValueError, match="repeatability"):
         validate_phase_rotation_hardware(first, repeat)
 
 
 def test_validation_rejects_sample_rate_mismatch():
-    first = _run("run-A", "timing-A")
+    first = _run("run-A", "fixed-right-cdt-ref")
     repeat = PhaseRotationValidationRun(
         run_id="run-B",
         emitter_index=2,
@@ -68,18 +68,18 @@ def test_validation_rejects_sample_rate_mismatch():
         measurement_ids=tuple(f"run-B-measurement-{angle}" for angle in REQUIRED_ANGLES),
         reference_unchanged=True,
         conditions_confirmed_by_user=True,
-        measurements=_run("run-B", "timing-B").measurements,
+        measurements=_run("run-B", "fixed-right-cdt-ref").measurements,
     )
     with pytest.raises(ValueError, match="same sample rate"):
         validate_phase_rotation_hardware(first, repeat)
 
 
 def test_validation_rejects_same_run_id_or_same_timing_reference():
-    first = _run("run-A", "timing-A")
+    first = _run("run-A", "fixed-right-cdt-ref")
     with pytest.raises(ValueError, match="distinct acquisition runs"):
-        validate_phase_rotation_hardware(first, _run("run-A", "timing-B"))
-    with pytest.raises(ValueError, match="independent timing-reference"):
-        validate_phase_rotation_hardware(first, _run("run-B", "timing-A"))
+        validate_phase_rotation_hardware(first, _run("run-A", "fixed-right-cdt-ref"))
+    with pytest.raises(ValueError, match="share the same fixed timing-reference"):
+        validate_phase_rotation_hardware(first, _run("run-B", "different-reference"))
 
 
 def test_validation_rejects_missing_angles_and_wrong_fixed_reference():
