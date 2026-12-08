@@ -126,12 +126,23 @@ def _candidate_metrics(
     weights: np.ndarray,
     measured_scale: float,
 ) -> tuple[float, float, float]:
-    residual = candidate - measured
-    phase_error = np.angle(candidate * np.conj(measured), deg=True)
-    magnitude_error = 20.0 * np.log10(
-        np.maximum(np.abs(candidate), 1e-15) / np.maximum(np.abs(measured), 1e-15)
+    # Normalize before subtraction/squaring: finite complex FRFs near the
+    # float64 ceiling otherwise overflow even though their relative error is
+    # perfectly representable.
+    scale = max(float(np.max(np.abs(candidate))), float(np.max(np.abs(measured))))
+    if not math.isfinite(scale) or scale <= 0.0:
+        raise ValueError("candidate fit has no finite non-zero complex scale")
+    residual = candidate / scale - measured / scale
+    complex_error = float(
+        np.sqrt(np.sum(weights * np.square(np.abs(residual))))
+        * (scale / measured_scale)
     )
-    complex_error = float(np.sqrt(np.sum(weights * np.square(np.abs(residual)))) / measured_scale)
+    phase_delta = np.angle(candidate, deg=True) - np.angle(measured, deg=True)
+    phase_error = np.remainder(phase_delta + 180.0, 360.0) - 180.0
+    magnitude_error = 20.0 * (
+        np.log10(np.maximum(np.abs(candidate), 1e-15))
+        - np.log10(np.maximum(np.abs(measured), 1e-15))
+    )
     return complex_error, _weighted_rms(phase_error, weights), _weighted_rms(magnitude_error, weights)
 
 
@@ -144,14 +155,22 @@ def _fit_candidates(
     does not imply that either ideal all-pass family describes the A10D circuit.
     """
     weights = _log_frequency_weights(frequency_hz)
-    measured_scale = max(
-        float(np.sqrt(np.sum(weights * np.square(np.abs(measured))))), 1e-12
+    measured_peak = float(np.max(np.abs(measured)))
+    if not math.isfinite(measured_peak) or measured_peak <= 0.0:
+        raise ValueError("measured relative transfer has no finite non-zero magnitude")
+    normalized_measured = np.abs(measured) / measured_peak
+    measured_rms = measured_peak * float(
+        np.sqrt(np.sum(weights * np.square(normalized_measured)))
     )
+    measured_scale = max(measured_rms, 1e-12)
     log_low = math.log(float(frequency_hz[0]))
     log_high = math.log(float(frequency_hz[-1]))
 
     def score(candidate: np.ndarray) -> float:
-        residual = candidate - measured
+        # A common scale leaves the candidate ordering unchanged while
+        # preventing overflow in complex residual energy.
+        scale = max(float(np.max(np.abs(candidate))), measured_peak)
+        residual = candidate / scale - measured / scale
         return float(np.sum(weights * np.square(np.abs(residual))))
 
     # First-order: coarse global scan followed by four local log-frequency refinements.
