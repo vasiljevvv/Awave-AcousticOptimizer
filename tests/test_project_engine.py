@@ -689,3 +689,14 @@ def test_stage_acceptance_rejects_malformed_fingerprint_entries(fingerprints):
             "accepted",
             evidence_fingerprints=fingerprints,
         )
+
+
+def test_new_stage_acceptance_requires_verified_fingerprints_by_default():
+    with pytest.raises(ValueError, match="provenance_status must agree"):
+        StageAcceptance(
+            "cdt_pair",
+            make_states(),
+            make_states(),
+            ("left", "right"),
+            "new acceptance without captured evidence",
+        )
