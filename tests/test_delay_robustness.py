@@ -1,7 +1,10 @@
 import numpy as np
 import pytest
 
-from awave_acoustic_optimizer.delay_robustness import analyze_delay_robustness
+from awave_acoustic_optimizer.delay_robustness import (
+    _linear_percentiles,
+    analyze_delay_robustness,
+)
 
 
 def _fixture(true_delay=0.75):
@@ -414,3 +417,21 @@ def test_robustness_rejects_phase_noise_lost_on_subnormal_complex_frf_bin():
             frequency, reference, target, np.array([0.0, 0.25]),
             phase_noise_rms_levels_deg=(1.0,), trials_per_level=10, seed=5,
         )
+
+
+
+def test_linear_percentiles_avoid_overflow_for_opposite_sign_extremes():
+    values = np.array([-1.0e308, 1.0e308])
+    p05, median, p95 = _linear_percentiles(values, (0.05, 0.50, 0.95))
+    assert np.isfinite(p05)
+    assert median == 0.0
+    assert np.isfinite(p95)
+    assert p05 < median < p95
+
+
+def test_linear_percentiles_match_numpy_for_ordinary_delay_samples():
+    values = np.array([-1.25, -0.5, 0.0, 0.75, 1.5, 2.0])
+    quantiles = (0.05, 0.50, 0.95)
+    assert _linear_percentiles(values, quantiles) == pytest.approx(
+        np.percentile(values, np.array(quantiles) * 100.0)
+    )
