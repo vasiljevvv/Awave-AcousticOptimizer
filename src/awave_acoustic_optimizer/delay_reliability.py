@@ -477,9 +477,18 @@ def assess_delay_reliability(
             if abs(baseline - candidate) > resolution:
                 blockers.append("Robustness baseline disagrees with pair optimizer beyond frequency resolution")
             worst = max(noise_levels, key=lambda item: float(item.phase_noise_rms_deg))
-            noise_width = float(worst.percentile_95_delay_ms - worst.percentile_05_delay_ms)
-            if noise_width > resolution * policy.max_noise_interval_resolution_factor:
-                cautions.append("Delay distribution broadens beyond the configured resolution tolerance under phase noise")
+            measured_noise_width = float(
+                worst.percentile_95_delay_ms - worst.percentile_05_delay_ms
+            )
+            if not math.isfinite(measured_noise_width) or measured_noise_width < 0.0:
+                blockers.append(
+                    "Phase-noise percentile interval width is not representable as a finite Delay span"
+                )
+                noise_width = None
+            else:
+                noise_width = measured_noise_width
+                if noise_width > resolution * policy.max_noise_interval_resolution_factor:
+                    cautions.append("Delay distribution broadens beyond the configured resolution tolerance under phase noise")
             refinement_delta = abs(refinement_raw)
             refinement_difference = (refined_delay - baseline) - refinement_raw
             refinement_roundoff = 8.0 * max(
