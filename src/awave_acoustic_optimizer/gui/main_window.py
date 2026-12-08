@@ -403,11 +403,19 @@ class MainWindow(QMainWindow):
         graph_controls = QHBoxLayout()
         graph_controls.addWidget(QLabel("Отображаемый график:"))
         self.graph_selector = QComboBox()
+        self.graph_selector.setObjectName("MeasurementGraphSelector")
+        self.graph_selector.setMinimumWidth(230)
+        self.graph_selector.setToolTip("Выберите представление текущего измерения")
         self.graph_selector.addItem("АЧХ", "magnitude")
         self.graph_selector.addItem("Импульсная характеристика", "impulse")
         self.graph_selector.addItem("Фаза", "phase")
         self.graph_selector.currentIndexChanged.connect(self._refresh_active_plot)
         graph_controls.addWidget(self.graph_selector, 1)
+        self.graph_reset_button = QPushButton("Сбросить масштаб")
+        self.graph_reset_button.setObjectName("GraphReset")
+        self.graph_reset_button.setToolTip("Показать весь диапазон текущего графика")
+        self.graph_reset_button.clicked.connect(self._reset_graph_view)
+        graph_controls.addWidget(self.graph_reset_button)
         graph_controls.addStretch(2)
         layout.addLayout(graph_controls)
 
@@ -440,6 +448,7 @@ class MainWindow(QMainWindow):
         self.plot_cursor_readout.setObjectName("CursorReadout")
         self.plot_cursor_readout.setWordWrap(True)
         layout.addWidget(self.plot_cursor_readout)
+        self.graph_reset_button.setEnabled(False)
 
         actions = QHBoxLayout()
         attach_button = QPushButton("Проверить и прикрепить набор REW")
@@ -1331,6 +1340,15 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(f"Отчёт Phase Rotation сохранён: {path}", 7000)
 
+    def _reset_graph_view(self) -> None:
+        """Fit the current data to the single graph's visible area."""
+        if self._plot_response_data is None:
+            return
+        self.graph_plot.getPlotItem().autoRange(padding=0.03)
+        self.plot_cursor_readout.setText(
+            "Масштаб сброшен: показан полный диапазон выбранного графика"
+        )
+
     def _refresh_active_plot(self, *_args) -> None:
         """Redraw the single measurement plot using the selected data domain."""
         response = self._plot_response_data
@@ -1341,6 +1359,7 @@ class MainWindow(QMainWindow):
     def _plot_response(self, response, impulse_response=None) -> None:
         self._plot_response_data = response
         self._plot_impulse_data = impulse_response
+        self.graph_reset_button.setEnabled(True)
         plot = self.graph_plot
         plot.clear()
         plot.addItem(self._plot_cursor_line, ignoreBounds=True)
@@ -1399,6 +1418,7 @@ class MainWindow(QMainWindow):
             plot.setTitle("АЧХ", color="#c3d2e1")
 
         self._plot_cursor_line.setVisible(True)
+        plot.getPlotItem().autoRange(padding=0.03)
         self.plot_cursor_readout.setText(
             "Курсор: наведите на график для чтения ближайшего исходного отсчёта"
         )
