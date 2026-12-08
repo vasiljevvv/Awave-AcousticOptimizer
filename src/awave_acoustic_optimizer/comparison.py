@@ -69,7 +69,7 @@ def impulse_responses_share_timing(
     """Whether two raw REW impulses share a declared timing reference and sample clock.
 
     Original start times are intentionally not forced to be equal: when both
-    traces share the same non-empty REW timing-reference identifier, their
+    traces share the same non-empty REW timing-reference description, their
     original absolute time axes can be overlaid without shifting either trace.
     """
     if not isinstance(first, ImpulseResponse) or not isinstance(second, ImpulseResponse):
