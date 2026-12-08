@@ -1,0 +1,285 @@
+"""Fail-closed validation of imported REW measurement evidence.
+
+This layer validates metadata and comparability before any phase optimizer is
+allowed to consume a set of FRFs. It does not repair, re-time, resample, or
+silently discard measurement data.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Mapping
+
+import numpy as np
+
+from .models import FrequencyResponse
+
+
+@dataclass(frozen=True)
+class MeasurementEvidence:
+    """FRF plus acquisition provenance required for trustworthy comparison.
+
+    reference_drift_ms describes drift measured on an independent timing
+    reference between acquisitions. It is not the acoustic arrival time of
+    the emitter and must never be used as an automatic delay correction.
+    """
+
+    emitter_index: int
+    measurement_id: str
+    response: FrequencyResponse
+    timing_reference_id: str
+    sample_rate_hz: float
+    phase_rotation_deg: int = 0
+    reference_drift_ms: float | None = None
+    clipped: bool | None = None
+    coherence: np.ndarray | None = None
+    valid_mask: np.ndarray | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.emitter_index) is not int or not 0 <= self.emitter_index < 7:
+            raise ValueError("emitter_index must be a physical A10D emitter index in range 0..6")
+        if not isinstance(self.measurement_id, str) or not self.measurement_id.strip():
+            raise ValueError("measurement_id must not be empty")
+        if not isinstance(self.response, FrequencyResponse):
+            raise TypeError("response must be a FrequencyResponse")
+        if not isinstance(self.timing_reference_id, str) or not self.timing_reference_id.strip():
+            raise ValueError("timing_reference_id must identify the independent timing reference")
+        if (isinstance(self.sample_rate_hz, bool)
+                or not isinstance(self.sample_rate_hz, (int, float))
+                or not math.isfinite(self.sample_rate_hz) or self.sample_rate_hz <= 0):
+            raise ValueError("sample_rate_hz must be finite and positive")
+        if (type(self.phase_rotation_deg) is not int
+                or not 0 <= self.phase_rotation_deg <= 360
+                or self.phase_rotation_deg % 6):
+            raise ValueError("phase_rotation_deg must be an A10D 6-degree setting")
+        if self.reference_drift_ms is not None and (
+            isinstance(self.reference_drift_ms, bool)
+            or not isinstance(self.reference_drift_ms, (int, float))
+            or not math.isfinite(self.reference_drift_ms)
+        ):
+            raise ValueError("reference_drift_ms must be finite when supplied")
+        if self.clipped is not None and type(self.clipped) is not bool:
+            raise TypeError("clipped must be True, False, or None")
+        if self.coherence is not None:
+            coherence = np.asarray(self.coherence, dtype=np.float64).copy()
+            if (coherence.shape != self.response.frequency_hz.shape
+                    or not np.all(np.isfinite(coherence))
+                    or np.any(coherence < 0.0) or np.any(coherence > 1.0)):
+                raise ValueError("coherence must match the FRF grid and contain values in [0, 1]")
+            coherence.setflags(write=False)
+            object.__setattr__(self, "coherence", coherence)
+        if self.valid_mask is not None:
+            valid = np.asarray(self.valid_mask, dtype=bool).copy()
+            if valid.shape != self.response.frequency_hz.shape:
+                raise ValueError("valid_mask must match the FRF frequency grid")
+            if not np.any(valid):
+                raise ValueError("valid_mask must contain at least one valid frequency bin")
+            valid.setflags(write=False)
+            object.__setattr__(self, "valid_mask", valid)
+
+
+@dataclass(frozen=True)
+class ValidationPolicy:
+    """Explicit quality thresholds; unspecified thresholds are not invented."""
+
+    minimum_common_bins: int = 8
+    maximum_reference_drift_ms: float | None = None
+    minimum_coherence: float | None = None
+    require_phase_rotation_zero: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.minimum_common_bins) is not int or self.minimum_common_bins < 3:
+            raise ValueError("minimum_common_bins must be an integer >= 3")
+        if self.maximum_reference_drift_ms is not None and (
+            isinstance(self.maximum_reference_drift_ms, bool)
+            or not isinstance(self.maximum_reference_drift_ms, (int, float))
+            or not math.isfinite(self.maximum_reference_drift_ms)
+            or self.maximum_reference_drift_ms < 0
+        ):
+            raise ValueError("maximum_reference_drift_ms must be finite and non-negative")
+        if self.minimum_coherence is not None and (
+            isinstance(self.minimum_coherence, bool)
+            or not isinstance(self.minimum_coherence, (int, float))
+            or not math.isfinite(self.minimum_coherence)
+            or not 0.0 <= self.minimum_coherence <= 1.0
+        ):
+            raise ValueError("minimum_coherence must be within [0, 1]")
+        if type(self.require_phase_rotation_zero) is not bool:
+            raise TypeError("require_phase_rotation_zero must be boolean")
+
+
+@dataclass(frozen=True)
+class ValidationIssue:
+    severity: str
+    code: str
+    message: str
+    emitter_indices: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class MeasurementValidationReport:
+    required_emitters: tuple[int, ...]
+    valid: bool
+    issues: tuple[ValidationIssue, ...]
+    common_frequency_band_hz: tuple[float, float] | None
+    common_valid_bin_count: int
+    common_timing_reference_id: str | None
+    reference_drift_spread_ms: float | None
+
+    @property
+    def errors(self) -> tuple[ValidationIssue, ...]:
+        return tuple(issue for issue in self.issues if issue.severity == "error")
+
+    @property
+    def warnings(self) -> tuple[ValidationIssue, ...]:
+        return tuple(issue for issue in self.issues if issue.severity == "warning")
+
+    def require_valid(self) -> MeasurementValidationReport:
+        if not self.valid:
+            details = "; ".join(issue.message for issue in self.errors)
+            raise ValueError(f"measurement validation failed: {details}")
+        return self
+
+
+def validate_measurement_set(
+    measurements: Mapping[int, MeasurementEvidence],
+    *,
+    required_emitters: tuple[int, ...] | list[int],
+    policy: ValidationPolicy = ValidationPolicy(),
+) -> MeasurementValidationReport:
+    """Validate a stage's REW evidence without modifying the source FRFs."""
+    required = tuple(required_emitters)
+    if (not required or len(set(required)) != len(required)
+            or any(type(index) is not int or not 0 <= index < 7 for index in required)):
+        raise ValueError("required_emitters must contain unique physical indices in range 0..6")
+    if not isinstance(policy, ValidationPolicy):
+        raise TypeError("policy must be a ValidationPolicy")
+
+    issues: list[ValidationIssue] = []
+    missing = tuple(index for index in required if index not in measurements)
+    if missing:
+        issues.append(ValidationIssue(
+            "error", "missing_measurement",
+            f"missing REW measurements for emitters {list(missing)}", missing,
+        ))
+    selected = [measurements[index] for index in required if index in measurements]
+    if not selected:
+        return MeasurementValidationReport(required, False, tuple(issues), None, 0, None, None)
+
+    for index, item in zip((i for i in required if i in measurements), selected):
+        if not isinstance(item, MeasurementEvidence):
+            raise TypeError(f"measurement for emitter {index} must be MeasurementEvidence")
+        if item.emitter_index != index:
+            issues.append(ValidationIssue(
+                "error", "emitter_mapping_mismatch",
+                f"mapping key {index} contains evidence for emitter {item.emitter_index}", (index,),
+            ))
+        if not item.response.has_phase:
+            issues.append(ValidationIssue(
+                "error", "phase_missing",
+                f"emitter {index} has magnitude-only data; phase optimization is blocked", (index,),
+            ))
+        if policy.require_phase_rotation_zero and item.phase_rotation_deg != 0:
+            issues.append(ValidationIssue(
+                "error", "nonzero_rotation_baseline",
+                f"emitter {index} was measured at Phase Rotation {item.phase_rotation_deg}°, expected 0°",
+                (index,),
+            ))
+        if item.clipped is True:
+            issues.append(ValidationIssue(
+                "error", "clipping_detected", f"emitter {index} measurement is marked clipped", (index,),
+            ))
+        elif item.clipped is None:
+            issues.append(ValidationIssue(
+                "warning", "clipping_unknown",
+                f"clipping status is unavailable for emitter {index}", (index,),
+            ))
+
+    ids = [item.measurement_id for item in selected]
+    if len(set(ids)) != len(ids):
+        issues.append(ValidationIssue(
+            "error", "duplicate_measurement_id",
+            "measurement_id values must be unique within a measurement set",
+        ))
+    timing_ids = {item.timing_reference_id for item in selected}
+    common_timing_id = next(iter(timing_ids)) if len(timing_ids) == 1 else None
+    if common_timing_id is None:
+        issues.append(ValidationIssue(
+            "error", "timing_reference_mismatch",
+            "measurements do not share one independent timing reference",
+        ))
+
+    sample_rates = {float(item.sample_rate_hz) for item in selected}
+    if len(sample_rates) != 1:
+        issues.append(ValidationIssue(
+            "error", "sample_rate_mismatch",
+            "measurements use different sample rates",
+        ))
+
+    reference_drift_values = [item.reference_drift_ms for item in selected]
+    drift_spread = None
+    if all(value is not None for value in reference_drift_values):
+        drift_spread = float(max(reference_drift_values) - min(reference_drift_values))  # type: ignore[arg-type]
+        if (policy.maximum_reference_drift_ms is not None
+                and drift_spread > policy.maximum_reference_drift_ms):
+            issues.append(ValidationIssue(
+                "error", "reference_drift_exceeded",
+                f"independent timing-reference drift spread {drift_spread:.6g} ms exceeds "
+                f"{policy.maximum_reference_drift_ms:.6g} ms",
+            ))
+    elif policy.maximum_reference_drift_ms is not None:
+        issues.append(ValidationIssue(
+            "error", "reference_drift_unavailable",
+            "a drift tolerance was requested but independent reference-drift metadata is incomplete",
+        ))
+    else:
+        issues.append(ValidationIssue(
+            "warning", "reference_drift_unchecked",
+            "independent timing-reference drift was not thresholded; matching reference IDs alone "
+            "do not prove timing stability",
+        ))
+
+    first_grid = selected[0].response.frequency_hz
+    grids_match = all(np.array_equal(first_grid, item.response.frequency_hz) for item in selected[1:])
+    common_band = None
+    common_count = 0
+    if not grids_match:
+        issues.append(ValidationIssue(
+            "error", "frequency_grid_mismatch",
+            "measurements do not use an identical frequency grid; automatic resampling is disabled",
+        ))
+    else:
+        common_mask = np.ones(first_grid.shape, dtype=bool)
+        for item in selected:
+            if item.valid_mask is not None:
+                common_mask &= item.valid_mask
+            if policy.minimum_coherence is not None:
+                if item.coherence is None:
+                    issues.append(ValidationIssue(
+                        "error", "coherence_unavailable",
+                        f"coherence threshold requested but unavailable for emitter {item.emitter_index}",
+                        (item.emitter_index,),
+                    ))
+                else:
+                    common_mask &= item.coherence >= policy.minimum_coherence
+        common_count = int(np.count_nonzero(common_mask))
+        if common_count:
+            valid_frequencies = first_grid[common_mask]
+            common_band = (float(valid_frequencies[0]), float(valid_frequencies[-1]))
+        if common_count < policy.minimum_common_bins:
+            issues.append(ValidationIssue(
+                "error", "insufficient_common_bins",
+                f"only {common_count} common valid bins remain; "
+                f"{policy.minimum_common_bins} are required",
+            ))
+
+    valid = not any(issue.severity == "error" for issue in issues)
+    return MeasurementValidationReport(
+        required_emitters=required,
+        valid=valid,
+        issues=tuple(issues),
+        common_frequency_band_hz=common_band,
+        common_valid_bin_count=common_count,
+        common_timing_reference_id=common_timing_id,
+        reference_drift_spread_ms=drift_spread,
+    )
