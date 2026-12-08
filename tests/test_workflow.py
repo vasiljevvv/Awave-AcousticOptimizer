@@ -242,3 +242,32 @@ def test_stage_can_start_only_once_dependencies_are_satisfied_and_it_is_pending(
     assert not progress.can_start("front_joint")
     progress = progress.mark_completed("r6_pair")
     assert progress.can_start("front_joint")
+
+
+
+def test_measured_junction_interpolation_preserves_adjacent_float_frequency_steps():
+    frequency = np.empty(4, dtype=np.float64)
+    frequency[0] = 1000.0
+    for index in range(1, len(frequency)):
+        frequency[index] = np.nextafter(frequency[index - 1], np.inf)
+    low = make_response(frequency, [3.0, -1.0, -1.0, -1.0], np.zeros(4))
+    high = make_response(frequency, np.zeros(4), np.zeros(4))
+
+    junction = find_measured_acoustic_junction(
+        low, high, hint_frequency_hz=frequency[1], search_half_width_octaves=1.0
+    )
+
+    assert junction is not None
+    assert junction.frequency_hz == frequency[1]
+    assert junction.bracket_frequency_hz == pytest.approx((frequency[0], frequency[1]))
+
+
+def test_measured_junction_fails_closed_when_db_difference_overflows():
+    frequency = np.array([100.0, 200.0, 400.0])
+    low = make_response(frequency, [1e308, -1e308, -1e308], np.zeros(3))
+    high = make_response(frequency, [-1e308, 1e308, 1e308], np.zeros(3))
+
+    with pytest.raises(ValueError, match="magnitude difference is outside"):
+        find_measured_acoustic_junction(
+            low, high, hint_frequency_hz=200.0, search_half_width_octaves=1.0
+        )
