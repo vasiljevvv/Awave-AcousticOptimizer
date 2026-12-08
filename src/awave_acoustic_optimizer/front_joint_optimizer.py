@@ -56,6 +56,9 @@ class FrontJointOptimizationResult:
     exploratory_all_pass_emitter_index: int | None = None
     exploratory_all_pass_setting: A10DAllPassSetting | None = None
     exploratory_all_pass_score: float | None = None
+    converged: bool = False
+    search_scope: str = "coordinate_descent_local"
+    global_optimum_certified: bool = False
 
 
 
@@ -252,6 +255,7 @@ def optimize_front_joint(
     }
 
     iterations = 0
+    converged = False
     for iteration in range(max_iterations):
         changed = False
         for emitter_index in FRONT_ADJUSTABLE_EMITTERS:
@@ -291,6 +295,7 @@ def optimize_front_joint(
                 changed = True
         iterations = iteration + 1
         if not changed:
+            converged = True
             break
 
     proposed_pair_scores = {
@@ -301,8 +306,14 @@ def optimize_front_joint(
         current_responses, frequency, junctions, float(crossover_multiplier)
     )
     improvement = proposed_group_score - baseline_group_score
-    recommendation_ready = improvement >= minimum_score_improvement
-    if recommendation_ready:
+    recommendation_ready = converged and improvement >= minimum_score_improvement
+    if not converged:
+        explanation = (
+            f"Coordinate search reached the {max_iterations}-iteration limit; "
+            "the candidate is provisional and no recommendation is released. "
+            "Increase max_iterations and recalculate."
+        )
+    elif recommendation_ready:
         explanation = (
             f"Front group score improves by {improvement:.4f}; right CDT remains fixed and "
             "both accepted pair scores remain above their baseline floors."
@@ -365,4 +376,7 @@ def optimize_front_joint(
         exploratory_all_pass_emitter_index=ap_emitter,
         exploratory_all_pass_setting=ap_setting,
         exploratory_all_pass_score=ap_score,
+        converged=converged,
+        search_scope="coordinate_descent_local",
+        global_optimum_certified=False,
     )
