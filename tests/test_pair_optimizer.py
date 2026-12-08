@@ -475,3 +475,16 @@ def test_pair_optimizer_accepts_tiny_grid_only_when_zero_is_exact():
         delay_corrections_ms=np.array([-1e-13, 0.0, 1e-13]),
     )
     assert decision.alignment.delay_correction_ms == 0.0
+
+
+def test_pair_optimizer_never_allows_right_cdt_reference_as_adjustable_target():
+    _, measurements = pair_evidence(np.zeros(81), np.zeros(81))
+    with pytest.raises(ValueError, match="right CDT emitter 1 is the fixed"):
+        optimize_a10d_pair(
+            reference_emitter_index=0,
+            target_emitter_index=1,
+            measurements=measurements,
+            reference_state=A10DEmitterState(2.0, 0, 0),
+            target_state=A10DEmitterState(3.0, 0, 0),
+            delay_corrections_ms=np.array([-1.0, 0.0, 1.0]),
+        )
