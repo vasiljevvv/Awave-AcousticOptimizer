@@ -13,7 +13,9 @@ from .alignment import (
     apply_phase_rotation_transfer,
     coherent_energy_ratio,
 )
-from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
+from .all_pass import (
+    A10DAllPassSetting, all_pass_setting_preference, evaluate_a10d_all_pass,
+)
 from .numeric import (
     nonnegative_real_float,
     require_python_int_mapping_keys,
@@ -382,7 +384,8 @@ def optimize_front_joint(
     ap_setting = None
     ap_score = None
     if enable_all_pass and not recommendation_ready:
-        best_ap_score = proposed_group_score
+        maximum_ap_score = proposed_group_score
+        best_ap_preference = None
         for emitter_index in FRONT_ADJUSTABLE_EMITTERS:
             sample_rate_hz = measurements[emitter_index].sample_rate_hz
             for setting in ap_items:
@@ -401,10 +404,17 @@ def optimize_front_joint(
                        for pair in PROTECTED_PAIR_IDS):
                     continue
                 score = _group_score(trial, frequency, junctions, float(crossover_multiplier))
-                if score > best_ap_score + 1e-12:
-                    best_ap_score = score
+                preference = (emitter_index, *all_pass_setting_preference(setting))
+                if score > maximum_ap_score:
+                    maximum_ap_score = score
+                if (maximum_ap_score - score <= 1e-12
+                        and (ap_setting is None
+                             or maximum_ap_score - (ap_score if ap_score is not None else proposed_group_score) > 1e-12
+                             or preference < best_ap_preference)):
+                    ap_score = score
                     ap_emitter = emitter_index
                     ap_setting = setting
+                    best_ap_preference = preference
         if ap_setting is not None:
             ap_score = best_ap_score
             explanation += (
