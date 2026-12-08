@@ -19,7 +19,7 @@ from .alignment import (
     _log_frequency_weights as _alignment_log_frequency_weights,
 )
 from .phase_identification import RotationMeasurement
-from .numeric import finite_real_float
+from .numeric import finite_real_float, require_below_nyquist
 
 
 REQUIRED_ANGLES = tuple(range(0, 361, 6))
@@ -82,6 +82,7 @@ class PhaseRotationValidationRun:
         if len(timing_ids) != 1:
             raise ValueError("all measurements in one run must share one timing reference")
         grid = items[0].frequency_hz
+        require_below_nyquist(grid, sample_rate, "Phase Rotation validation frequency grid")
         if any(not np.array_equal(item.frequency_hz, grid) for item in items[1:]):
             raise ValueError("all 61 measurements in one run must use an identical frequency grid")
         object.__setattr__(self, "measurements", tuple(by_angle[a] for a in REQUIRED_ANGLES))
