@@ -394,8 +394,11 @@ class ProjectEngine:
             raise ValueError(f"stage {stage_id!r} has already been accepted")
         if not isinstance(measurements, Mapping):
             raise TypeError("measurements must be a mapping of physical emitter indices to evidence")
+        supplied_indices = tuple(measurements)
+        if any(type(index) is not int or not 0 <= index < 7 for index in supplied_indices):
+            raise TypeError("measurement mapping keys must be Python integer physical emitter indices in range 0..6")
         expected_emitters = set(stage.required_emitters)
-        supplied_emitters = set(measurements)
+        supplied_emitters = set(supplied_indices)
         if supplied_emitters != expected_emitters:
             raise ValueError(
                 f"stage {stage_id!r} requires exactly measurements for emitters "
@@ -450,6 +453,8 @@ class ProjectEngine:
         if stage_id not in measurement_sets:
             raise ValueError(f"stage {stage_id!r} has no validated REW measurement set")
         measurement_set = measurement_sets[stage_id]
+        if isinstance(source_measurement_ids, (str, bytes)):
+            raise TypeError("source_measurement_ids must be an iterable of measurement IDs, not text")
         try:
             source_ids = tuple(source_measurement_ids)
         except TypeError as exc:
