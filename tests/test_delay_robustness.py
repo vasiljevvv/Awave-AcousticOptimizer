@@ -189,6 +189,35 @@ def test_robustness_best_delay_uses_canonical_positive_delay_on_symmetric_tie(mo
     assert result == pytest.approx(1.0)
 
 
+def test_robustness_trial_stream_is_prefix_stable_when_trial_count_increases(monkeypatch):
+    import awave_acoustic_optimizer.delay_robustness as robustness
+
+    args = _fixture()
+    original = robustness._best_delay
+    captured = []
+
+    def recording_best_delay(frequency, reference, target, delays, **kwargs):
+        captured.append(np.array(target, copy=True))
+        return original(frequency, reference, target, delays, **kwargs)
+
+    monkeypatch.setattr(robustness, "_best_delay", recording_best_delay)
+    analyze_delay_robustness(
+        *args, trials_per_level=10, seed=314,
+        phase_noise_rms_levels_deg=(0.5,),
+    )
+    short_trials = captured[2:]
+    captured.clear()
+    analyze_delay_robustness(
+        *args, trials_per_level=25, seed=314,
+        phase_noise_rms_levels_deg=(0.5,),
+    )
+    long_trials = captured[2:]
+
+    assert len(short_trials) == 10
+    assert len(long_trials) == 25
+    assert all(np.array_equal(a, b) for a, b in zip(short_trials, long_trials[:10]))
+
+
 def test_robustness_repeated_identical_runs_are_bitwise_reproducible():
     args = _fixture()
     first = analyze_delay_robustness(
