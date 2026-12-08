@@ -68,3 +68,29 @@ def test_impulse_response_is_cached_per_stage_and_emitter():
     assert "self.impulse_drafts.setdefault(stage_id, {})[emitter_index] = impulse_response" in source
     assert "self.impulse_drafts.setdefault(stage_id, {}).pop(emitter_index, None)" in source
     assert "self._plot_response(response, impulse)" in source
+
+
+def test_lr_comparison_uses_the_same_graph_and_only_physical_pairs():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    theme = (GUI / "theme.py").read_text(encoding="utf-8")
+    assert 'self.graph_compare_button = QPushButton("Сравнить L/R")' in source
+    assert "self.graph_compare_button.setCheckable(True)" in source
+    assert "self.graph_compare_button.toggled.connect(self._refresh_active_plot)" in source
+    assert "def _paired_emitter_index(emitter_index: int) -> int | None:" in source
+    assert "return {0: 1, 1: 0, 2: 3, 3: 2, 4: 5, 5: 4}.get(emitter_index)" in source
+    assert "paired_response.frequency_hz, paired_response.magnitude_db" in source
+    assert "paired_response.frequency_hz, paired_response.phase_deg" in source
+    assert "plot.addLegend()" in source
+    assert 'QPushButton#GraphCompare:checked' in theme
+    assert "self.graph_plot = pg.PlotWidget(background=\"#101720\")" in source
+    assert "self.comparison_plot" not in source
+
+
+def test_lr_comparison_is_disabled_when_pair_or_phase_is_unavailable():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "def _update_comparison_control(self, stage_id: str, emitter_index: int) -> None:" in source
+    assert "paired_response is not None" in source
+    assert 'selected_graph != "impulse"' in source
+    assert '(selected_graph != "phase" or paired_response.phase_deg is not None)' in source
+    assert "self.graph_compare_button.setEnabled(available)" in source
+    assert "self.graph_compare_button.setChecked(False)" in source
