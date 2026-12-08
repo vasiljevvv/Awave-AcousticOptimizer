@@ -3,7 +3,7 @@ import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
 from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
-from awave_acoustic_optimizer.rear_fill_optimizer import RearFillPolicy, _coherent_score, optimize_rear_fill
+from awave_acoustic_optimizer.rear_fill_optimizer import RearFillPolicy, _coherent_score, _rear_fill_metrics, optimize_rear_fill
 from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
 
 
@@ -201,3 +201,32 @@ def test_rear_fill_coherent_score_survives_extreme_common_scale(scale):
     responses = {index: base * np.exp(1j * index * 0.2) for index in range(7)}
     score = _coherent_score(responses, (0, 1, 2, 3, 4, 5, 6), frequency)
     assert np.isfinite(score) and 0.0 <= score <= 1.0
+
+
+@pytest.mark.parametrize("scale", [1e300, 1e-300])
+def test_rear_front_level_metric_survives_extreme_common_amplitude_scale(scale):
+    frequency = np.geomspace(80.0, 12000.0, 121)
+    responses = {
+        index: np.full(len(frequency), scale * np.exp(1j * index * 0.1))
+        for index in range(7)
+    }
+    metrics = _rear_fill_metrics(responses, frequency)
+    assert np.isfinite(metrics.rear_to_front_level_db)
+    assert metrics.rear_to_front_level_db == pytest.approx(10.0 * np.log10(2.0 / 5.0))
+
+
+def test_rear_front_level_metric_uses_log_domain_for_extreme_relative_groups():
+    frequency = np.geomspace(80.0, 12000.0, 121)
+    responses = {
+        index: np.full(
+            len(frequency),
+            (1e300 if index in (0, 1, 2, 3, 6) else 1e-300)
+            * np.exp(1j * index * 0.1),
+        )
+        for index in range(7)
+    }
+    metrics = _rear_fill_metrics(responses, frequency)
+    assert np.isfinite(metrics.rear_to_front_level_db)
+    assert metrics.rear_to_front_level_db == pytest.approx(
+        -12000.0 + 10.0 * np.log10(2.0 / 5.0), abs=1e-8
+    )
