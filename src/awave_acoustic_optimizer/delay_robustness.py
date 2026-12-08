@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .alignment import delay_phase_transfer
+
 
 @dataclass(frozen=True)
 class DelayNoiseLevelResult:
@@ -63,17 +65,26 @@ def _best_delay(
     weights[-1] = 0.5 * (x[-1] - x[-2])
     if len(x) > 2:
         weights[1:-1] = 0.5 * (x[2:] - x[:-2])
-    denominator = float(np.sum(weights * (np.abs(a) + np.abs(b)) ** 2))
+    scale = float(max(np.max(np.abs(a)), np.max(np.abs(b))))
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("FRFs have no usable energy")
+    normalized_a = a / scale
+    normalized_b = b / scale
+    denominator = float(np.sum(
+        weights * (np.abs(normalized_a) + np.abs(normalized_b)) ** 2
+    ))
     if not np.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("FRFs have no usable energy")
     best_score = -np.inf
     best_delay = 0.0
     for delay in delays:
-        shifted = b * np.exp(-2j * np.pi * f * delay / 1000.0)
+        shifted = normalized_b * delay_phase_transfer(f, float(delay))
         score = max(
-            float(np.sum(weights * np.abs(a + shifted) ** 2)),
-            float(np.sum(weights * np.abs(a - shifted) ** 2)),
+            float(np.sum(weights * np.abs(normalized_a + shifted) ** 2)),
+            float(np.sum(weights * np.abs(normalized_a - shifted) ** 2)),
         ) / denominator
+        if not np.isfinite(score):
+            raise ValueError("Delay robustness score is not numerically representable")
         if score > best_score + 1e-12 or (
             abs(score - best_score) <= 1e-12 and abs(float(delay)) < abs(best_delay)
         ):
