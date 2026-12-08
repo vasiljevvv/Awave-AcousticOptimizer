@@ -376,6 +376,14 @@ def optimize_pair(
     f = f[usable]
     a = h_ref[usable]
     b = h_target[usable]
+    # The score is homogeneous in a common positive amplitude scale.
+    # Normalize both FRFs before squaring so valid finite REW levels near
+    # float64 limits cannot overflow the energy sums (or underflow them).
+    amplitude_scale = float(max(np.max(np.abs(a)), np.max(np.abs(b))))
+    if not math.isfinite(amplitude_scale) or amplitude_scale <= 0.0:
+        raise ValueError("pair overlap has no numerically usable amplitude")
+    a = a / amplitude_scale
+    b = b / amplitude_scale
     weights = crossover_weighted_log_frequency_weights(
         f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
         multiplier=float(crossover_priority_multiplier),
