@@ -8,7 +8,6 @@ import numpy as np
 
 from .alignment import (
     PhaseRotationTransferModel,
-    _log_frequency_weights,
     crossover_weighted_log_frequency_weights,
     delay_phase_transfer,
     apply_phase_rotation_transfer,
