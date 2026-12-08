@@ -4,22 +4,7 @@ import pytest
 from awave_acoustic_optimizer.models import FrequencyResponse
 
 
-def _synthetic_validation_evidence(emitter_index=2):
-    from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
 
-    return PhaseRotationValidationEvidence(
-        run_ids=("synthetic-validation-run-1", "synthetic-validation-run-2"),
-        emitter_index=emitter_index,
-        reference_emitter_index=1,
-        measured_angles_deg=tuple(range(0, 361, 6)),
-        frequency_bin_count=121,
-        sample_rate_hz=48000,
-        measurement_ids=tuple(f"synthetic-rew-{i}" for i in range(122)),
-        max_complex_nrmse=0.0,
-        max_magnitude_delta_rms_db=0.0,
-        max_phase_delta_rms_deg=0.0,
-        conditions_confirmed_by_user=True,
-    )
 from awave_acoustic_optimizer.alignment import (
     PhaseRotationTransferModel,
     apply_phase_rotation_transfer,
@@ -37,7 +22,22 @@ from awave_acoustic_optimizer.models import (
     AWAVE_A10D_PROFILE,
     GENERIC_DSP_PROFILE,
 )
+def _synthetic_validation_evidence(emitter_index=2):
+    from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
 
+    return PhaseRotationValidationEvidence(
+        run_ids=("synthetic-validation-run-1", "synthetic-validation-run-2"),
+        emitter_index=emitter_index,
+        reference_emitter_index=1,
+        measured_angles_deg=tuple(range(0, 361, 6)),
+        frequency_bin_count=121,
+        sample_rate_hz=48000,
+        measurement_ids=tuple(f"synthetic-rew-{i}" for i in range(122)),
+        max_complex_nrmse=0.0,
+        max_magnitude_delta_rms_db=0.0,
+        max_phase_delta_rms_deg=0.0,
+        conditions_confirmed_by_user=True,
+    )
 
 def response(freq, phase):
     return FrequencyResponse(
