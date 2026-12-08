@@ -2,6 +2,22 @@ import numpy as np
 import pytest
 
 from awave_acoustic_optimizer.models import FrequencyResponse
+
+
+def _synthetic_validation_evidence(emitter_index=2):
+    from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
+
+    return PhaseRotationValidationEvidence(
+        run_ids=("synthetic-validation-run-1", "synthetic-validation-run-2"),
+        emitter_index=emitter_index,
+        reference_emitter_index=1,
+        measured_angles_deg=tuple(range(0, 361, 6)),
+        frequency_bin_count=121,
+        max_complex_nrmse=0.0,
+        max_magnitude_delta_rms_db=0.0,
+        max_phase_delta_rms_deg=0.0,
+        conditions_confirmed_by_user=True,
+    )
 from awave_acoustic_optimizer.alignment import (
     PhaseRotationTransferModel,
     apply_phase_rotation_transfer,
@@ -122,6 +138,7 @@ def test_a10d_uses_validated_frequency_dependent_phase_rotation_model():
         transfer=transfer,
         validated=True,
         provenance="validated unit-test fixture",
+        validation_evidence=_synthetic_validation_evidence(),
     )
     ref = response(f, np.zeros(len(f)))
     target = response(f, -phase_curve)
@@ -309,7 +326,8 @@ def test_pair_optimizer_equal_score_tie_prefers_zero_rotation_and_polarity():
     angles = tuple(range(0, 361, 6))
     transfer = np.ones((len(angles), len(f)), dtype=complex)
     model = PhaseRotationTransferModel(
-        f, angles, transfer, validated=True, provenance="flat synthetic test model"
+        f, angles, transfer, validated=True, provenance="flat synthetic test model",
+        validation_evidence=_synthetic_validation_evidence(),
     )
     a = response(f, np.zeros(len(f)))
     result = optimize_pair(
@@ -582,7 +600,7 @@ def test_phase_rotation_relative_response_rejects_underflow_to_zero():
         [1e-308 + 0j, 1e-308 + 0j, 1e-308 + 0j],
     ])
     model = PhaseRotationTransferModel(
-        frequency, (0, 6), transfer, validated=True,
+        frequency, (0, 6), transfer, validated=False,
         provenance="extreme finite values regression",
     )
     with pytest.raises(ValueError, match="relative response is not numerically representable"):
@@ -793,6 +811,7 @@ def test_validated_phase_rotation_model_requires_nonempty_provenance():
         with pytest.raises(ValueError, match="non-empty provenance"):
             PhaseRotationTransferModel(
                 f, angles, transfer, validated=True, provenance=provenance,
+                validation_evidence=_synthetic_validation_evidence(),
             )
 
 
@@ -803,6 +822,17 @@ def test_validated_phase_rotation_model_requires_all_61_hardware_settings():
         PhaseRotationTransferModel(
             f, (0, 6), transfer, validated=True,
             provenance="incomplete measured model",
+            validation_evidence=_synthetic_validation_evidence(),
+        )
+
+
+def test_validated_phase_rotation_model_rejects_provenance_without_measurement_evidence():
+    f = np.geomspace(80.0, 8000.0, 121)
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    with pytest.raises(ValueError, match="structured repeatability evidence"):
+        PhaseRotationTransferModel(
+            f, angles, transfer, validated=True, provenance="looks convincing",
         )
 
 
