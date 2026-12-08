@@ -346,6 +346,26 @@ class ProjectEngine:
         return cls.from_json(Path(path).read_text(encoding="utf-8"))
 
 
+def _require_object_keys(
+    value: object,
+    *,
+    required: set[str],
+    optional: set[str] = frozenset(),
+    label: str,
+) -> dict:
+    """Validate an exact JSON object shape before reading or constructing values."""
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be a JSON object")
+    keys = set(value)
+    missing = required - keys
+    unknown = keys - required - optional
+    if missing:
+        raise ValueError(f"{label} is missing required fields: {sorted(missing)}")
+    if unknown:
+        raise ValueError(f"{label} contains unknown fields: {sorted(unknown)}")
+    return value
+
+
 def _state_to_dict(state: A10DEmitterState) -> dict:
     return {
         "delay_ms": state.delay_ms,
@@ -355,6 +375,11 @@ def _state_to_dict(state: A10DEmitterState) -> dict:
 
 
 def _state_from_dict(data: dict) -> A10DEmitterState:
+    data = _require_object_keys(
+        data,
+        required={"delay_ms", "polarity_deg", "phase_rotation_deg"},
+        label="emitter state",
+    )
     return A10DEmitterState(
         delay_ms=data["delay_ms"],
         polarity_deg=data["polarity_deg"],
@@ -382,8 +407,23 @@ def _crossover_to_dict(config: A10DAcousticCrossoverSet) -> list[dict]:
 def _crossover_from_dict(data: list[dict]) -> A10DAcousticCrossoverSet:
     emitters = []
     for item in data:
+        item = _require_object_keys(
+            item,
+            required={"physical_index", "high_pass", "low_pass"},
+            label="acoustic crossover",
+        )
         high = item["high_pass"]
         low = item["low_pass"]
+        if high is not None:
+            high = _require_object_keys(
+                high, required={"frequency_hz", "slope_db_per_octave"},
+                label="high-pass edge",
+            )
+        if low is not None:
+            low = _require_object_keys(
+                low, required={"frequency_hz", "slope_db_per_octave"},
+                label="low-pass edge",
+            )
         emitters.append(EmitterAcousticCrossover(
             physical_index=item["physical_index"],
             high_pass=None if high is None else AcousticFilterEdge(**high),
@@ -412,6 +452,18 @@ def _measurement_to_dict(item: MeasurementEvidence) -> dict:
 
 
 def _measurement_from_dict(data: dict) -> MeasurementEvidence:
+    data = _require_object_keys(
+        data,
+        required={
+            "emitter_index", "measurement_id", "timing_reference_id",
+            "sample_rate_hz", "frequency_hz", "magnitude_db", "phase_deg",
+        },
+        optional={
+            "phase_rotation_deg", "reference_drift_ms", "clipped",
+            "coherence", "valid_mask", "source_name",
+        },
+        label="measurement evidence",
+    )
     response = FrequencyResponse(
         frequency_hz=data["frequency_hz"],
         magnitude_db=data["magnitude_db"],
@@ -442,6 +494,14 @@ def _policy_to_dict(policy: ValidationPolicy) -> dict:
 
 
 def _policy_from_dict(data: dict) -> ValidationPolicy:
+    data = _require_object_keys(
+        data,
+        required={
+            "minimum_common_bins", "maximum_reference_drift_ms",
+            "minimum_coherence", "require_phase_rotation_zero",
+        },
+        label="validation policy",
+    )
     return ValidationPolicy(**data)
 
 
@@ -472,14 +532,26 @@ def _snapshot_to_dict(snapshot: ProjectSnapshot) -> dict:
 
 
 def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
-    if not isinstance(data, dict):
-        raise ValueError("project root must be a JSON object")
+    data = _require_object_keys(
+        data,
+        required={
+            "schema_version", "project_id", "project_name", "dsp_profile_id",
+            "initial_states", "current_states", "crossovers",
+            "completed_stage_ids",
+        },
+        optional={"measurement_sets", "stage_records"},
+        label="project root",
+    )
     version = data.get("schema_version")
     if version != PROJECT_SCHEMA_VERSION:
         raise ValueError(f"unsupported project schema version: {version}")
     measurement_sets = tuple(
         StageMeasurementSet(
-            stage_id=item["stage_id"],
+            stage_id=_require_object_keys(
+                item,
+                required={"stage_id", "validation_policy", "measurements"},
+                label="stage measurement set",
+            )["stage_id"],
             validation_policy=_policy_from_dict(item["validation_policy"]),
             measurements=tuple(_measurement_from_dict(m) for m in item["measurements"]),
         )
@@ -487,7 +559,14 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
     )
     records = tuple(
         StageAcceptance(
-            stage_id=item["stage_id"],
+            stage_id=_require_object_keys(
+                item,
+                required={
+                    "stage_id", "before_states", "after_states",
+                    "measurement_ids", "result_summary", "user_confirmed",
+                },
+                label="stage acceptance",
+            )["stage_id"],
             before_states=tuple(_state_from_dict(state) for state in item["before_states"]),
             after_states=tuple(_state_from_dict(state) for state in item["after_states"]),
             measurement_ids=tuple(item["measurement_ids"]),
