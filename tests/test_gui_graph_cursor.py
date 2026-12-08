@@ -89,8 +89,10 @@ def test_lr_comparison_uses_the_same_graph_and_only_physical_pairs():
 def test_lr_comparison_is_disabled_when_pair_or_phase_is_unavailable():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
     assert "def _update_comparison_control(self, stage_id: str, emitter_index: int) -> None:" in source
-    assert "paired_response is not None" in source
-    assert 'selected_graph != "impulse"' in source
-    assert '(selected_graph != "phase" or paired_response.phase_deg is not None)' in source
+    assert "def _comparison_emitter_indices(self, emitter_index: int) -> tuple[int, ...]:" in source
+    assert "return (emitter_index, paired, 6)" in source
+    assert "impulse_responses_share_timing" in source
     assert "self.graph_compare_button.setEnabled(available)" in source
     assert "self.graph_compare_button.setChecked(False)" in source
+    assert "compare_magnitude_responses(response, paired_response)" in source
+    assert "Расхождение АЧХ L/R" in source
