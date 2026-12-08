@@ -5,6 +5,7 @@ states, but never communicates with or writes settings to the DSP.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -30,6 +31,18 @@ from .workflow import AlignmentProgress, get_stage
 
 PROJECT_SCHEMA_VERSION = 1
 SUPPORTED_DSP_PROFILE = "awave_a10d"
+
+
+def _measurement_fingerprint(item: MeasurementEvidence) -> tuple[int, str]:
+    """Stable identity for one emitter's imported FRF, independent of stage labels."""
+    digest = hashlib.sha256()
+    response = item.response
+    for values in (response.frequency_hz, response.magnitude_db, response.phase_deg):
+        if values is None:
+            digest.update(b"phase:none")
+        else:
+            digest.update(np.asarray(values, dtype="<f8").tobytes(order="C"))
+    return item.emitter_index, digest.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -144,6 +157,17 @@ class ProjectSnapshot:
         measurement_stage_ids = tuple(item.stage_id for item in self.measurement_sets)
         if len(set(measurement_stage_ids)) != len(measurement_stage_ids):
             raise ValueError("only one active measurement set may be stored per stage")
+        seen_measurements: dict[tuple[int, str], str] = {}
+        for measurement_set in self.measurement_sets:
+            for evidence in measurement_set.measurements:
+                identity = _measurement_fingerprint(evidence)
+                previous_stage = seen_measurements.get(identity)
+                if previous_stage is not None and previous_stage != measurement_set.stage_id:
+                    raise ValueError(
+                        f"emitter {evidence.emitter_index} reuses the same REW FRF in stages "
+                        f"{previous_stage!r} and {measurement_set.stage_id!r}; remeasure after DSP changes"
+                    )
+                seen_measurements[identity] = measurement_set.stage_id
         record_stage_ids = tuple(item.stage_id for item in self.stage_records)
         if len(set(record_stage_ids)) != len(record_stage_ids):
             raise ValueError("a stage may be accepted only once")
