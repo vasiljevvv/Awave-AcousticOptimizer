@@ -44,6 +44,15 @@ class PredictedResponse:
             raise ValueError("predicted response arrays must contain finite values")
         if np.any(arrays[0] <= 0.0) or np.any(np.diff(arrays[0]) <= 0.0):
             raise ValueError("predicted frequency grid must be positive and increasing")
+        expected_magnitude = 20.0 * np.log10(np.maximum(np.abs(arrays[3]), 1e-15))
+        if not np.allclose(arrays[1], expected_magnitude, rtol=0.0, atol=1e-8):
+            raise ValueError("predicted magnitude must match the complex response")
+        phase_error = np.angle(
+            np.exp(1j * np.deg2rad(arrays[2] - np.angle(arrays[3], deg=True))),
+            deg=True,
+        )
+        if np.any(np.abs(phase_error) > 1e-7):
+            raise ValueError("predicted phase must match the complex response")
         for value in arrays:
             value.setflags(write=False)
         for name, value in zip(
