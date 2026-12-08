@@ -221,6 +221,11 @@ def analyze_delay_robustness(
             else:
                 phase_error = rng.normal(0.0, sigma_rad, size=len(f))
             noisy_target = b * np.exp(1j * phase_error)
+            if sigma_rad > 0.0 and np.any(noisy_target == b):
+                raise ValueError(
+                    "phase-noise perturbation is lost at one or more complex FRF bins "
+                    "at float64 resolution"
+                )
             estimates[trial] = _best_delay(f, a, noisy_target, delays, **objective)
         unique_fraction = len(np.unique(estimates)) / trials_per_level
         p05, median, p95 = np.percentile(estimates, (5.0, 50.0, 95.0))
