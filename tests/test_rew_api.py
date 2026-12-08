@@ -256,3 +256,34 @@ def test_rew_measurement_list_rejects_ambiguous_or_malformed_entries(measurement
     client._get_json = lambda path: measurements
     with pytest.raises(ValueError, match=message):
         client.list_measurements()
+
+
+@pytest.mark.parametrize(
+    "choices",
+    [
+        [None, {"value": None, "name": "1/48"}],
+        [{"value": 0, "name": "1/12"}],
+        [123, {"name": "1/24"}],
+    ],
+)
+def test_rew_api_does_not_treat_malformed_smoothing_metadata_as_none(choices):
+    client = RewApiClient()
+    client._get_json = lambda path: choices
+    with pytest.raises(ValueError, match="does not expose a no-smoothing option"):
+        client.fetch_frequency_response("measurement-uuid")
+
+
+def test_rew_api_accepts_explicit_no_smoothing_choice_object():
+    client = RewApiClient()
+    requested = []
+
+    def fake_get(path):
+        requested.append(path)
+        if path == "/measurements/frequency-response/smoothing-choices":
+            return [{"value": "None", "name": "No smoothing"}]
+        return api_payload()
+
+    client._get_json = fake_get
+    response = client.fetch_frequency_response("measurement-uuid")
+    assert response.has_phase
+    assert requested[1].endswith("smoothing=None")
