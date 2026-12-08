@@ -227,6 +227,8 @@ def optimize_rear_fill(
 
     models = dict(phase_rotation_models or {})
     for index, model in models.items():
+        if not isinstance(model, PhaseRotationTransferModel):
+            raise TypeError("Phase Rotation models must contain PhaseRotationTransferModel instances")
         if index not in REAR_EMITTERS:
             raise ValueError("Phase Rotation models may only be supplied for rear emitters 4 and 5")
         if not model.validated:
