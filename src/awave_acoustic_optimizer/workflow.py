@@ -108,9 +108,19 @@ class AlignmentProgress:
     completed_stage_ids: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
-        unknown = self.completed_stage_ids - _STAGE_BY_ID.keys()
+        if isinstance(self.completed_stage_ids, (str, bytes, Mapping)):
+            raise TypeError("completed_stage_ids must be an iterable of stage ID strings")
+        try:
+            stage_ids = tuple(self.completed_stage_ids)
+        except TypeError as exc:
+            raise TypeError("completed_stage_ids must be an iterable of stage ID strings") from exc
+        if any(not isinstance(stage_id, str) or not stage_id.strip() for stage_id in stage_ids):
+            raise TypeError("completed_stage_ids must contain only non-empty strings")
+        normalized = frozenset(stage_ids)
+        unknown = normalized - _STAGE_BY_ID.keys()
         if unknown:
             raise ValueError(f"unknown completed stages: {sorted(unknown)}")
+        object.__setattr__(self, "completed_stage_ids", normalized)
 
     def can_start(self, stage_id: str) -> bool:
         stage = get_stage(stage_id)
