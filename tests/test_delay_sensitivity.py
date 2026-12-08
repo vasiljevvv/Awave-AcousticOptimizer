@@ -22,6 +22,19 @@ def test_band_sensitivity_recovers_same_delay_across_broadband_support():
     assert result.spread_ms == pytest.approx(0.0)
 
 
+def test_band_sensitivity_uses_same_positive_delay_tie_break_as_pair_optimizer():
+    frequency = np.geomspace(490.0, 510.0,  nine := 9)
+    reference = np.ones(nine, dtype=complex)
+    target = np.full(nine, 1j, dtype=complex)
+    result = analyze_delay_band_sensitivity(
+        frequency, reference, target, np.array([-0.5, 0.0, 0.5])
+    )
+    assert result.full_band_delay_ms == pytest.approx(0.5)
+    assert result.low_band_delay_ms == pytest.approx(0.5)
+    assert result.middle_band_delay_ms == pytest.approx(0.5)
+    assert result.high_band_delay_ms == pytest.approx(0.5)
+
+
 def test_band_sensitivity_exposes_different_low_and_high_band_optima():
     frequency = np.geomspace(80.0, 16000.0, 601)
     reference = np.ones(len(frequency), dtype=complex)
