@@ -90,9 +90,10 @@ def second_order_all_pass(
     ratio[low] = f[low] / center_hz
     ratio[~low] = center_hz / f[~low]
     squared = np.square(ratio)
-    # Dividing the high-frequency polynomial by (f/f0)^2 preserves
-    # 1 - (f0/f)^2, not its negation; the sign controls phase direction.
-    real_term = 1.0 - squared
+    # The low-frequency polynomial is evaluated in x=f/f0 form; the
+    # high-frequency polynomial is divided by x^2. The real terms therefore
+    # have opposite signs: 1-r^2 below center and r^2-1 above center.
+    real_term = np.where(low, 1.0 - squared, squared - 1.0)
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
         imaginary_term = ratio / q
         numerator = real_term - 1j * imaginary_term
