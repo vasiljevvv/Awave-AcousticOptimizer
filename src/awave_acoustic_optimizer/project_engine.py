@@ -29,8 +29,8 @@ from .validation import (
 from .workflow import AlignmentProgress, get_stage
 
 
-PROJECT_SCHEMA_VERSION = 3
-LEGACY_PROJECT_SCHEMA_VERSIONS = (1, 2)
+PROJECT_SCHEMA_VERSION = 4
+LEGACY_PROJECT_SCHEMA_VERSIONS = (1, 2, 3)
 SUPPORTED_DSP_PROFILE = "awave_a10d"
 
 
@@ -757,10 +757,10 @@ def _stage_acceptance_required_keys(version: int) -> set[str]:
         "stage_id", "before_states", "after_states",
         "measurement_ids", "result_summary", "user_confirmed",
     }
-    if version == 2:
+    if version in (2, 3):
         fields.add("evidence_fingerprints")
-    elif version == PROJECT_SCHEMA_VERSION:
-        fields.update({"evidence_fingerprints", "provenance_status"})
+    if version in (3, PROJECT_SCHEMA_VERSION):
+        fields.add("provenance_status")
     return fields
 
 
@@ -821,10 +821,16 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
             after_states=tuple(_state_from_dict(state) for state in item["after_states"]),
             measurement_ids=tuple(item["measurement_ids"]),
             result_summary=item["result_summary"],
-            evidence_fingerprints=_fingerprints_from_dict(item.get("evidence_fingerprints")),
+            # Fingerprints created before schema v4 used an ambiguous, delimiter-free
+            # FRF serialization. Preserve the accepted stage, but never treat its
+            # old digest as verified under the new fingerprint algorithm.
+            evidence_fingerprints=(
+                _fingerprints_from_dict(item.get("evidence_fingerprints"))
+                if version == PROJECT_SCHEMA_VERSION else None
+            ),
             provenance_status=(
-                item["provenance_status"] if version == PROJECT_SCHEMA_VERSION
-                else ("verified" if item.get("evidence_fingerprints") is not None else "legacy_unverified")
+                item["provenance_status"]
+                if version == PROJECT_SCHEMA_VERSION else "legacy_unverified"
             ),
             user_confirmed=item["user_confirmed"],
         )
