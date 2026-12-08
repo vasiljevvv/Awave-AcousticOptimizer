@@ -152,3 +152,41 @@ def test_prediction_rejects_unresolvable_delay_phase_advance():
             baseline_state=A10DEmitterState(0.0, 0, 0),
             proposed_state=A10DEmitterState(15.0, 0, 0),
         )
+
+
+@pytest.mark.parametrize(
+    "baseline_magnitude, proposed_magnitude",
+    [(1e308, 1e-308), (1e-308, 1e308)],
+)
+def test_prediction_rejects_unrepresentable_phase_rotation_ratio(
+    baseline_magnitude, proposed_magnitude
+):
+    f = np.array([100.0, 200.0, 400.0])
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    transfer[angles.index(6)] = baseline_magnitude
+    transfer[angles.index(12)] = proposed_magnitude
+    model = PhaseRotationTransferModel(f, angles, transfer, validated=True)
+    with pytest.raises(ValueError, match="relative Phase Rotation change is not numerically representable"):
+        predict_emitter_response(
+            response(f),
+            baseline_state=A10DEmitterState(0.0, 0, 6),
+            proposed_state=A10DEmitterState(0.0, 0, 12),
+            phase_rotation_model=model,
+        )
+
+
+def test_prediction_rejects_overflowing_combined_phase_rotation_transfer():
+    f = np.array([100.0, 200.0, 400.0])
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    transfer[angles.index(12)] = 1e308
+    model = PhaseRotationTransferModel(f, angles, transfer, validated=True)
+    measured = FrequencyResponse(f, np.full(3, 6000.0), np.zeros(3))
+    with pytest.raises(ValueError, match="predicted complex response exceeds float64 representability"):
+        predict_emitter_response(
+            measured,
+            baseline_state=A10DEmitterState(0.0, 0, 0),
+            proposed_state=A10DEmitterState(0.0, 0, 12),
+            phase_rotation_model=model,
+        )
