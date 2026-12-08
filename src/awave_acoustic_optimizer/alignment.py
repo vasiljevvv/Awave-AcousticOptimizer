@@ -249,13 +249,26 @@ def crossover_weighted_log_frequency_weights(
         raise ValueError(
             "every crossover anchor must lie inside the measured frequency support"
         )
-    emphasis = np.ones(f.shape, dtype=np.float64)
-    for anchor in anchors:
-        distance = np.log2(f / float(anchor))
-        emphasis += float(multiplier) * np.exp(
-            -0.5 * np.square(distance / float(sigma_octaves))
-        )
-    return _log_frequency_weights(f) * emphasis
+    base_weights = _log_frequency_weights(f)
+    if not anchors or multiplier == 0.0:
+        weights = base_weights
+    else:
+        gaussian_sum = np.zeros(f.shape, dtype=np.float64)
+        for anchor in anchors:
+            distance = np.log2(f / float(anchor))
+            gaussian_sum += np.exp(
+                -0.5 * np.square(distance / float(sigma_octaves))
+            )
+        # Scale the emphasis before multiplication. The objective is a ratio,
+        # so a common positive scale has no effect on its value.
+        scale = max(1.0, float(multiplier) * len(anchors))
+        emphasis = (1.0 / scale) + (float(multiplier) / scale) * gaussian_sum
+        weights = base_weights * emphasis
+    total = float(np.sum(weights))
+    if (not np.all(np.isfinite(weights)) or np.any(weights <= 0.0)
+            or not math.isfinite(total) or total <= 0.0):
+        raise ValueError("crossover weights are not numerically representable")
+    return weights / total
 
 
 def optimize_pair(
