@@ -227,6 +227,7 @@ def optimize_pair(
     best_delay = 0.0
     best_polarity = 0
     best_rotation: int | None = 0 if dsp_profile.supports_phase_rotation else None
+    best_preference: tuple[float, int, int] | None = None
     evaluated = 0
     polarities = (0, 180)
     for delay_ms in delays:
@@ -244,10 +245,15 @@ def optimize_pair(
                 )
                 score = min(1.0, max(0.0, score))
                 evaluated += 1
-                if score > best_score + 1e-12:
+                rotation_preference = 0 if rotation_deg is None else rotation_deg
+                preference = (abs(float(delay_ms)), polarity_deg, rotation_preference)
+                if (score > best_score + 1e-12
+                        or (abs(score - best_score) <= 1e-12
+                            and (best_preference is None or preference < best_preference))):
                     best_score = score
                     best_delay = float(delay_ms)
                     best_polarity = polarity_deg
+                    best_preference = preference
                     if rotation_deg is not None:
                         best_rotation = rotation_deg
 
