@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import base64
 import json
-import math
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
@@ -27,6 +26,24 @@ class RewMeasurementSummary:
     title: str
     sample_rate_hz: float | None
     rew_version: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.uuid, str) or not self.uuid.strip():
+            raise ValueError("REW measurement UUID must be a non-empty string")
+        if not isinstance(self.title, str) or not self.title.strip():
+            raise ValueError("REW measurement title must be a non-empty string")
+        if self.sample_rate_hz is not None:
+            try:
+                sample_rate = finite_real_float(self.sample_rate_hz, "REW sample rate")
+            except (TypeError, ValueError) as exc:
+                raise ValueError("REW sample rate must be finite and positive when supplied") from exc
+            if sample_rate <= 0:
+                raise ValueError("REW sample rate must be finite and positive when supplied")
+            object.__setattr__(self, "sample_rate_hz", sample_rate)
+        if self.rew_version is not None and (
+            not isinstance(self.rew_version, str) or not self.rew_version.strip()
+        ):
+            raise ValueError("REW version must be a non-empty string when supplied")
 
 
 def _decode_float32_array(encoded: str, *, label: str) -> np.ndarray:
@@ -166,21 +183,31 @@ class RewApiClient:
             measurement_uuid = item.get("uuid")
             if not isinstance(measurement_uuid, str) or not measurement_uuid.strip():
                 continue
-            title = item.get("title") or measurement_uuid
+            title = item.get("title")
+            if title is None or title == "":
+                title = measurement_uuid
+            if not isinstance(title, str):
+                raise ValueError("REW API measurement title must be a string")
             sample_rate = item.get("sampleRate")
             try:
-                sample_rate_hz = None if sample_rate is None else float(sample_rate)
+                sample_rate_hz = (
+                    None if sample_rate is None
+                    else finite_real_float(sample_rate, "REW sample rate")
+                )
             except (TypeError, ValueError):
+                # Sample rate is optional display metadata; preserve it as
+                # unknown rather than coercing malformed API values.
                 sample_rate_hz = None
-            if sample_rate_hz is not None and (
-                not math.isfinite(sample_rate_hz) or sample_rate_hz <= 0
-            ):
+            if sample_rate_hz is not None and sample_rate_hz <= 0:
                 sample_rate_hz = None
+            rew_version = item.get("rewVersion")
+            if rew_version is not None and not isinstance(rew_version, str):
+                raise ValueError("REW API version metadata must be a string")
             summaries.append(RewMeasurementSummary(
                 uuid=measurement_uuid,
-                title=str(title),
+                title=title,
                 sample_rate_hz=sample_rate_hz,
-                rew_version=str(item["rewVersion"]) if item.get("rewVersion") else None,
+                rew_version=rew_version or None,
             ))
         return tuple(summaries)
 
