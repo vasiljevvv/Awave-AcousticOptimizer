@@ -32,16 +32,20 @@ class PhaseRotationValidationEvidence:
     protocol: str = "awave-a10d-phase-rotation-repeatability-v1"
 
     def __post_init__(self) -> None:
-        if (len(self.run_ids) != 2 or any(
-            not isinstance(value, str) or not value.strip() for value in self.run_ids
-        ) or self.run_ids[0] == self.run_ids[1]):
+        run_ids = tuple(self.run_ids)
+        if (len(run_ids) != 2 or any(
+            not isinstance(value, str) or not value.strip() for value in run_ids
+        ) or run_ids[0] == run_ids[1]):
             raise ValueError("validation evidence requires two distinct non-empty acquisition run IDs")
+        object.__setattr__(self, "run_ids", run_ids)
         if type(self.emitter_index) is not int or self.emitter_index not in (0, 2, 3, 4, 5, 6):
             raise ValueError("validation evidence must identify one non-reference physical emitter")
         if type(self.reference_emitter_index) is not int or self.reference_emitter_index != 1:
             raise ValueError("A10D validation must keep right CDT emitter 1 as the fixed reference")
-        if tuple(self.measured_angles_deg) != tuple(range(0, 361, 6)):
+        measured_angles = tuple(self.measured_angles_deg)
+        if measured_angles != tuple(range(0, 361, 6)):
             raise ValueError("validation evidence must cover all 61 A10D Phase Rotation settings")
+        object.__setattr__(self, "measured_angles_deg", measured_angles)
         if type(self.frequency_bin_count) is not int or self.frequency_bin_count < 8:
             raise ValueError("validation evidence requires at least eight common frequency bins")
         if (isinstance(self.sample_rate_hz, bool)
