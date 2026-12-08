@@ -1071,7 +1071,8 @@ def test_scaled_complex_sum_handles_complex_components_whose_hypot_overflows():
     large = np.full(3, complex(1.7e308, 1.7e308))
     assert np.all(np.isfinite(large.real))
     assert np.all(np.isfinite(large.imag))
-    assert np.all(np.isinf(np.hypot(large.real, large.imag)))
+    with np.errstate(over="ignore"):
+        assert np.all(np.isinf(np.hypot(large.real, large.imag)))
 
     result = scaled_complex_sum((large, -large))
     np.testing.assert_array_equal(result, np.zeros(3, dtype=complex))
