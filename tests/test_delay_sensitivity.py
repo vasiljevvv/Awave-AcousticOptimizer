@@ -77,3 +77,13 @@ def test_band_sensitivity_rejects_unresolvable_delay_phase_advance():
         analyze_delay_band_sensitivity(
             frequency, reference, target, np.array([0.0, 10000.0])
         )
+
+
+def test_band_sensitivity_requires_zero_not_merely_near_zero_candidate():
+    frequency = np.geomspace(80.0, 16000.0, 601)
+    reference = np.ones(601, dtype=complex)
+    target = np.ones(601, dtype=complex)
+    with pytest.raises(ValueError, match="include zero"):
+        analyze_delay_band_sensitivity(
+            frequency, reference, target, np.array([1e-9, 0.25, 0.5])
+        )
