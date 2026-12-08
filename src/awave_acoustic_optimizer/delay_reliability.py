@@ -188,7 +188,7 @@ def assess_delay_reliability(
             and (alternative_value is None or (
                 math.isfinite(alternative_value)
                 and np.any(delays == alternative_value)
-                and not math.isclose(alternative_value, candidate, abs_tol=1e-9)
+                and alternative_value != candidate
             ))
             and (peak_margin_value is None or (
                 math.isfinite(peak_margin_value) and peak_margin_value >= 0.0
@@ -295,7 +295,7 @@ def assess_delay_reliability(
         blockers.append("Delay objective is flat or numerically indistinguishable across the tested grid")
     if margin_value is None or alternative_value is None:
         blockers.append("No separated nonlocal Delay alternative is available for comparison")
-    elif abs(alternative_value - candidate) < 2.0 * step - 1e-12:
+    elif abs(alternative_value - candidate) < 2.0 * step:
         blockers.append("Reported nonlocal Delay alternative is not sufficiently separated from the selected candidate")
     elif spread > 0.0:
         margin_fraction = margin_value / spread
