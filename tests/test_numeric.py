@@ -5,6 +5,7 @@ from awave_acoustic_optimizer.numeric import (
     complex_float_array,
     finite_real_float,
     real_float_array,
+    require_below_nyquist,
 )
 
 
@@ -72,3 +73,28 @@ def test_complex_float_array_accepts_real_and_complex_numeric_arrays():
 def test_complex_float_array_rejects_bool_text_and_object_values(values):
     with pytest.raises(TypeError, match="numeric real/complex array"):
         complex_float_array(values, "transfer")
+
+
+
+def test_require_below_nyquist_accepts_valid_frequency_grid():
+    require_below_nyquist(np.array([20.0, 1000.0, 24000.0]), 48000.0)
+
+
+@pytest.mark.parametrize("frequency", [
+    np.array([20.0, np.nan, 1000.0]),
+    np.array([20.0, np.inf, 1000.0]),
+    np.array([20.0, 1000.0, 500.0]),
+    np.array([20.0, 0.0, 1000.0]),
+    np.array([20.0, 1000.0 + 0j, 2000.0]),
+    np.array([20.0, True, 1000.0]),
+    np.array([20.0, "1000", 2000.0]),
+])
+def test_require_below_nyquist_rejects_invalid_frequency_grid(frequency):
+    with pytest.raises(ValueError):
+        require_below_nyquist(frequency, 48000.0)
+
+
+@pytest.mark.parametrize("sample_rate", [True, 0.0, -48000.0, np.nan, 48000.0 + 0j, "48000"])
+def test_require_below_nyquist_rejects_invalid_sample_rate(sample_rate):
+    with pytest.raises(ValueError):
+        require_below_nyquist(np.array([20.0, 1000.0]), sample_rate)
