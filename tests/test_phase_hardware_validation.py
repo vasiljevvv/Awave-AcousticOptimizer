@@ -58,6 +58,22 @@ def test_repeat_run_is_independent_holdout_and_bad_repeatability_is_rejected():
         validate_phase_rotation_hardware(first, repeat)
 
 
+def test_validation_rejects_sample_rate_mismatch():
+    first = _run("run-A", "timing-A")
+    repeat = PhaseRotationValidationRun(
+        run_id="run-B",
+        emitter_index=2,
+        reference_emitter_index=1,
+        sample_rate_hz=44100,
+        measurement_ids=tuple(f"run-B-measurement-{angle}" for angle in REQUIRED_ANGLES),
+        reference_unchanged=True,
+        conditions_confirmed_by_user=True,
+        measurements=_run("run-B", "timing-B").measurements,
+    )
+    with pytest.raises(ValueError, match="same sample rate"):
+        validate_phase_rotation_hardware(first, repeat)
+
+
 def test_validation_rejects_same_run_id_or_same_timing_reference():
     first = _run("run-A", "timing-A")
     with pytest.raises(ValueError, match="distinct acquisition runs"):
@@ -72,6 +88,8 @@ def test_validation_rejects_missing_angles_and_wrong_fixed_reference():
         run_id="run-B",
         emitter_index=2,
         reference_emitter_index=1,
+        sample_rate_hz=48000,
+        measurement_ids=tuple(f"incomplete-measurement-{angle}" for angle in REQUIRED_ANGLES),
         reference_unchanged=True,
         conditions_confirmed_by_user=True,
         measurements=first.measurements[:-1],
