@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .numeric import finite_real_float, real_float_array
 from .phase_models import first_order_all_pass, second_order_all_pass
 
 
@@ -30,14 +31,16 @@ class RotationMeasurement:
             raise ValueError("measurement angle must be an A10D 6-degree setting")
         if not isinstance(self.timing_reference_id, str) or not self.timing_reference_id.strip():
             raise ValueError("a non-empty common timing_reference_id is required")
-        f = np.asarray(self.frequency_hz, dtype=np.float64).copy()
-        mag = np.asarray(self.magnitude_db, dtype=np.float64).copy()
-        phase = np.asarray(self.phase_deg, dtype=np.float64).copy()
+        f = real_float_array(self.frequency_hz, "measurement frequency")
+        mag = real_float_array(self.magnitude_db, "measurement magnitude")
+        phase = real_float_array(self.phase_deg, "measurement phase")
         if (f.ndim != 1 or len(f) < 8 or mag.shape != f.shape or phase.shape != f.shape
                 or not np.all(np.isfinite(f)) or not np.all(np.isfinite(mag))
                 or not np.all(np.isfinite(phase)) or np.any(f <= 0)
                 or np.any(np.diff(f) <= 0)):
             raise ValueError("measurement arrays must be finite, matching, and use an increasing frequency grid")
+        if np.any(np.abs(phase / 360.0) >= 2.0 ** 52):
+            raise ValueError("measurement phase exceeds resolvable float64 cycle count")
         max_linear_db = 20.0 * math.log10(np.finfo(np.float64).max) - 10.0
         min_linear_db = 20.0 * math.log10(np.nextafter(0.0, 1.0)) + 10.0
         if np.any(mag > max_linear_db) or np.any(mag < min_linear_db):
@@ -238,10 +241,15 @@ def identify_phase_rotation(
     for item in items:
         if not np.array_equal(item.frequency_hz, baseline.frequency_hz):
             raise ValueError("all measurements must use an identical frequency grid; resampling is not implicit")
-    if (isinstance(maximum_magnitude_deviation_rms_db, bool)
-            or not isinstance(maximum_magnitude_deviation_rms_db, (int, float))
-            or not math.isfinite(maximum_magnitude_deviation_rms_db)
-            or maximum_magnitude_deviation_rms_db < 0):
+    try:
+        maximum_magnitude_deviation_rms_db = finite_real_float(
+            maximum_magnitude_deviation_rms_db, "magnitude deviation threshold"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "magnitude deviation threshold must be a finite real number"
+        ) from exc
+    if maximum_magnitude_deviation_rms_db < 0:
         raise ValueError("magnitude deviation threshold must be finite and non-negative")
 
     f = baseline.frequency_hz
