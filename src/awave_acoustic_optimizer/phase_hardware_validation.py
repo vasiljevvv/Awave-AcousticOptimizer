@@ -82,7 +82,8 @@ def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
     if len(x) > 2:
         weights[1:-1] = (intervals[:-1] + intervals[1:]) / 2.0
     total = float(np.sum(weights))
-    if not math.isfinite(total) or total <= 0.0:
+    if (not np.all(np.isfinite(intervals)) or np.any(intervals <= 0.0)
+            or not math.isfinite(total) or total <= 0.0):
         raise ValueError("frequency grid cannot define log-frequency validation weights")
     return weights / total
 
@@ -130,6 +131,8 @@ def validate_phase_rotation_hardware(
             and np.all(np.isfinite(repeat_relative.real))
             and np.all(np.isfinite(repeat_relative.imag))):
         raise ValueError("relative repeatability transfer contains non-finite values")
+    if np.any(np.abs(first_relative) == 0.0) or np.any(np.abs(repeat_relative) == 0.0):
+        raise ValueError("relative repeatability transfer underflowed to zero")
 
     complex_errors = []
     magnitude_errors = []
