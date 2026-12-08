@@ -47,12 +47,29 @@ def _quantile_is_attainable_on_delay_grid(
     for lower in grid:
         start = int(np.searchsorted(grid, lower, side="left"))
         upper_values = grid[start:]
-        expected = float(lower) + (upper_values - float(lower)) * fraction
+        lower_value = float(lower)
+        opposite_sign = (lower_value < 0.0) & (upper_values > 0.0)
+        expected = np.empty_like(upper_values)
+        # Difference-based interpolation is accurate for same-sign endpoints,
+        # but upper-lower can overflow when the interval spans large opposite
+        # signs. A convex weighted sum is bounded by the finite endpoints.
+        expected[opposite_sign] = (
+            lower_value * (1.0 - fraction)
+            + upper_values[opposite_sign] * fraction
+        )
+        expected[~opposite_sign] = (
+            lower_value
+            + (upper_values[~opposite_sign] - lower_value) * fraction
+        )
+        if not np.all(np.isfinite(expected)):
+            continue
         tolerance = 8.0 * max(
-            math.ulp(value), math.ulp(float(lower)),
+            math.ulp(value), math.ulp(lower_value),
             float(np.max(np.spacing(np.abs(expected)))) if len(expected) else 0.0,
         )
-        if np.any(np.abs(expected - value) <= tolerance):
+        with np.errstate(over="ignore", invalid="ignore"):
+            differences = np.abs(expected - value)
+        if np.any(differences <= tolerance):
             return True
     return False
 
