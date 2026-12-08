@@ -12,7 +12,7 @@ from .alignment import PhaseRotationTransferModel, _log_frequency_weights, delay
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DEmitterState
-from .numeric import finite_real_float
+from .numeric import finite_real_float, scale_complex_arrays
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
 
 
@@ -110,13 +110,17 @@ def _rear_fill_metrics(
     frequency_hz: np.ndarray,
 ) -> RearFillMetrics:
     def scaled_group_energy(indices: tuple[int, ...]) -> tuple[float, float]:
-        amplitudes = tuple(np.abs(responses[index]) for index in indices)
-        scale = max(float(np.max(values)) for values in amplitudes)
-        if not math.isfinite(scale) or scale <= 0.0:
+        scale, normalized_responses = scale_complex_arrays(
+            tuple(responses[index] for index in indices), "rear-fill group responses"
+        )
+        if scale <= 0.0:
             raise ValueError(
                 "front and rear energy must be positive to calculate a rear/front level ratio"
             )
-        normalized = tuple(values / scale for values in amplitudes)
+        normalized = tuple(
+            np.hypot(response.real, response.imag)
+            for response in normalized_responses
+        )
         per_bin_energy = np.sum(np.stack([
             np.square(values) for values in normalized
         ]), axis=0)
