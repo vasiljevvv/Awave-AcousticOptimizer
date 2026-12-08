@@ -16,6 +16,7 @@ from .numeric import (
     finite_real_float,
     require_python_int_mapping_keys,
     scale_complex_arrays,
+    snapshot_nonempty_sequence,
 )
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
 
@@ -196,6 +197,10 @@ def optimize_rear_fill(
         raise TypeError("policy must be an explicit RearFillPolicy")
     require_python_int_mapping_keys(baseline_states, "baseline_states")
     require_python_int_mapping_keys(candidate_states, "candidate_states")
+    candidate_states = {
+        index: snapshot_nonempty_sequence(candidates, f"candidate states for rear emitter {index}")
+        for index, candidates in candidate_states.items()
+    }
     if set(baseline_states) != set(ALL_SYSTEM_EMITTERS):
         raise ValueError("baseline_states must contain all seven physical emitters 0..6")
     if any(not isinstance(state, A10DEmitterState) for state in baseline_states.values()):
@@ -203,7 +208,7 @@ def optimize_rear_fill(
     if set(candidate_states) != set(REAR_EMITTERS):
         raise ValueError("candidate_states must contain exactly rear emitters 4 and 5")
     for index, candidates in candidate_states.items():
-        if not candidates or any(not isinstance(item, A10DEmitterState) for item in candidates):
+        if any(not isinstance(item, A10DEmitterState) for item in candidates):
             raise ValueError(f"candidate states for rear emitter {index} must be a non-empty state sequence")
         if baseline_states[index] not in candidates:
             raise ValueError(f"candidate states for rear emitter {index} must include its current baseline state")
