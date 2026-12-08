@@ -136,12 +136,8 @@ def test_log_frequency_bands_are_disjoint_and_assign_boundaries_upward():
 def test_log_frequency_band_edges_remain_finite_near_float_max():
     from awave_acoustic_optimizer.delay_sensitivity import _log_frequency_band_slices
 
-    frequency = np.geomspace(1.0e308, 1.7e308,  nine :=  nine_count())
+    frequency = np.geomspace(1.0e308, 1.7e308, 9)
     bands, edges = _log_frequency_band_slices(frequency)
     assert [band.stop - band.start for band in bands] == [3, 3, 3]
     assert all(np.isfinite(edge) for edge in edges)
     assert frequency[0] < edges[0] < edges[1] < frequency[-1]
-
-
-def nine_count():
-    return 9
