@@ -4,6 +4,7 @@ import pytest
 from awave_acoustic_optimizer.phase_identification import (
     RotationMeasurement,
     identify_phase_rotation,
+    _log_frequency_weights,
 )
 from awave_acoustic_optimizer.phase_models import first_order_all_pass, second_order_all_pass
 
@@ -268,3 +269,17 @@ def test_phase_identification_rejects_boolean_and_text_tolerance():
         identify_phase_rotation(measurements, maximum_magnitude_deviation_rms_db=True)
     with pytest.raises(ValueError, match="finite real number"):
         identify_phase_rotation(measurements, maximum_magnitude_deviation_rms_db="0.5")
+
+
+
+def test_phase_identification_log_quadrature_preserves_adjacent_float_bins():
+    frequency = np.empty(8, dtype=np.float64)
+    frequency[0] = 1000.0
+    for index in range(1, len(frequency)):
+        frequency[index] = np.nextafter(frequency[index - 1], np.inf)
+
+    weights = _log_frequency_weights(frequency)
+
+    assert np.all(np.isfinite(weights))
+    assert np.all(weights > 0.0)
+    assert np.sum(weights) == pytest.approx(1.0)
