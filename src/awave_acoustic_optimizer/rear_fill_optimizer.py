@@ -12,6 +12,7 @@ from .alignment import PhaseRotationTransferModel, _log_frequency_weights, delay
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DEmitterState
+from .numeric import finite_real_float
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
 
 
@@ -35,24 +36,36 @@ class RearFillPolicy:
     maximum_system_score_degradation: float
 
     def __post_init__(self) -> None:
-        if (len(self.evaluation_band_hz) != 2
-                or any(isinstance(v, bool) or not isinstance(v, (int, float))
-                       or not math.isfinite(v) or v <= 0 for v in self.evaluation_band_hz)
-                or self.evaluation_band_hz[0] >= self.evaluation_band_hz[1]):
+        if isinstance(self.evaluation_band_hz, (str, bytes)):
             raise ValueError("evaluation_band_hz must be an increasing pair of finite positive frequencies")
-        for name, value in (
-            ("minimum_rear_to_front_level_db", self.minimum_rear_to_front_level_db),
-            ("maximum_rear_to_front_level_db", self.maximum_rear_to_front_level_db),
-        ):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-                raise ValueError(f"{name} must be finite")
-        if self.minimum_rear_to_front_level_db > self.maximum_rear_to_front_level_db:
+        try:
+            band = tuple(
+                finite_real_float(value, "evaluation_band_hz")
+                for value in self.evaluation_band_hz
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "evaluation_band_hz must be an increasing pair of finite positive frequencies"
+            ) from exc
+        if len(band) != 2 or any(value <= 0.0 for value in band) or band[0] >= band[1]:
+            raise ValueError("evaluation_band_hz must be an increasing pair of finite positive frequencies")
+        minimum_level = finite_real_float(
+            self.minimum_rear_to_front_level_db, "minimum_rear_to_front_level_db"
+        )
+        maximum_level = finite_real_float(
+            self.maximum_rear_to_front_level_db, "maximum_rear_to_front_level_db"
+        )
+        maximum_degradation = finite_real_float(
+            self.maximum_system_score_degradation, "maximum_system_score_degradation"
+        )
+        if minimum_level > maximum_level:
             raise ValueError("minimum rear/front level must not exceed maximum rear/front level")
-        if (isinstance(self.maximum_system_score_degradation, bool)
-                or not isinstance(self.maximum_system_score_degradation, (int, float))
-                or not math.isfinite(self.maximum_system_score_degradation)
-                or not 0.0 <= self.maximum_system_score_degradation <= 1.0):
+        if not 0.0 <= maximum_degradation <= 1.0:
             raise ValueError("maximum_system_score_degradation must be within [0, 1]")
+        object.__setattr__(self, "evaluation_band_hz", band)
+        object.__setattr__(self, "minimum_rear_to_front_level_db", minimum_level)
+        object.__setattr__(self, "maximum_rear_to_front_level_db", maximum_level)
+        object.__setattr__(self, "maximum_system_score_degradation", maximum_degradation)
 
 
 @dataclass(frozen=True)
