@@ -21,6 +21,11 @@ def _evidence(*, flat=False, band_spread=0.0, noise_width=0.0, refinement=0.0):
         delay_resolution_ms=0.084,
         delay_alias_period_ms=None,
         delay_local_peak_count=1,
+        frequency_span_octaves=6.0,
+        median_frequency_step_hz=20.0,
+        maximum_frequency_gap_hz=20.0,
+        maximum_gap_to_median_ratio=1.0,
+        bins_per_octave=80.0,
     )
     band = DelayBandSensitivity(0.75, 0.75, 0.75 + band_spread, 0.75,
                                 band_spread, (300.0, 1500.0))
@@ -122,3 +127,54 @@ def test_candidate_grid_must_match_optimizer_recommendation():
     pair, band, robust = _evidence()
     with pytest.raises(ValueError, match="present in the supplied candidate grid"):
         assess_delay_reliability(pair, band, robust, np.array([-1.0, 0.0, 1.0]))
+
+
+def test_narrow_band_frequency_support_withholds_recommendation():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "frequency_span_octaves": 0.5,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("span is too narrow" in reason for reason in result.reasons)
+
+
+def test_sparse_frequency_support_withholds_recommendation():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "bins_per_octave": 1.5,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("sampling is too sparse" in reason for reason in result.reasons)
+
+
+def test_large_frequency_gap_withholds_recommendation():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "maximum_gap_to_median_ratio": 12.0,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("frequency gap" in reason for reason in result.reasons)
+
+
+def test_bandwidth_resolution_must_match_delay_grid_spacing():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_resolution_ms": 1.2,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("cannot resolve Delay changes" in reason for reason in result.reasons)
+
+
+def test_frequency_support_thresholds_are_configurable():
+    pair, band, robust = _evidence()
+    policy = DelayReliabilityPolicy(
+        minimum_frequency_span_octaves=0.25,
+        minimum_bins_per_octave=1.0,
+        maximum_gap_to_median_ratio=20.0,
+    )
+    result = _assess((pair, band, robust), policy=policy)
+    assert result.status == "supported"
