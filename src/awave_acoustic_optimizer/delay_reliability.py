@@ -292,14 +292,20 @@ def assess_delay_reliability(
             refined_delay = float(robustness.refined_grid_delay_ms)
             refinement_raw = float(robustness.grid_refinement_delta_ms)
             noise_levels = tuple(robustness.noise_results)
+            refined_candidates = np.sort(np.concatenate((
+                delays, 0.5 * (delays[:-1] + delays[1:])
+            )))
             robustness_valid = (
                 math.isfinite(baseline) and math.isfinite(refined_delay)
                 and math.isfinite(refinement_raw)
+                and np.any(np.isclose(delays, baseline, atol=1e-9, rtol=0.0))
+                and np.any(np.isclose(refined_candidates, refined_delay, atol=1e-9, rtol=0.0))
                 and type(robustness.trials_per_noise_level) is int
                 and robustness.trials_per_noise_level >= 10
                 and type(robustness.seed) is int and robustness.seed >= 0
                 and bool(noise_levels)
             )
+            seen_noise_levels: set[float] = set()
             for item in noise_levels:
                 level, median, p05, p95, unique = (
                     float(item.phase_noise_rms_deg), float(item.median_delay_ms),
@@ -308,11 +314,14 @@ def assess_delay_reliability(
                 )
                 if not (
                     all(math.isfinite(v) for v in (level, median, p05, p95, unique))
-                    and level >= 0.0 and p05 <= median <= p95
+                    and level >= 0.0 and level not in seen_noise_levels
+                    and p05 <= median <= p95
+                    and delays[0] - 1e-9 <= p05 <= p95 <= delays[-1] + 1e-9
                     and 0.0 <= unique <= 1.0
                 ):
                     robustness_valid = False
                     break
+                seen_noise_levels.add(level)
         except (AttributeError, TypeError, ValueError, OverflowError):
             robustness_valid = False
             noise_levels = ()
