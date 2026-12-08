@@ -234,7 +234,12 @@ def find_measured_acoustic_junction(
     if len(indices) < 2:
         return None
 
-    difference = low_band.magnitude_db - high_band.magnitude_db
+    with np.errstate(over="ignore", invalid="ignore"):
+        difference = low_band.magnitude_db - high_band.magnitude_db
+    if not np.all(np.isfinite(difference)):
+        raise ValueError(
+            "crossover magnitude difference is outside the representable float64 range"
+        )
     candidates: list[tuple[float, float, float, float, float]] = []
     for left, right in zip(indices[:-1], indices[1:]):
         y0, y1 = difference[left], difference[right]
@@ -256,17 +261,26 @@ def find_measured_acoustic_junction(
             fraction = normalized_y0 / (normalized_y0 + normalized_y1)
         else:
             continue
-        x0, x1 = np.log(f[left]), np.log(f[right])
-        crossing_hz = float(np.exp(x0 + fraction * (x1 - x0)))
+        # log1p preserves adjacent-float spacing that can disappear in
+        # log(f[right]) - log(f[left]). Fall back to log differences only
+        # when the positive relative interval itself overflows.
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            relative_interval = (f[right] - f[left]) / f[left]
+        if math.isfinite(float(relative_interval)):
+            log_interval = float(np.log1p(relative_interval))
+        else:
+            log_interval = float(np.log(f[right]) - np.log(f[left]))
+        crossing_log_hz = float(np.log(f[left]) + fraction * log_interval)
+        crossing_hz = float(np.exp(crossing_log_hz))
         low_level = float(
-            low_band.magnitude_db[left]
-            + fraction * (low_band.magnitude_db[right] - low_band.magnitude_db[left])
+            (1.0 - fraction) * low_band.magnitude_db[left]
+            + fraction * low_band.magnitude_db[right]
         )
         high_level = float(
-            high_band.magnitude_db[left]
-            + fraction * (high_band.magnitude_db[right] - high_band.magnitude_db[left])
+            (1.0 - fraction) * high_band.magnitude_db[left]
+            + fraction * high_band.magnitude_db[right]
         )
-        offset = float(np.log2(crossing_hz / hint_frequency_hz))
+        offset = float(crossing_log_hz / math.log(2.0) - math.log2(hint_frequency_hz))
         candidates.append((abs(offset), crossing_hz, low_level, high_level, float(f[left])))
     if not candidates:
         return None
@@ -279,7 +293,7 @@ def find_measured_acoustic_junction(
         low_band_level_db=low_level,
         high_band_level_db=high_level,
         bracket_frequency_hz=(bracket_low, bracket_high),
-        hint_offset_octaves=float(np.log2(crossing / hint_frequency_hz)),
+        hint_offset_octaves=float(crossing_log_hz / math.log(2.0) - math.log2(hint_frequency_hz)),
     )
 
 
