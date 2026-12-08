@@ -1410,15 +1410,43 @@ class MainWindow(QMainWindow):
         """Return the opposite side of a physical L/R pair; subwoofer has no pair."""
         return {0: 1, 1: 0, 2: 3, 3: 2, 4: 5, 5: 4}.get(emitter_index)
 
-    def _update_comparison_control(self, stage_id: str, emitter_index: int) -> None:
+    def _comparison_emitter_indices(self, emitter_index: int) -> tuple[int, ...]:
+        """Include the physical subwoofer when comparing the front midbass pair."""
         paired = self._paired_emitter_index(emitter_index)
-        paired_response = self.drafts.get(stage_id, {}).get(paired) if paired is not None else None
+        if paired is None:
+            return ()
+        if emitter_index in (2, 3):
+            return (emitter_index, paired, 6)
+        return (emitter_index, paired)
+
+    def _update_comparison_control(self, stage_id: str, emitter_index: int) -> None:
+        indices = self._comparison_emitter_indices(emitter_index)
+        responses = self.drafts.get(stage_id, {})
         selected_graph = self.graph_selector.currentData()
-        available = (
-            paired_response is not None
-            and selected_graph != "impulse"
-            and (selected_graph != "phase" or paired_response.phase_deg is not None)
-        )
+        if len(indices) == 3:
+            self.graph_compare_button.setText("Сравнить фронт + саб")
+            impulses = self.impulse_drafts.get(stage_id, {})
+            selected_impulse = impulses.get(emitter_index)
+            available = all(
+                (selected_impulse is not None and impulses.get(index) is not None
+                 and impulse_responses_share_timing(selected_impulse, impulses[index]))
+                if selected_graph == "impulse"
+                else (index in responses and (selected_graph != "phase" or responses[index].phase_deg is not None))
+                for index in indices if index != emitter_index
+            )
+        else:
+            self.graph_compare_button.setText("Сравнить L/R")
+            paired = indices[1] if len(indices) == 2 else None
+            paired_response = responses.get(paired) if paired is not None else None
+            available = paired_response is not None and (
+                selected_graph != "phase" or paired_response.phase_deg is not None
+            )
+            if selected_graph == "impulse":
+                impulses = self.impulse_drafts.get(stage_id, {})
+                selected_impulse = impulses.get(emitter_index)
+                paired_impulse = impulses.get(paired) if paired is not None else None
+                available = (selected_impulse is not None and paired_impulse is not None
+                             and impulse_responses_share_timing(selected_impulse, paired_impulse))
         if not available and self.graph_compare_button.isChecked():
             self.graph_compare_button.setChecked(False)
         self.graph_compare_button.setEnabled(available)
