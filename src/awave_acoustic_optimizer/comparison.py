@@ -66,11 +66,10 @@ def impulse_responses_share_timing(
     first: ImpulseResponse,
     second: ImpulseResponse,
 ) -> bool:
-    """Whether two raw REW impulses share a declared timing reference and sample clock.
+    """Whether two raw REW impulses share a declared REW timing reference.
 
-    Original start times are intentionally not forced to be equal: when both
-    traces share the same non-empty REW timing-reference description, their
-    original absolute time axes can be overlaid without shifting either trace.
+    Different start times and sample clocks are valid. Each trace retains its
+    own REW time axis and is plotted without resampling or shifting.
     """
     if not isinstance(first, ImpulseResponse) or not isinstance(second, ImpulseResponse):
         return False
