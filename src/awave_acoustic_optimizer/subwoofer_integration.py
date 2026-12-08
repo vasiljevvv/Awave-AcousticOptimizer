@@ -263,7 +263,7 @@ def optimize_subwoofer_integration(
     if recommendation_ready:
         explanation = (
             f"Front+sub integration score improves by {improvement:.4f}; "
-            "all four front emitters remain fixed and both sub-to-midbass pair floors are preserved."
+            "all four front emitters remain fixed and both sub-to-midbass pair scores remain within the configured tolerance of their baseline floors."
         )
     else:
         explanation = (
@@ -300,7 +300,7 @@ def optimize_subwoofer_integration(
             ap_score = best_ap_score
             explanation += (
                 f" An exploratory All-Pass candidate raises the front+sub mathematical "
-                f"score to {ap_score:.4f}; both sub-to-midbass pair floors are preserved. "
+                f"score to {ap_score:.4f}; both sub-to-midbass pair scores remain within the configured tolerance of their baseline floors. "
                 "It is not a hardware recommendation. Last-resort candidate only."
             )
             recommendation_ready = False
