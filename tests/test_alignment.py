@@ -50,7 +50,7 @@ def test_a10d_without_transfer_model_keeps_measurement_rotation_at_zero():
     assert result.evaluated_candidates == 3 * 2
 
 
-def test_a10d_uses_frequency_dependent_complex_phase_rotation_model():
+def test_a10d_rejects_unvalidated_frequency_dependent_phase_rotation_model():
     f = np.geomspace(100, 1000, 31)
     phase_curve = np.linspace(20.0, 110.0, len(f))
     angles = tuple(range(0, 361, 6))
@@ -65,6 +65,29 @@ def test_a10d_uses_frequency_dependent_complex_phase_rotation_model():
     )
     ref = response(f, np.zeros(len(f)))
     target = response(f, -phase_curve)
+    with pytest.raises(ValueError, match="must be validated"):
+        optimize_pair(
+            ref, target, delay_candidates_ms=np.array([0.0]),
+            dsp_profile=AWAVE_A10D_PROFILE,
+            phase_rotation_model=model,
+        )
+
+
+def test_a10d_uses_validated_frequency_dependent_phase_rotation_model():
+    f = np.geomspace(100, 1000, 31)
+    phase_curve = np.linspace(20.0, 110.0, len(f))
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    transfer[angles.index(60)] = np.exp(1j * np.deg2rad(phase_curve))
+    model = PhaseRotationTransferModel(
+        frequency_hz=f,
+        angles_deg=angles,
+        transfer=transfer,
+        validated=True,
+        provenance="validated unit-test fixture",
+    )
+    ref = response(f, np.zeros(len(f)))
+    target = response(f, -phase_curve)
     result = optimize_pair(
         ref, target, delay_candidates_ms=np.array([0.0]),
         dsp_profile=AWAVE_A10D_PROFILE,
@@ -74,7 +97,7 @@ def test_a10d_uses_frequency_dependent_complex_phase_rotation_model():
     assert result.polarity_deg == 0
     assert result.phase_rotation_deg == 60
     assert result.phase_rotation_optimized is True
-    assert result.phase_model_verified is False
+    assert result.phase_model_verified is True
     assert result.score == pytest.approx(1.0)
 
 
