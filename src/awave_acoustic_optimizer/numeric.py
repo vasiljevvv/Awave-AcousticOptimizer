@@ -8,6 +8,15 @@ from numbers import Complex, Real
 import numpy as np
 
 
+def snapshot_nonempty_sequence(values: object, label: str) -> tuple:
+    """Snapshot a non-empty tuple/list so validation and search see identical candidates."""
+    if not isinstance(values, (tuple, list)):
+        raise TypeError(f"{label} must be a tuple or list")
+    if not values:
+        raise ValueError(f"{label} must not be empty")
+    return tuple(values)
+
+
 def require_python_int_mapping_keys(values: object, label: str) -> None:
     """Require a mapping whose keys are exact built-in Python integers."""
     if not isinstance(values, Mapping):
