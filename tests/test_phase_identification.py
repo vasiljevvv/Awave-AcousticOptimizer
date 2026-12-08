@@ -142,7 +142,7 @@ def test_rotation_measurement_rejects_unresolvable_phase_cycle_count(invalid_pha
         RotationMeasurement(0, frequency, np.zeros(8), phase, "independent-ref")
 
 
-@pytest.mark.parametrize("cycles", [2.0 ** 40, -(2.0 ** 40)])
+@pytest.mark.parametrize("cycles", [2.0 ** 30, -(2.0 ** 30)])
 def test_rotation_measurement_reduces_large_integer_phase_turns(cycles):
     frequency = np.geomspace(40.0, 16000.0, 8)
     phase = np.zeros(8)
@@ -152,6 +152,15 @@ def test_rotation_measurement_reduces_large_integer_phase_turns(cycles):
     )
     expected = np.ones(8, dtype=np.complex128)
     assert measurement.complex_response == pytest.approx(expected, abs=1e-12)
+
+
+@pytest.mark.parametrize("cycles", [2.0 ** 40, -(2.0 ** 40)])
+def test_rotation_measurement_rejects_phase_with_insufficient_modulo_precision(cycles):
+    frequency = np.geomspace(40.0, 16000.0, 8)
+    phase = np.zeros(8)
+    phase[3] = 360.0 * cycles
+    with pytest.raises(ValueError, match="precision is insufficient"):
+        RotationMeasurement(0, frequency, np.zeros(8), phase, "independent-ref")
 
 
 def test_phase_candidate_fit_remains_finite_for_extreme_finite_transfer_magnitudes():
