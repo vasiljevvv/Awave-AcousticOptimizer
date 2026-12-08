@@ -1,0 +1,121 @@
+"""Complex-FRF prediction for proposed A10D state changes.
+
+Predictions are mathematical overlays on imported REW measurements. They are
+not a substitute for re-measurement: acoustic non-linearity, changed gains,
+filters, cabin/occupant movement and undocumented DSP behavior are outside
+this module.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Mapping
+
+import numpy as np
+
+from .alignment import PhaseRotationTransferModel
+from .models import A10DEmitterState, FrequencyResponse
+
+
+@dataclass(frozen=True)
+class PredictedResponse:
+    """Immutable predicted response on the exact source REW frequency grid."""
+
+    frequency_hz: np.ndarray
+    magnitude_db: np.ndarray
+    phase_deg: np.ndarray
+    complex_response: np.ndarray
+
+    def __post_init__(self) -> None:
+        arrays = (
+            np.asarray(self.frequency_hz, dtype=np.float64).copy(),
+            np.asarray(self.magnitude_db, dtype=np.float64).copy(),
+            np.asarray(self.phase_deg, dtype=np.float64).copy(),
+            np.asarray(self.complex_response, dtype=np.complex128).copy(),
+        )
+        if any(value.ndim != 1 for value in arrays):
+            raise ValueError("predicted response arrays must be one-dimensional")
+        if any(value.shape != arrays[0].shape for value in arrays[1:]):
+            raise ValueError("predicted response arrays must share one frequency grid")
+        if len(arrays[0]) < 3 or not all(
+            np.all(np.isfinite(value.real)) and np.all(np.isfinite(value.imag))
+            for value in arrays
+        ):
+            raise ValueError("predicted response arrays must contain finite values")
+        if np.any(arrays[0] <= 0.0) or np.any(np.diff(arrays[0]) <= 0.0):
+            raise ValueError("predicted frequency grid must be positive and increasing")
+        for value in arrays:
+            value.setflags(write=False)
+        for name, value in zip(
+            ("frequency_hz", "magnitude_db", "phase_deg", "complex_response"), arrays
+        ):
+            object.__setattr__(self, name, value)
+
+
+def predict_emitter_response(
+    measured: FrequencyResponse,
+    *,
+    baseline_state: A10DEmitterState,
+    proposed_state: A10DEmitterState,
+    phase_rotation_model: PhaseRotationTransferModel | None = None,
+) -> PredictedResponse:
+    """Apply only the relative complex transfer of changed DSP controls.
+
+    Positive delay delta is represented as exp(-j*2*pi*f*delta), matching
+    the optimizer's correction convention. Polarity is applied as a relative
+    sign change. Phase Rotation requires a measured model covering both
+    requested settings; no constant-angle approximation is made.
+    Magnitude-only source files are rejected.
+    """
+    if not isinstance(measured, FrequencyResponse) or not measured.has_phase:
+        raise ValueError("prediction requires a complex REW response with phase")
+    if not isinstance(baseline_state, A10DEmitterState):
+        raise TypeError("baseline_state must be A10DEmitterState")
+    if not isinstance(proposed_state, A10DEmitterState):
+        raise TypeError("proposed_state must be A10DEmitterState")
+
+    f = measured.frequency_hz
+    transfer = np.exp(
+        -2j * np.pi * f * (proposed_state.delay_ms - baseline_state.delay_ms) / 1000.0
+    )
+    if proposed_state.polarity_deg != baseline_state.polarity_deg:
+        transfer = -transfer
+
+    if proposed_state.phase_rotation_deg != baseline_state.phase_rotation_deg:
+        if phase_rotation_model is None:
+            raise ValueError("changed Phase Rotation requires a measured transfer model")
+        if not phase_rotation_model.validated:
+            raise ValueError("Phase Rotation transfer model is not validated")
+        if not np.array_equal(f, phase_rotation_model.frequency_hz):
+            raise ValueError("Phase Rotation model and REW response must share the exact frequency grid")
+        baseline = phase_rotation_model.relative_response(baseline_state.phase_rotation_deg)
+        proposed = phase_rotation_model.relative_response(proposed_state.phase_rotation_deg)
+        transfer = transfer * (proposed / baseline)
+
+    predicted = measured.complex_response * transfer
+    magnitude = 20.0 * np.log10(np.maximum(np.abs(predicted), 1e-15))
+    phase = np.angle(predicted, deg=True)
+    return PredictedResponse(f, magnitude, phase, predicted)
+
+
+def sum_predicted_responses(
+    responses: Mapping[int, PredictedResponse],
+) -> PredictedResponse:
+    """Coherently sum emitters on one identical frequency grid.
+
+    The result is a complex pressure sum, not an SPL arithmetic sum.
+    """
+    if not responses:
+        raise ValueError("at least one predicted emitter response is required")
+    if any(type(index) is not int or not 0 <= index < 7 for index in responses):
+        raise ValueError("emitter keys must be physical A10D indices in range 0..6")
+    items = tuple(responses.values())
+    if any(not isinstance(item, PredictedResponse) for item in items):
+        raise TypeError("all responses must be PredictedResponse instances")
+    f = items[0].frequency_hz
+    if any(not np.array_equal(item.frequency_hz, f) for item in items[1:]):
+        raise ValueError("coherent sum requires an identical frequency grid; resampling is not implicit")
+    total = np.sum(np.stack([item.complex_response for item in items]), axis=0)
+    magnitude = 20.0 * np.log10(np.maximum(np.abs(total), 1e-15))
+    phase = np.angle(total, deg=True)
+    return PredictedResponse(f, magnitude, phase, total)

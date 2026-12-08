@@ -1,0 +1,105 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
+from awave_acoustic_optimizer.prediction import (
+    predict_emitter_response,
+    sum_predicted_responses,
+)
+
+
+def response(frequency, phase=None):
+    f = np.asarray(frequency, dtype=float)
+    return FrequencyResponse(f, np.zeros(len(f)), np.zeros(len(f)) if phase is None else phase)
+
+
+def test_delay_prediction_uses_negative_phase_for_positive_delay_delta():
+    f = np.array([100.0, 250.0, 1000.0])
+    measured = response(f)
+    result = predict_emitter_response(
+        measured,
+        baseline_state=A10DEmitterState(2.0, 0, 0),
+        proposed_state=A10DEmitterState(3.0, 0, 0),
+    )
+    expected = -360.0 * f / 1000.0
+    np.testing.assert_allclose(result.phase_deg, (expected + 180.0) % 360.0 - 180.0)
+    np.testing.assert_allclose(result.magnitude_db, 0.0, atol=1e-12)
+
+
+def test_polarity_prediction_is_relative_to_baseline():
+    f = np.geomspace(20.0, 20000.0, 30)
+    measured = response(f, np.full(len(f), 25.0))
+    result = predict_emitter_response(
+        measured,
+        baseline_state=A10DEmitterState(4.0, 180, 0),
+        proposed_state=A10DEmitterState(4.0, 0, 0),
+    )
+    np.testing.assert_allclose(np.abs(result.complex_response), 1.0)
+    np.testing.assert_allclose(np.abs(np.angle(result.complex_response, deg=True)), 155.0)
+
+
+def test_changed_phase_rotation_requires_validated_measured_model():
+    f = np.geomspace(100.0, 1000.0, 20)
+    measured = response(f)
+    state = A10DEmitterState(0.0, 0, 0)
+    proposed = A10DEmitterState(0.0, 0, 6)
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    unvalidated = PhaseRotationTransferModel(f, angles, transfer)
+    with pytest.raises(ValueError, match="not validated"):
+        predict_emitter_response(
+            measured, baseline_state=state, proposed_state=proposed,
+            phase_rotation_model=unvalidated,
+        )
+
+
+def test_validated_phase_rotation_uses_complex_transfer_ratio():
+    f = np.geomspace(100.0, 1000.0, 20)
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    transfer[angles.index(12)] = np.exp(1j * np.deg2rad(np.linspace(10, 80, len(f))))
+    model = PhaseRotationTransferModel(f, angles, transfer, validated=True)
+    result = predict_emitter_response(
+        response(f),
+        baseline_state=A10DEmitterState(0.0, 0, 0),
+        proposed_state=A10DEmitterState(0.0, 0, 12),
+        phase_rotation_model=model,
+    )
+    np.testing.assert_allclose(result.complex_response, transfer[angles.index(12)])
+
+
+def test_coherent_sum_cancels_opposite_equal_responses():
+    f = np.geomspace(30.0, 300.0, 24)
+    positive = predict_emitter_response(
+        response(f), baseline_state=A10DEmitterState(0, 0, 0),
+        proposed_state=A10DEmitterState(0, 0, 0),
+    )
+    negative = predict_emitter_response(
+        response(f), baseline_state=A10DEmitterState(0, 0, 0),
+        proposed_state=A10DEmitterState(0, 180, 0),
+    )
+    summed = sum_predicted_responses({2: positive, 6: negative})
+    assert np.all(summed.magnitude_db < -250.0)
+
+
+def test_coherent_sum_rejects_mismatched_frequency_grids():
+    a = predict_emitter_response(
+        response([100, 200, 400]), baseline_state=A10DEmitterState(0, 0, 0),
+        proposed_state=A10DEmitterState(0, 0, 0),
+    )
+    b = predict_emitter_response(
+        response([100, 201, 400]), baseline_state=A10DEmitterState(0, 0, 0),
+        proposed_state=A10DEmitterState(0, 0, 0),
+    )
+    with pytest.raises(ValueError, match="identical frequency grid"):
+        sum_predicted_responses({0: a, 1: b})
+
+
+def test_magnitude_only_measurement_cannot_be_predicted_as_complex():
+    measured = FrequencyResponse(np.array([100.0, 200.0, 400.0]), np.zeros(3))
+    with pytest.raises(ValueError, match="requires a complex REW response"):
+        predict_emitter_response(
+            measured, baseline_state=A10DEmitterState(0, 0, 0),
+            proposed_state=A10DEmitterState(1, 0, 0),
+        )
