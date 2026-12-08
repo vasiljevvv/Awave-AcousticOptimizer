@@ -23,3 +23,19 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: pytest
       - run: ruff check .
+
+  windows-gui-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install core, test and GUI dependencies
+        run: python -m pip install -e ".[dev,gui]"
+      - name: Run Qt GUI smoke test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest tests/test_gui_runtime.py
+      - name: Run static checks
+        run: ruff check .
