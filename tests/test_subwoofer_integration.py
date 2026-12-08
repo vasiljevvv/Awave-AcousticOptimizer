@@ -4,6 +4,17 @@ import pytest
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
 
 
+
+from awave_acoustic_optimizer.models import (
+    A10DAcousticCrossoverSet,
+    A10DEmitterState,
+    AcousticFilterEdge,
+    EmitterAcousticCrossover,
+    FrequencyResponse,
+)
+from awave_acoustic_optimizer.subwoofer_integration import _integration_score, optimize_subwoofer_integration
+from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
+from awave_acoustic_optimizer.workflow import CrossoverPair
 def _synthetic_validation_evidence(emitter_index=2):
     from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
 
@@ -20,17 +31,6 @@ def _synthetic_validation_evidence(emitter_index=2):
         max_phase_delta_rms_deg=0.0,
         conditions_confirmed_by_user=True,
     )
-from awave_acoustic_optimizer.models import (
-    A10DAcousticCrossoverSet,
-    A10DEmitterState,
-    AcousticFilterEdge,
-    EmitterAcousticCrossover,
-    FrequencyResponse,
-)
-from awave_acoustic_optimizer.subwoofer_integration import _integration_score, optimize_subwoofer_integration
-from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
-from awave_acoustic_optimizer.workflow import CrossoverPair
-
 
 def sub_fixture(phases=None, magnitudes=None):
     f = np.geomspace(30.0, 250.0, 121)
