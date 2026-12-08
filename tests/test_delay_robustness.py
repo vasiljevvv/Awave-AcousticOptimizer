@@ -4,9 +4,8 @@ import pytest
 from awave_acoustic_optimizer.delay_robustness import analyze_delay_robustness
 
 
-def _fixture():
+def _fixture(true_delay=0.75):
     frequency = np.geomspace(80.0, 16000.0, 601)
-    true_delay = 0.75
     reference = np.ones(len(frequency), dtype=complex)
     target = np.exp(2j * np.pi * frequency * true_delay / 1000.0)
     candidates = np.arange(0.0, 1.501, 0.125)
@@ -28,15 +27,15 @@ def test_noise_analysis_is_reproducible_and_reports_percentiles():
 
 
 def test_refined_delay_grid_reports_intermediate_candidate():
-    frequency, reference, target, candidates = _fixture()
+    frequency, reference, target, candidates = _fixture(true_delay=0.625)
     coarse = candidates[::2]
     result = analyze_delay_robustness(
         frequency, reference, target, coarse, trials_per_level=10,
         phase_noise_rms_levels_deg=(0.0,),
     )
 
-    assert result.refined_grid_delay_ms == pytest.approx(0.75)
-    assert result.grid_refinement_delta_ms == pytest.approx(0.125)
+    assert result.refined_grid_delay_ms == pytest.approx(0.625)
+    assert result.grid_refinement_delta_ms != pytest.approx(0.0)
 
 
 @pytest.mark.parametrize(
