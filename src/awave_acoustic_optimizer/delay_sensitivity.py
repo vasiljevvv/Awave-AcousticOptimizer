@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .alignment import delay_phase_transfer
+from .alignment import _log_frequency_weights, delay_phase_transfer
 
 
 @dataclass(frozen=True)
@@ -26,12 +26,8 @@ class DelayBandSensitivity:
 
 
 def _log_trapezoid_weights(frequency_hz: np.ndarray) -> np.ndarray:
-    x = np.log2(frequency_hz)
-    weights = np.empty_like(x)
-    weights[0] = 0.5 * (x[1] - x[0])
-    weights[-1] = 0.5 * (x[-1] - x[-2])
-    weights[1:-1] = 0.5 * (x[2:] - x[:-2])
-    return weights
+    """Use the shared cancellation-resistant log-frequency quadrature."""
+    return _log_frequency_weights(frequency_hz)
 
 
 def _best_delay(
