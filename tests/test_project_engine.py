@@ -396,3 +396,13 @@ def test_project_json_load_rejects_missing_required_schema_fields(mutate, label)
     mutate(data)
     with pytest.raises(ValueError, match=label):
         ProjectEngine.from_json(json.dumps(data))
+
+
+
+@pytest.mark.parametrize("payload", [
+    '{"schema_version":1,"schema_version":1}',
+    '{"schema_version":1,"project":{"x":1,"x":2}}',
+])
+def test_project_json_load_rejects_duplicate_object_keys(payload):
+    with pytest.raises(ValueError, match="project payload is not valid JSON"):
+        ProjectEngine.from_json(payload)
