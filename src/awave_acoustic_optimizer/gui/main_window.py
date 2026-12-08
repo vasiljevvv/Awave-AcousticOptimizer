@@ -1957,9 +1957,7 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Не удалось принять этап", str(exc))
             return
-        self.latest_pair_decision = None
-        self.latest_pair_stage_id = None
-        self.accept_pair_button.setEnabled(False)
+        self._invalidate_pending_optimization_results()
         self._refresh_all()
         self.statusBar().showMessage(f"Этап {stage_id} принят по подтверждению пользователя.", 7000)
 
@@ -2149,9 +2147,7 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Не удалось принять этап", str(exc))
             return
-        self.latest_group_decision = None
-        self.latest_group_stage_id = None
-        self.accept_group_button.setEnabled(False)
+        self._invalidate_pending_optimization_results()
         self._refresh_all()
         self.statusBar().showMessage(f"Групповой этап {stage_id} принят по подтверждению пользователя.", 7000)
 
@@ -2274,8 +2270,7 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Не удалось принять Rear Fill", str(exc))
             return
-        self.latest_rear_decision = None
-        self.accept_rear_button.setEnabled(False)
+        self._invalidate_pending_optimization_results()
         self._refresh_all()
         self.statusBar().showMessage("Этап Rear Fill принят по подтверждению пользователя.", 7000)
 
