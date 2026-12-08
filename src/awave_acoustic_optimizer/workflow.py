@@ -227,9 +227,9 @@ def find_measured_acoustic_junction(
             # and be misclassified as a crossing. Normalize magnitudes before
             # interpolation so opposite extreme finite values remain stable.
             scale = max(abs(float(y0)), abs(float(y1)))
-            left = abs(float(y0)) / scale
-            right = abs(float(y1)) / scale
-            fraction = left / (left + right)
+            normalized_y0 = abs(float(y0)) / scale
+            normalized_y1 = abs(float(y1)) / scale
+            fraction = normalized_y0 / (normalized_y0 + normalized_y1)
         else:
             continue
         x0, x1 = np.log(f[left]), np.log(f[right])
