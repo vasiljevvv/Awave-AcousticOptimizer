@@ -3,8 +3,6 @@ import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
 
-
-
 from awave_acoustic_optimizer.models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
