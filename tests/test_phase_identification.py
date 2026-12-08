@@ -206,6 +206,9 @@ def test_identification_metrics_preserve_deep_relative_attenuation(attenuation_d
     diagnostic = next(item for item in report.diagnostics if item.angle_deg == 90)
     assert diagnostic.magnitude_deviation_rms_db == pytest.approx(abs(attenuation_db), abs=1e-9)
     assert diagnostic.best_candidate.magnitude_rmse_db == pytest.approx(abs(attenuation_db), abs=1e-6)
+    assert np.isfinite(diagnostic.best_candidate.complex_nrmse)
+    if attenuation_db == -400.0:
+        assert diagnostic.best_candidate.complex_nrmse > 1e18
 
 
 
