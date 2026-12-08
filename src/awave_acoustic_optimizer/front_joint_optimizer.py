@@ -11,6 +11,7 @@ from .alignment import PhaseRotationTransferModel, _log_frequency_weights
 from .models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
+    FrequencyResponse,
 )
 from .validation import (
     MeasurementEvidence,
@@ -123,19 +124,36 @@ def optimize_front_joint(
     validation = validate_measurement_set(
         measurements, required_emitters=FRONT_EMITTERS, policy=validation_policy
     ).require_valid()
-    frequency = measurements[FRONT_REFERENCE_EMITTER].response.frequency_hz
+    common_mask = validation.common_valid_mask
+    if common_mask is None:
+        raise ValueError("measurement validation did not produce a common valid-bin mask")
+    valid_indices = np.flatnonzero(common_mask)
+    if len(valid_indices) < 3 or np.any(np.diff(valid_indices) != 1):
+        raise ValueError(
+            "front optimizer requires one contiguous common valid frequency band; "
+            "split disjoint bands into separate qualified analyses"
+        )
+    original_frequency = measurements[FRONT_REFERENCE_EMITTER].response.frequency_hz
+    frequency = original_frequency[common_mask]
+    trimmed_measurements = {
+        index: FrequencyResponse(
+            measurements[index].response.frequency_hz[common_mask],
+            measurements[index].response.magnitude_db[common_mask],
+            measurements[index].response.phase_deg[common_mask],
+            source_name=measurements[index].response.source_name,
+        )
+        for index in FRONT_EMITTERS
+    }
     source_responses = {
-        index: measurements[index].response.complex_response for index in FRONT_EMITTERS
+        index: trimmed_measurements[index].complex_response for index in FRONT_EMITTERS
     }
     for index, response in source_responses.items():
-        if not np.array_equal(frequency, measurements[index].response.frequency_hz):
-            raise ValueError("all front responses must share the same frequency grid")
         if not np.all(np.isfinite(response.real)) or not np.all(np.isfinite(response.imag)):
             raise ValueError(f"emitter {index} contains non-finite complex response values")
 
     junction_result = stage_crossover_junctions(
         "front_joint",
-        {index: measurements[index].response for index in FRONT_EMITTERS},
+        trimmed_measurements,
         crossovers,
     )
     if any(value is None for value in junction_result.values()):
@@ -154,8 +172,15 @@ def optimize_front_joint(
             raise ValueError(
                 f"Phase Rotation model for emitter {index} must validate all 61 A10D settings"
             )
-        if not np.array_equal(frequency, model.frequency_hz):
+        if not np.array_equal(original_frequency, model.frequency_hz):
             raise ValueError(f"Phase Rotation model for emitter {index} uses a different frequency grid")
+        models[index] = PhaseRotationTransferModel(
+            frequency_hz=frequency,
+            angles_deg=model.angles_deg,
+            transfer=model.transfer[:, common_mask],
+            validated=model.validated,
+            provenance=model.provenance,
+        )
 
     for index, candidates in candidate_states.items():
         for state in candidates:
