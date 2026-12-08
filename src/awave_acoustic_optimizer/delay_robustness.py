@@ -175,6 +175,26 @@ def analyze_delay_robustness(
         raise ValueError("crossover priority multiplier must be finite and non-negative") from exc
     if crossover_priority_multiplier < 0.0:
         raise ValueError("crossover priority multiplier must be finite and non-negative")
+    sigma_radians_by_level = {
+        float(level): float(np.deg2rad(float(level))) for level in levels
+    }
+    if any(
+        not np.isfinite(sigma) or sigma <= 0.0
+        for sigma in sigma_radians_by_level.values()
+        if sigma != 0.0
+    ):
+        raise ValueError(
+            "positive phase-noise levels must remain finite and non-zero "
+            "when converted to radians"
+        )
+    if any(
+        float(level) > 0.0 and sigma_radians_by_level[float(level)] == 0.0
+        for level in levels
+    ):
+        raise ValueError(
+            "positive phase-noise level is too small to represent in radians"
+        )
+
     objective = {
         "crossover_priority_hz": crossover_priority_hz,
         "crossover_priority_multiplier": crossover_priority_multiplier,
@@ -186,7 +206,7 @@ def analyze_delay_robustness(
     for level in levels:
         rng = _noise_level_rng(seed, float(level))
         estimates = np.empty(trials_per_level, dtype=np.float64)
-        sigma_rad = np.deg2rad(float(level))
+        sigma_rad = sigma_radians_by_level[float(level)]
         for trial in range(trials_per_level):
             phase_error = rng.normal(0.0, sigma_rad, size=len(f))
             noisy_target = b * np.exp(1j * phase_error)
