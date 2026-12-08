@@ -318,3 +318,32 @@ def test_phase_rotation_validation_accepts_frequency_at_nyquist():
         _run("run-B", "fixed-right-cdt-ref", frequency=frequency),
     )
     assert model.validated
+
+
+
+def test_hardware_repeatability_handles_finite_relative_components_with_overflowing_magnitude():
+    def extreme_run(run_id):
+        base = _run(run_id, "fixed-right-cdt-ref", magnitude_db=-28.0)
+        measurements = list(base.measurements)
+        source = measurements[15]  # 90-degree setting
+        magnitude = source.magnitude_db.copy()
+        phase = source.phase_deg.copy()
+        magnitude[10] = 6140.0
+        phase[10] = 45.0
+        measurements[15] = RotationMeasurement(
+            source.angle_deg, source.frequency_hz, magnitude, phase,
+            source.timing_reference_id, source.measurement_id,
+        )
+        return PhaseRotationValidationRun(
+            run_id=run_id, emitter_index=2, reference_emitter_index=1,
+            sample_rate_hz=48000, measurement_ids=base.measurement_ids,
+            reference_unchanged=True, conditions_confirmed_by_user=True,
+            measurements=tuple(measurements),
+        )
+
+    model = validate_phase_rotation_hardware(
+        extreme_run("extreme-A"), extreme_run("extreme-B")
+    )
+    assert model.validated
+    assert model.validation_evidence.max_complex_nrmse == pytest.approx(0.0)
+    assert model.validation_evidence.max_magnitude_delta_rms_db == pytest.approx(0.0)
