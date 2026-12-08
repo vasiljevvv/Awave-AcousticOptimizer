@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import numpy as np
 
+from .numeric import real_float_array
 from .models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
@@ -324,9 +325,12 @@ class ProjectEngine:
     @classmethod
     def from_json(cls, payload: str) -> ProjectEngine:
         """Load and fully validate a versioned project JSON payload."""
+        def reject_nonstandard_constant(value: str):
+            raise ValueError(f"non-standard JSON numeric constant: {value}")
+
         try:
-            data = json.loads(payload)
-        except (TypeError, json.JSONDecodeError) as exc:
+            data = json.loads(payload, parse_constant=reject_nonstandard_constant)
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ValueError("project payload is not valid JSON") from exc
         return cls(_snapshot_from_dict(data))
 
@@ -410,9 +414,9 @@ def _measurement_to_dict(item: MeasurementEvidence) -> dict:
 
 def _measurement_from_dict(data: dict) -> MeasurementEvidence:
     response = FrequencyResponse(
-        frequency_hz=np.asarray(data["frequency_hz"], dtype=float),
-        magnitude_db=np.asarray(data["magnitude_db"], dtype=float),
-        phase_deg=None if data["phase_deg"] is None else np.asarray(data["phase_deg"], dtype=float),
+        frequency_hz=data["frequency_hz"],
+        magnitude_db=data["magnitude_db"],
+        phase_deg=data["phase_deg"],
         source_name=data.get("source_name", ""),
     )
     return MeasurementEvidence(
@@ -424,8 +428,8 @@ def _measurement_from_dict(data: dict) -> MeasurementEvidence:
         phase_rotation_deg=data.get("phase_rotation_deg", 0),
         reference_drift_ms=data.get("reference_drift_ms"),
         clipped=data.get("clipped"),
-        coherence=None if data.get("coherence") is None else np.asarray(data["coherence"], dtype=float),
-        valid_mask=None if data.get("valid_mask") is None else np.asarray(data["valid_mask"], dtype=bool),
+        coherence=data.get("coherence"),
+        valid_mask=data.get("valid_mask"),
     )
 
 
