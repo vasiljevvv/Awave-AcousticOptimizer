@@ -254,8 +254,8 @@ def optimize_subwoofer_integration(
             maximum_score = score
         # Compare tie candidates with the global maximum, avoiding chained
         # sub-tolerance losses as candidate enumeration proceeds.
-        if (maximum_score - score <= 1e-12
-                and (maximum_score - best_score > 1e-12
+        if (not score_drop_exceeds_tolerance(maximum_score, score, 1e-12)
+                and (score_drop_exceeds_tolerance(maximum_score, best_score, 1e-12)
                      or candidate_preference < best_preference)):
             best_state = state
             best_score = score
@@ -303,9 +303,9 @@ def optimize_subwoofer_integration(
             preference = all_pass_setting_preference(setting)
             if score > maximum_ap_score:
                 maximum_ap_score = score
-            if (maximum_ap_score - score <= 1e-12
+            if (not score_drop_exceeds_tolerance(maximum_ap_score, score, 1e-12)
                     and (ap_setting is None
-                         or maximum_ap_score - (ap_score if ap_score is not None else best_score) > 1e-12
+                         or score_drop_exceeds_tolerance(maximum_ap_score, (ap_score if ap_score is not None else best_score), 1e-12)
                          or preference < best_ap_preference)):
                 ap_score = score
                 ap_setting = setting
