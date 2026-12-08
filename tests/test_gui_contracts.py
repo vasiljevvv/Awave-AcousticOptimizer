@@ -123,3 +123,15 @@ def test_gui_rear_fill_preserves_front_and_sub_and_does_not_invent_policy_defaul
     assert "self.rear_band_low.text()" in block
     assert "self.rear_level_min.text()" in block
     assert "self.rear_degradation.text()" in block
+
+
+def test_gui_stage_dashboard_has_progress_and_semantic_status_colors():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    theme = (GUI / "theme.py").read_text(encoding="utf-8")
+    assert "self.stage_progress = QProgressBar()" in source
+    assert "len(snapshot.progress.completed_stage_ids)" in source
+    assert '"Принят": ("#173b32", "#91e1c4")' in source
+    assert '"Данные загружены": ("#183747", "#8bd8ee")' in source
+    assert '"Заблокирован": ("#392b20", "#e7b77c")' in source
+    assert "item.setBackground(QColor(background))" in source
+    assert "QProgressBar::chunk" in theme
