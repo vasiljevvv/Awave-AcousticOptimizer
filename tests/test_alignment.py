@@ -1143,3 +1143,24 @@ def test_crossover_weighting_rejects_lossy_or_non_numeric_frequency_inputs(frequ
 def test_frequency_diagnostics_reject_lossy_frequency_types(helper, frequency):
     with pytest.raises(ValueError, match="real numeric values"):
         helper(frequency)
+
+
+@pytest.mark.parametrize("helper, args", [
+    (_stable_positive_median, ([1.0, True, 3.0],)),
+    (_delay_ambiguity_diagnostics, ([0.0, 1.0, 2.0], [0.1, 0.2, 0.1], 1.0)),
+    (_delay_peak_topology, ([0.0, 1.0, 2.0], [0.1, 0.2, 0.1])),
+    (crossover_weighted_log_frequency_weights, ([100.0, 200.0, 400.0],)),
+])
+def test_remaining_alignment_helpers_reject_boolean_real_inputs(helper, args):
+    corrupted = list(args)
+    target_index = 1 if helper in (_delay_ambiguity_diagnostics, _delay_peak_topology) else 0
+    if helper is _delay_ambiguity_diagnostics:
+        corrupted[0] = [0.0, True, 2.0]
+    elif helper is _delay_peak_topology:
+        corrupted[0] = [0.0, True, 2.0]
+    elif helper is _stable_positive_median:
+        corrupted[0] = [1.0, True, 3.0]
+    else:
+        corrupted[0] = [100.0, True, 400.0]
+    with pytest.raises(ValueError):
+        helper(*corrupted)
