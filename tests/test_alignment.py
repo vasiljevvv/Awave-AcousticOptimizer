@@ -448,3 +448,17 @@ def test_frequency_support_diagnostics_identifies_narrow_band():
     assert span == pytest.approx(np.log2(1.4))
     assert gap_ratio < 1.1
     assert bins_per_octave > 300.0
+
+
+@pytest.mark.parametrize("multiplier", [True, "2", float("nan"), float("inf"), -1.0])
+@pytest.mark.parametrize("priority_hz", [None, 500.0])
+def test_pair_optimizer_rejects_invalid_crossover_multiplier(multiplier, priority_hz):
+    frequency = np.geomspace(100.0, 1000.0, 31)
+    measured = response(frequency, np.zeros(len(frequency)))
+    with pytest.raises(ValueError, match="crossover priority multiplier"):
+        optimize_pair(
+            measured, measured,
+            delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
+            crossover_priority_hz=priority_hz,
+            crossover_priority_multiplier=multiplier,
+        )
