@@ -103,3 +103,40 @@ def test_magnitude_only_measurement_cannot_be_predicted_as_complex():
             measured, baseline_state=A10DEmitterState(0, 0, 0),
             proposed_state=A10DEmitterState(1, 0, 0),
         )
+
+
+
+def test_predicted_response_rejects_magnitude_inconsistent_with_complex_data():
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    with pytest.raises(ValueError, match="magnitude must match"):
+        PredictedResponse(
+            frequency_hz=np.array([100.0, 200.0, 400.0]),
+            magnitude_db=np.array([0.0, -3.0, 0.0]),
+            phase_deg=np.zeros(3),
+            complex_response=np.ones(3, dtype=complex),
+        )
+
+
+def test_predicted_response_rejects_phase_inconsistent_with_complex_data():
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    with pytest.raises(ValueError, match="phase must match"):
+        PredictedResponse(
+            frequency_hz=np.array([100.0, 200.0, 400.0]),
+            magnitude_db=np.zeros(3),
+            phase_deg=np.full(3, 90.0),
+            complex_response=np.ones(3, dtype=complex),
+        )
+
+
+def test_predicted_response_arrays_are_immutable():
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    result = predict_emitter_response(
+        response([100.0, 200.0, 400.0]),
+        baseline_state=A10DEmitterState(0.0, 0, 0),
+        proposed_state=A10DEmitterState(0.0, 0, 0),
+    )
+    with pytest.raises(ValueError):
+        result.complex_response[0] = 2.0
