@@ -429,6 +429,7 @@ def test_project_rejects_nonzero_initial_rotation_and_tampered_fixed_state():
     tampered_record = StageAcceptance(
         record.stage_id, record.before_states, tuple(tampered_after),
         record.measurement_ids, record.result_summary,
+        provenance_status="legacy_unverified",
     )
     with pytest.raises(ValueError, match="changed non-adjustable emitter"):
         ProjectSnapshot(
@@ -476,7 +477,8 @@ def test_project_records_normalize_mutable_sequences_to_tuples():
     after = list(make_states())
     ids = ["cdt-left", "cdt-right"]
     acceptance = StageAcceptance(
-        "cdt_pair", before, after, ids, "accepted", user_confirmed=True
+        "cdt_pair", before, after, ids, "accepted", user_confirmed=True,
+        provenance_status="legacy_unverified",
     )
     before.clear()
     after.clear()
@@ -519,6 +521,7 @@ def test_stage_acceptance_rejects_invalid_measurement_id_provenance(ids):
             ids,
             "accepted",
             user_confirmed=True,
+            provenance_status="legacy_unverified",
         )
 
 
