@@ -33,3 +33,43 @@ def test_frequency_response_keeps_wide_finite_magnitude_range(level_db):
     assert np.all(np.isfinite(complex_response.real))
     assert np.all(np.isfinite(complex_response.imag))
     assert np.all(np.abs(complex_response) > 0.0)
+
+
+from awave_acoustic_optimizer.frf_interpolation import interpolate_complex_response
+
+
+def test_complex_interpolation_preserves_wrapped_phase_continuity():
+    source_f = np.array([100.0, 200.0, 400.0])
+    source = FrequencyResponse(source_f, np.zeros(3), np.array([170.0, -170.0, -150.0]))
+    target = np.array([100.0, 141.421356237, 200.0, 282.842712475, 400.0])
+    result = interpolate_complex_response(source, target)
+    assert result.frequency_hz.tolist() == pytest.approx(target.tolist())
+    assert result.complex_response[0] == pytest.approx(source.complex_response[0])
+    assert result.complex_response[2] == pytest.approx(source.complex_response[1])
+    assert result.complex_response[-1] == pytest.approx(source.complex_response[-1])
+    assert np.all(np.isfinite(result.complex_response))
+
+
+def test_complex_interpolation_rejects_extrapolation_and_bad_grid():
+    source = FrequencyResponse(np.array([100.0, 200.0, 400.0]), np.zeros(3), np.zeros(3))
+    with pytest.raises(ValueError, match="does not extrapolate"):
+        interpolate_complex_response(source, np.array([50.0, 100.0, 200.0]))
+    with pytest.raises(ValueError, match="strictly increasing"):
+        interpolate_complex_response(source, np.array([100.0, 200.0, 150.0]))
+
+
+def test_complex_interpolation_rejects_ill_conditioned_complex_null():
+    source = FrequencyResponse(
+        np.array([100.0, 200.0, 400.0]), np.zeros(3), np.array([0.0, 180.0, 180.0])
+    )
+    with pytest.raises(ValueError, match="response null"):
+        interpolate_complex_response(source, np.array([100.0, 141.421356237, 200.0]))
+
+
+def test_complex_interpolation_requires_phase_and_valid_threshold():
+    magnitude_only = FrequencyResponse(np.array([100.0, 200.0, 400.0]), np.zeros(3))
+    with pytest.raises(ValueError, match="requires phase"):
+        interpolate_complex_response(magnitude_only, np.array([100.0, 200.0, 400.0]))
+    source = FrequencyResponse(np.array([100.0, 200.0, 400.0]), np.zeros(3), np.zeros(3))
+    with pytest.raises(ValueError, match="minimum_relative_amplitude"):
+        interpolate_complex_response(source, np.array([100.0, 200.0, 400.0]), minimum_relative_amplitude=1.0)
