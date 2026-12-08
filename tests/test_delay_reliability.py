@@ -40,6 +40,38 @@ def _assess(evidence, **kwargs):
     return assess_delay_reliability(*evidence, np.arange(-1.0, 2.01, 0.25), **kwargs)
 
 
+@pytest.mark.parametrize("unique_fraction", [0.0, 0.123, 1.01])
+def test_phase_noise_unique_fraction_must_match_an_integer_trial_count(unique_fraction):
+    pair, band, robust = _evidence()
+    noise = DelayNoiseLevelResult(2.0, 0.75, 0.75, 0.75, unique_fraction)
+    robust = DelayRobustnessResult(
+        robust.baseline_delay_ms, robust.refined_grid_delay_ms,
+        robust.grid_refinement_delta_ms, robust.trials_per_noise_level,
+        robust.seed, (noise,),
+    )
+
+    result = _assess((pair, band, robust))
+
+    assert result.status == "insufficient_evidence"
+    assert not result.diagnostics_complete
+    assert any("Phase-noise robustness result is invalid" in reason
+               for reason in result.reasons)
+
+
+def test_phase_noise_unique_fraction_accepts_float_roundoff_around_trial_ratio():
+    pair, band, robust = _evidence()
+    noise = DelayNoiseLevelResult(2.0, 0.75, 0.75, 0.75, 0.29)
+    robust = DelayRobustnessResult(
+        robust.baseline_delay_ms, robust.refined_grid_delay_ms,
+        robust.grid_refinement_delta_ms, 100, robust.seed, (noise,),
+    )
+
+    result = _assess((pair, band, robust))
+
+    assert result.status == "supported"
+    assert result.diagnostics_complete
+
+
 def test_consistent_and_stable_evidence_supports_delay():
     result = _assess(_evidence())
     assert result.status == "supported"
