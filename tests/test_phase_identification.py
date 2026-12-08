@@ -247,6 +247,16 @@ def test_zero_to_360_comparison_preserves_deep_attenuation():
     assert any("360-degree" in warning for warning in report.warnings)
 
 
+
+def test_identification_rejects_unrepresentable_complex_nrmse():
+    frequency = np.geomspace(40.0, 16000.0, 12)
+    baseline = _measurement(0, frequency, np.full(12, 1e100 + 0j, dtype=complex))
+    tiny = _measurement(90, frequency, np.full(12, 1e-209 + 0j, dtype=complex))
+    other = _measurement(180, frequency, np.full(12, 1e100 + 0j, dtype=complex))
+    with pytest.raises(ValueError, match="complex NRMSE is outside the representable finite float64 range"):
+        identify_phase_rotation([baseline, tiny, other])
+
+
 def test_phase_identification_rejects_boolean_and_text_tolerance():
     frequency = np.geomspace(40.0, 16000.0, 8)
     measurements = [
