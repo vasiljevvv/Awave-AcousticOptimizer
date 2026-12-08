@@ -206,6 +206,8 @@ def optimize_front_joint(
     models = dict(phase_rotation_models or {})
     adjusted_cache: dict[tuple[int, A10DEmitterState], np.ndarray] = {}
     for index, model in models.items():
+        if not isinstance(model, PhaseRotationTransferModel):
+            raise TypeError("Phase Rotation models must contain PhaseRotationTransferModel instances")
         if index not in FRONT_ADJUSTABLE_EMITTERS:
             raise ValueError("Phase Rotation models may only be supplied for adjustable front emitters")
         if not model.validated:
