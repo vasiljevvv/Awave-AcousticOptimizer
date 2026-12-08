@@ -349,5 +349,9 @@ def test_hardware_repeatability_handles_finite_relative_components_with_overflow
         extreme_run("extreme-A"), extreme_run("extreme-B")
     )
     assert model.validated
+    extreme = model.transfer[15, 10]
+    assert np.isfinite(extreme.real) and np.isfinite(extreme.imag)
+    with np.errstate(over="ignore"):
+        assert np.isinf(np.hypot(extreme.real, extreme.imag))
     assert model.validation_evidence.max_complex_nrmse == pytest.approx(0.0)
     assert model.validation_evidence.max_magnitude_delta_rms_db == pytest.approx(0.0)
