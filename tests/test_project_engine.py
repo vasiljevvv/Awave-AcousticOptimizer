@@ -193,7 +193,7 @@ def test_stage_acceptance_rejects_same_ids_when_frf_contents_change():
         },
         validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
     )
-    with pytest.raises(ValueError, match="source FRF fingerprints"):
+    with pytest.raises(ValueError, match="source measurement evidence fingerprints"):
         engine.accept_stage(
             "cdt_pair",
             {0: A10DEmitterState(1.0, 0, 0)},
@@ -203,6 +203,43 @@ def test_stage_acceptance_rejects_same_ids_when_frf_contents_change():
             result_summary="candidate calculated before FRF content changed",
         )
 
+
+
+
+@pytest.mark.parametrize("field,value", [
+    ("timing_reference_id", "replacement-independent-ref"),
+    ("sample_rate_hz", 44100.0),
+    ("reference_drift_ms", 0.001),
+    ("coherence", np.full(20, 0.8)),
+    ("valid_mask", np.array([True] * 19 + [False])),
+    ("clipped", None),
+])
+def test_stage_acceptance_rejects_changed_measurement_metadata_with_same_ids(field, value):
+    engine = make_engine()
+    attach_cdt(engine)
+    original_fingerprints = engine.measurement_fingerprint("cdt_pair")
+    active = {
+        item.emitter_index: item
+        for item in engine.snapshot.measurement_sets[0].measurements
+    }
+    replacements = {
+        index: replace(item, **{field: value})
+        for index, item in active.items()
+    }
+    engine.attach_measurements(
+        "cdt_pair",
+        replacements,
+        validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
+    )
+    with pytest.raises(ValueError, match="source measurement evidence fingerprints"):
+        engine.accept_stage(
+            "cdt_pair",
+            {0: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=original_fingerprints,
+            user_confirmed=True,
+            result_summary="candidate calculated before acquisition metadata changed",
+        )
 
 def test_acceptance_rejects_wrong_adjustable_set_and_duplicate_stage():
     engine = make_engine()
