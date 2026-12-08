@@ -29,8 +29,8 @@ from .validation import (
 from .workflow import AlignmentProgress, get_stage
 
 
-PROJECT_SCHEMA_VERSION = 2
-LEGACY_PROJECT_SCHEMA_VERSION = 1
+PROJECT_SCHEMA_VERSION = 3
+LEGACY_PROJECT_SCHEMA_VERSIONSS = (1, 2)
 SUPPORTED_DSP_PROFILE = "awave_a10d"
 
 
@@ -140,6 +140,7 @@ class StageAcceptance:
     result_summary: str
     user_confirmed: bool = True
     evidence_fingerprints: tuple[tuple[int, str], ...] | None = None
+    provenance_status: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.stage_id, str):
@@ -156,6 +157,14 @@ class StageAcceptance:
         object.__setattr__(self, "after_states", after_states)
         object.__setattr__(self, "measurement_ids", measurement_ids)
         object.__setattr__(self, "evidence_fingerprints", evidence_fingerprints)
+        status = self.provenance_status
+        if status is None:
+            status = "verified" if evidence_fingerprints is not None else "legacy_unverified"
+            object.__setattr__(self, "provenance_status", status)
+        if status not in ("verified", "legacy_unverified"):
+            raise ValueError("provenance_status must be 'verified' or 'legacy_unverified'")
+        if (status == "verified") != (evidence_fingerprints is not None):
+            raise ValueError("provenance_status must agree with evidence_fingerprints")
         if len(before_states) != 7 or len(after_states) != 7:
             raise ValueError("stage acceptance must preserve all seven physical-emitter states")
         if any(not isinstance(state, A10DEmitterState) for state in (*before_states, *after_states)):
@@ -713,9 +722,25 @@ def _snapshot_to_dict(snapshot: ProjectSnapshot) -> dict:
                 None if item.evidence_fingerprints is None
                 else [[index, digest] for index, digest in item.evidence_fingerprints]
             ),
+            "provenance_status": item.provenance_status,
             "user_confirmed": item.user_confirmed,
         } for item in snapshot.stage_records],
     }
+
+
+def _fingerprints_from_dict(value: object) -> tuple[tuple[int, str], ...] | None:
+    """Parse persisted fingerprints without leaking IndexError/TypeError on malformed JSON."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not value:
+        raise ValueError("evidence_fingerprints must be null or a non-empty JSON array")
+    parsed = []
+    for entry in value:
+        if (not isinstance(entry, list) or len(entry) != 2
+                or type(entry[0]) is not int or not isinstance(entry[1], str)):
+            raise ValueError("each evidence fingerprint must be a [physical_index, sha256] pair")
+        parsed.append((entry[0], entry[1]))
+    return tuple(parsed)
 
 
 def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
@@ -730,7 +755,7 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
         label="project root",
     )
     version = data.get("schema_version")
-    if type(version) is not int or version not in (LEGACY_PROJECT_SCHEMA_VERSION, PROJECT_SCHEMA_VERSION):
+    if type(version) is not int or version not in (*LEGACY_PROJECT_SCHEMA_VERSIONS, PROJECT_SCHEMA_VERSION):
         raise ValueError(f"unsupported project schema version: {version}")
     completed_stage_ids = data["completed_stage_ids"]
     if not isinstance(completed_stage_ids, list):
@@ -752,8 +777,8 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
             required={
                 "stage_id", "before_states", "after_states",
                 "measurement_ids", "result_summary", "user_confirmed",
-            } | ({"evidence_fingerprints"} if version == PROJECT_SCHEMA_VERSION else set()),
-            optional=({"evidence_fingerprints"} if version == LEGACY_PROJECT_SCHEMA_VERSION else set()),
+            } | ({"evidence_fingerprints", "provenance_status"} if version == PROJECT_SCHEMA_VERSION else set()),
+            optional=({"evidence_fingerprints"} if version in LEGACY_PROJECT_SCHEMA_VERSIONS else set()),
             label="stage acceptance",
         )
     measurement_sets = tuple(
@@ -776,16 +801,17 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
                     "stage_id", "before_states", "after_states",
                     "measurement_ids", "result_summary", "user_confirmed",
                 } | ({"evidence_fingerprints"} if version == PROJECT_SCHEMA_VERSION else set()),
-                optional=({"evidence_fingerprints"} if version == LEGACY_PROJECT_SCHEMA_VERSION else set()),
+                optional=({"evidence_fingerprints"} if version == LEGACY_PROJECT_SCHEMA_VERSIONS else set()),
                 label="stage acceptance",
             )["stage_id"],
             before_states=tuple(_state_from_dict(state) for state in item["before_states"]),
             after_states=tuple(_state_from_dict(state) for state in item["after_states"]),
             measurement_ids=tuple(item["measurement_ids"]),
             result_summary=item["result_summary"],
-            evidence_fingerprints=(
-                None if item.get("evidence_fingerprints") is None
-                else tuple((entry[0], entry[1]) for entry in item["evidence_fingerprints"])
+            evidence_fingerprints=_fingerprints_from_dict(item.get("evidence_fingerprints")),
+            provenance_status=(
+                item["provenance_status"] if version == PROJECT_SCHEMA_VERSION
+                else ("verified" if item.get("evidence_fingerprints") is not None else "legacy_unverified")
             ),
             user_confirmed=item["user_confirmed"],
         )
