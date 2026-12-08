@@ -129,7 +129,7 @@ class RewApiClient:
     """Read-only client restricted to REW's loopback API."""
 
     def __init__(self, *, host: str = "127.0.0.1", port: int = 4735, timeout_s: float = 2.5):
-        if host not in {"127.0.0.1", "localhost"}:
+        if not isinstance(host, str) or host not in {"127.0.0.1", "localhost"}:
             raise ValueError("REW API client may connect only to localhost")
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError("REW API port must be an integer in range 1024..65535")
