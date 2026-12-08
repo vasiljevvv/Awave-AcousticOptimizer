@@ -151,6 +151,41 @@ def test_subwoofer_optimizer_rejects_disjoint_valid_bins_and_missing_measurement
         )
 
 
+def test_subwoofer_accepts_numpy_real_objective_scalars():
+    _, measurements, crossovers, states, candidates = sub_fixture()
+    result = optimize_subwoofer_integration(
+        measurements=measurements,
+        baseline_states=states,
+        candidate_states=candidates,
+        crossovers=crossovers,
+        minimum_score_improvement=np.float32(0.005),
+        pair_floor_tolerance=np.float64(0.0),
+        crossover_multiplier=np.float32(8.0),
+    )
+    assert np.isfinite(result.baseline_integration_score)
+
+
+@pytest.mark.parametrize("field", [
+    "minimum_score_improvement", "pair_floor_tolerance", "crossover_multiplier"
+])
+def test_subwoofer_rejects_boolean_objective_scalars(field):
+    _, measurements, crossovers, states, candidates = sub_fixture()
+    kwargs = {
+        "minimum_score_improvement": 0.005,
+        "pair_floor_tolerance": 0.0,
+        "crossover_multiplier": 8.0,
+    }
+    kwargs[field] = True
+    with pytest.raises(ValueError, match="finite non-negative real"):
+        optimize_subwoofer_integration(
+            measurements=measurements,
+            baseline_states=states,
+            candidate_states=candidates,
+            crossovers=crossovers,
+            **kwargs,
+        )
+
+
 def test_subwoofer_optimizer_does_not_recommend_noop_at_zero_threshold():
     _, measurements, crossovers, states, candidates = sub_fixture()
     result = optimize_subwoofer_integration(
