@@ -60,6 +60,15 @@ class FrequencyResponse:
             raise ValueError("frequency grid must be finite, positive and strictly increasing")
         if not np.all(np.isfinite(mag)):
             raise ValueError("magnitude values must be finite")
+        # A finite dB value can still overflow/underflow when converted to
+        # linear pressure. Keep a 10 dB margin from float64 representability
+        # limits so complex FRFs remain finite and non-zero after construction.
+        max_linear_db = 20.0 * math.log10(np.finfo(np.float64).max) - 10.0
+        min_linear_db = 20.0 * math.log10(np.nextafter(0.0, 1.0)) + 10.0
+        if np.any(mag > max_linear_db) or np.any(mag < min_linear_db):
+            raise ValueError(
+                "magnitude values exceed the finite non-zero float64 complex-FRF range"
+            )
         if phase is not None and (phase.shape != f.shape or not np.all(np.isfinite(phase))):
             raise ValueError("phase must be finite and match the frequency grid")
         f.setflags(write=False)
