@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .numeric import finite_real_float
+
 
 @dataclass(frozen=True)
 class A10DAllPassSetting:
@@ -24,19 +26,19 @@ class A10DAllPassSetting:
     def __post_init__(self) -> None:
         if type(self.order) is not int or self.order not in (1, 2):
             raise ValueError("A10D All-Pass order must be 1 or 2")
-        if (isinstance(self.frequency_hz, bool)
-                or not isinstance(self.frequency_hz, (int, float))
-                or not math.isfinite(self.frequency_hz) or self.frequency_hz <= 0):
+        frequency = finite_real_float(self.frequency_hz, "All-Pass frequency")
+        if frequency <= 0:
             raise ValueError("All-Pass frequency must be finite and positive")
+        object.__setattr__(self, "frequency_hz", frequency)
         if type(self.invert) is not bool:
             raise TypeError("All-Pass Invert must be boolean")
         if self.order == 1 and self.q is not None:
             raise ValueError("first-order All-Pass does not have a Q parameter")
-        if self.order == 2 and (
-            isinstance(self.q, bool) or not isinstance(self.q, (int, float))
-            or not math.isfinite(self.q) or self.q <= 0
-        ):
-            raise ValueError("second-order All-Pass requires finite positive Q")
+        if self.order == 2:
+            q = finite_real_float(self.q, "All-Pass Q")
+            if q <= 0:
+                raise ValueError("second-order All-Pass requires finite positive Q")
+            object.__setattr__(self, "q", q)
 
 
 def evaluate_a10d_all_pass(
