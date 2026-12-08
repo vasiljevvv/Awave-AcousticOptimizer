@@ -167,8 +167,12 @@ def _delay_ambiguity_diagnostics(
     if len(delays) < 3:
         return spread, None, None
     minimum_step = float(np.min(np.diff(delays)))
-    separation = 2.0 * minimum_step - 1e-12
-    alternatives = np.abs(delays - best_delay_ms) >= separation
+    # Delay is measured in milliseconds: a fixed absolute tolerance can
+    # exceed the entire candidate spacing for very fine grids. Use one ULP
+    # below the two-step boundary and always exclude the selected candidate.
+    separation = np.nextafter(2.0 * minimum_step, 0.0)
+    distances = np.abs(delays - best_delay_ms)
+    alternatives = (delays != best_delay_ms) & (distances >= separation)
     if not np.any(alternatives):
         return spread, None, None
     indices = np.flatnonzero(alternatives)
