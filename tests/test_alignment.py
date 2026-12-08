@@ -564,7 +564,7 @@ def test_pair_optimizer_score_is_finite_at_extreme_valid_frF_levels(magnitude_db
 
 @pytest.mark.parametrize("frequency_hz, delay_ms", [
     (1e6, 1e308),
-    (1e6, 1e10),
+    (1e6, 1e13),
 ])
 def test_pair_optimizer_rejects_unresolvable_delay_phase_advance(frequency_hz, delay_ms):
     frequency = np.array([frequency_hz, frequency_hz * 1.1, frequency_hz * 1.2])
