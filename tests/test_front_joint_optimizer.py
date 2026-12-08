@@ -457,3 +457,22 @@ def test_front_joint_rejects_pair_floor_tolerance_above_score_range(tolerance):
             crossovers=crossovers,
             pair_floor_tolerance=tolerance,
         )
+
+
+def test_front_joint_result_is_independent_of_mapping_insertion_order():
+    _, measurements, crossovers, states, candidates = front_fixture()
+    first = optimize_front_joint(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+    )
+    reordered_states = dict(reversed(tuple(states.items())))
+    reordered_candidates = dict(reversed(tuple(candidates.items())))
+    second = optimize_front_joint(
+        measurements=measurements, baseline_states=reordered_states,
+        candidate_states=reordered_candidates, crossovers=crossovers,
+    )
+    assert second.proposed_states == first.proposed_states
+    assert second.proposed_group_score == pytest.approx(first.proposed_group_score)
+    assert second.iterations == first.iterations
+    assert second.converged == first.converged
+    assert second.recommendation_ready == first.recommendation_ready
