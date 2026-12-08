@@ -621,6 +621,44 @@ def delay_phase_transfer(
 
 
 
+def scaled_complex_sum(
+    responses: tuple[np.ndarray, ...] | list[np.ndarray],
+) -> np.ndarray:
+    """Sum finite complex pressure arrays after common scaling.
+
+    Scaling prevents intermediate overflow when the final sum is representable.
+    An all-zero input set is a valid all-zero pressure sum.
+    """
+    try:
+        items = tuple(
+            complex_float_array(item, "coherent response") for item in responses
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("coherent responses must be numeric real/complex arrays") from exc
+    if not items:
+        raise ValueError("at least one complex response is required")
+    shape = items[0].shape
+    if len(shape) != 1 or any(item.shape != shape for item in items):
+        raise ValueError("all complex responses must be one-dimensional and share a grid")
+    if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
+           for item in items):
+        raise ValueError("complex responses must contain only finite values")
+    scale = max(float(np.max(np.hypot(item.real, item.imag))) for item in items)
+    if not math.isfinite(scale):
+        raise ValueError("coherent source amplitude is outside float64 range")
+    if scale == 0.0:
+        return np.zeros(shape, dtype=np.complex128)
+    normalized = np.sum(np.stack([item / scale for item in items]), axis=0)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        total = normalized * scale
+    if (not np.all(np.isfinite(total.real))
+            or not np.all(np.isfinite(total.imag))
+            or np.any((np.hypot(normalized.real, normalized.imag) > 0.0)
+                      & (np.hypot(total.real, total.imag) == 0.0))):
+        raise ValueError("coherent sum exceeds float64 representability")
+    return total
+
+
 def coherent_energy_ratio(
     responses: tuple[np.ndarray, ...] | list[np.ndarray],
     weights: np.ndarray,
