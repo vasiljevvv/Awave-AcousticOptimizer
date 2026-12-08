@@ -30,8 +30,10 @@ def _evidence(*, flat=False, band_spread=0.0, noise_width=0.0, refinement=0.0):
     )
     band = DelayBandSensitivity(0.75, 0.75, 0.75 + band_spread, 0.75,
                                 band_spread, (300.0, 1500.0))
-    noise = DelayNoiseLevelResult(2.0, 0.75, 0.75-noise_width/2,
-                                  0.75+noise_width/2, 0.1)
+    noise = DelayNoiseLevelResult(
+        2.0, 0.75, 0.5 if noise_width > 0.0 else 0.75,
+        0.75, 0.1,
+    )
     robust = DelayRobustnessResult(0.75, 0.75+refinement, refinement,
                                    100, 0, (noise,))
     return pair, band, robust
@@ -95,11 +97,11 @@ def test_conflicting_frequency_bands_raise_caution():
 def test_wide_noise_distribution_raises_caution():
     result = _assess(_evidence(noise_width=0.2))
     assert result.status == "caution"
-    assert result.worst_noise_interval_ms == pytest.approx(0.2)
+    assert result.worst_noise_interval_ms == pytest.approx(0.25)
 
 
 def test_large_grid_refinement_change_raises_caution():
-    result = _assess(_evidence(refinement=0.2))
+    result = _assess(_evidence(refinement=0.25))
     assert result.status == "caution"
 
 
@@ -123,7 +125,7 @@ def test_policy_thresholds_are_explicit_and_validated():
     with pytest.raises(ValueError):
         DelayReliabilityPolicy(minimum_nonlocal_margin_fraction=1.1)
     strict = DelayReliabilityPolicy(max_band_spread_resolution_factor=0.1)
-    result = _assess(_evidence(band_spread=0.02), policy=strict)
+    result = _assess(_evidence(band_spread=0.25), policy=strict)
     assert result.status == "caution"
 
 
@@ -195,7 +197,9 @@ def test_sparse_frequency_support_withholds_recommendation():
 def test_large_frequency_gap_withholds_recommendation():
     pair, band, robust = _evidence()
     pair = PairAlignmentResult(**{
-        **pair.__dict__, "maximum_gap_to_median_ratio": 12.0,
+        **pair.__dict__,
+        "maximum_gap_to_median_ratio": 12.0,
+        "maximum_frequency_gap_hz": 240.0,
     })
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
@@ -452,7 +456,7 @@ def test_phase_noise_quantiles_must_be_attainable_from_delay_grid(changes):
 def test_phase_noise_quantiles_accept_numpy_linear_interpolation_of_grid_samples():
     pair, band, robust = _evidence()
     trial = DelayNoiseLevelResult(
-        2.0, 0.125, 0.0125, 0.2625, 0.29,
+        2.0, 0.125, 0.0, 0.2625, 0.29,
     )
     robust = DelayRobustnessResult(
         robust.baseline_delay_ms, robust.refined_grid_delay_ms,

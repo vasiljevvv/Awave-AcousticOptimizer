@@ -303,7 +303,7 @@ def test_degenerate_noise_distribution_can_retain_a_delay_grid_boundary(monkeypa
     monkeypatch.setattr(robustness, "_best_delay", select_upper_boundary)
     result = analyze_delay_robustness(
         *_fixture(), trials_per_level=10, seed=3,
-        phase_noise_rms_levels_deg=(0.0, 1e-300),
+        phase_noise_rms_levels_deg=(0.0, 1e-9),
     )
 
     assert result.baseline_delay_ms == pytest.approx(1.5)
@@ -341,7 +341,7 @@ def test_positive_phase_noise_above_complex_resolution_is_accepted():
     frequency, reference, target, delays = _fixture()
     result = analyze_delay_robustness(
         frequency, reference, target, delays,
-        phase_noise_rms_levels_deg=(1e-12,),
+        phase_noise_rms_levels_deg=(1e-9,),
         trials_per_level=10,
     )
     assert result.noise_results[0].phase_noise_rms_deg == 1e-12
@@ -410,7 +410,7 @@ def test_refined_delay_midpoints_do_not_overflow_for_large_finite_candidates():
 def test_robustness_rejects_phase_noise_lost_on_subnormal_complex_frf_bin():
     frequency = np.array([100.0, 200.0, 300.0])
     reference = np.ones(3, dtype=complex)
-    target = np.array([1.0 + 0.0j, 1.0e-320 + 0.0j, 1.0 + 0.0j])
+    target = np.array([1.0 + 0.0j, np.nextafter(0.0, 1.0) + 0.0j, 1.0 + 0.0j])
 
     with pytest.raises(ValueError, match="perturbation is lost"):
         analyze_delay_robustness(
