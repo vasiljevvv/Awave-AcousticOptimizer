@@ -107,6 +107,10 @@ def assess_delay_reliability(
         raise ValueError("delay candidates must be finite, increasing and include zero")
 
     try:
+        if any(isinstance(value, (bool, np.bool_)) for value in (
+            pair_result.delay_resolution_ms, pair_result.delay_correction_ms,
+        )):
+            raise ValueError("boolean is not a numeric Delay value")
         resolution = float(pair_result.delay_resolution_ms)
         candidate = float(pair_result.delay_correction_ms)
     except (AttributeError, TypeError, ValueError, OverflowError) as exc:
@@ -143,7 +147,15 @@ def assess_delay_reliability(
             else float(pair_result.competing_local_peak_margin)
         )
         pair_valid = (
-            math.isfinite(score) and 0.0 <= score <= 1.0
+            not any(isinstance(value, (bool, np.bool_)) for value in (
+                pair_result.score, pair_result.delay_score_spread,
+                pair_result.overlap_bins, pair_result.evaluated_candidates,
+                pair_result.polarity_deg, pair_result.delay_boundary_peak,
+                pair_result.delay_local_peak_count, pair_result.nonlocal_delay_margin,
+                pair_result.alternative_delay_ms,
+                pair_result.competing_local_peak_margin,
+            ))
+            and math.isfinite(score) and 0.0 <= score <= 1.0
             and math.isfinite(spread) and spread >= 0.0
             and type(overlap_bins) is int and overlap_bins >= 3
             and type(evaluated) is int and evaluated > 0
@@ -181,11 +193,14 @@ def assess_delay_reliability(
         span_octaves = pair_result.frequency_span_octaves
         bins_per_octave = pair_result.bins_per_octave
         gap_ratio = pair_result.maximum_gap_to_median_ratio
-        support_values = tuple(float(value) for value in (
+        raw_support_values = (
             span_octaves, bins_per_octave, gap_ratio,
             pair_result.median_frequency_step_hz,
             pair_result.maximum_frequency_gap_hz,
-        ))
+        )
+        if any(isinstance(value, (bool, np.bool_)) for value in raw_support_values):
+            raise ValueError("boolean is not valid frequency-support evidence")
+        support_values = tuple(float(value) for value in raw_support_values)
         support_valid = (
             all(math.isfinite(value) for value in support_values)
             and all(value > 0.0 for value in support_values)
@@ -263,6 +278,8 @@ def assess_delay_reliability(
                 band_sensitivity.spread_ms,
                 *band_sensitivity.band_edges_hz,
             )
+            if any(isinstance(value, (bool, np.bool_)) for value in band_values):
+                raise ValueError("boolean is not valid frequency-band evidence")
             band_numeric = tuple(float(value) for value in band_values)
             band_optima = band_numeric[:4]
             measured_band_spread = max(band_optima) - min(band_optima)
@@ -297,6 +314,15 @@ def assess_delay_reliability(
         refinement_delta = None
     else:
         try:
+            robustness_values = (
+                robustness.baseline_delay_ms,
+                robustness.refined_grid_delay_ms,
+                robustness.grid_refinement_delta_ms,
+                robustness.trials_per_noise_level,
+                robustness.seed,
+            )
+            if any(isinstance(value, (bool, np.bool_)) for value in robustness_values):
+                raise ValueError("boolean is not valid robustness evidence")
             baseline = float(robustness.baseline_delay_ms)
             refined_delay = float(robustness.refined_grid_delay_ms)
             refinement_raw = float(robustness.grid_refinement_delta_ms)
@@ -316,10 +342,15 @@ def assess_delay_reliability(
             )
             seen_noise_levels: set[float] = set()
             for item in noise_levels:
-                level, median, p05, p95, unique = (
-                    float(item.phase_noise_rms_deg), float(item.median_delay_ms),
-                    float(item.percentile_05_delay_ms), float(item.percentile_95_delay_ms),
-                    float(item.unique_delay_fraction),
+                raw_noise_values = (
+                    item.phase_noise_rms_deg, item.median_delay_ms,
+                    item.percentile_05_delay_ms, item.percentile_95_delay_ms,
+                    item.unique_delay_fraction,
+                )
+                if any(isinstance(value, (bool, np.bool_)) for value in raw_noise_values):
+                    raise ValueError("boolean is not valid phase-noise evidence")
+                level, median, p05, p95, unique = tuple(
+                    float(value) for value in raw_noise_values
                 )
                 if not (
                     all(math.isfinite(v) for v in (level, median, p05, p95, unique))
