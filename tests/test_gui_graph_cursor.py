@@ -98,3 +98,14 @@ def test_lr_comparison_is_disabled_when_pair_or_phase_is_unavailable():
     assert "self.graph_compare_button.setChecked(False)" in source
     assert "compare_magnitude_responses(response, paired_response)" in source
     assert "Расхождение АЧХ L/R" in source
+
+
+
+def test_impulse_comparison_uses_original_rew_time_axes_without_sample_rate_matching():
+    source = (ROOT / "src" / "awave_acoustic_optimizer" / "comparison.py").read_text(encoding="utf-8")
+    gui = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert '" ".join(first.timing_reference.split()).casefold()' in source
+    assert "Different start times and sample clocks are valid" in source
+    assert "candidate.time_ms, candidate.amplitude" in gui
+    assert "Частоты дискретизации могут различаться" in gui
+    assert "пересчёт и" in gui
