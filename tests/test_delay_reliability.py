@@ -615,3 +615,32 @@ def test_diagnostic_optima_must_exactly_match_their_tested_delay_grid(corruption
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
     assert not result.diagnostics_complete
+
+
+
+def test_fine_delay_grid_accepts_distinct_exact_nonlocal_alternative():
+    pair = PairAlignmentResult(
+        delay_correction_ms=0.75, polarity_deg=0, phase_rotation_deg=None,
+        score=1.0, overlap_bins=501, evaluated_candidates=20,
+        delay_score_spread=0.2, nonlocal_delay_margin=0.1,
+        alternative_delay_ms=0.7499999998,
+        delay_resolution_ms=1e-11, delay_alias_period_ms=None,
+        delay_local_peak_count=1, frequency_span_octaves=6.0,
+        median_frequency_step_hz=20.0, maximum_frequency_gap_hz=20.0,
+        maximum_gap_to_median_ratio=1.0, bins_per_octave=80.0,
+    )
+    band = DelayBandSensitivity(
+        0.75, 0.75, 0.75, 0.75, 0.0, (300.0, 1500.0)
+    )
+    noise = DelayNoiseLevelResult(2.0, 0.75, 0.75, 0.75, 1.0)
+    robust = DelayRobustnessResult(0.75, 0.75, 0.0, 100, 0, (noise,))
+    candidates = np.array([
+        0.0, 0.5, 0.7499999996, 0.7499999997, 0.7499999998,
+        0.7499999999, 0.75, 0.7500000001, 0.7500000002, 1.0,
+    ])
+
+    result = assess_delay_reliability(pair, band, robust, candidates)
+
+    assert result.status == "supported"
+    assert result.candidate_delay_ms == 0.75
+    assert result.diagnostics_complete
