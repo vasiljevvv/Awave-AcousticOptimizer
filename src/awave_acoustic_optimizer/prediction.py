@@ -13,7 +13,7 @@ from typing import Mapping
 
 import numpy as np
 
-from .alignment import PhaseRotationTransferModel, delay_phase_transfer
+from .alignment import PhaseRotationTransferModel, delay_phase_transfer, scaled_complex_sum
 from .models import A10DEmitterState, FrequencyResponse
 from .numeric import complex_float_array, real_float_array
 
@@ -160,20 +160,7 @@ def sum_predicted_responses(
     f = items[0].frequency_hz
     if any(not np.array_equal(item.frequency_hz, f) for item in items[1:]):
         raise ValueError("coherent sum requires an identical frequency grid; resampling is not implicit")
-    source_arrays = tuple(item.complex_response for item in items)
-    scale = max(float(np.max(np.hypot(values.real, values.imag))) for values in source_arrays)
-    if not math.isfinite(scale) or scale <= 0.0:
-        raise ValueError("coherent sum has no finite non-zero source amplitude")
-    # Normalize before summation: finite source pressures can overflow during
-    # an intermediate addition even when the final coherent sum is representable.
-    normalized = np.stack([values / scale for values in source_arrays])
-    normalized_total = np.sum(normalized, axis=0)
-    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        total = normalized_total * scale
-    if (not np.all(np.isfinite(total.real))
-            or not np.all(np.isfinite(total.imag))
-            or np.any((np.abs(normalized_total) > 0.0) & (np.abs(total) == 0.0))):
-        raise ValueError("coherent sum exceeds float64 representability")
+    total = scaled_complex_sum(tuple(item.complex_response for item in items))
     magnitude = _complex_magnitude_db(total)
     phase = np.angle(total, deg=True)
     return PredictedResponse(f, magnitude, phase, total)
