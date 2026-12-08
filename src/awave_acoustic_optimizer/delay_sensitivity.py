@@ -13,6 +13,7 @@ import numpy as np
 from .alignment import (
     _log2_frequency_ratio,
     _log_frequency_weights,
+    crossover_weighted_log_frequency_weights,
     delay_phase_transfer,
 )
 
@@ -39,8 +40,14 @@ def _best_delay(
     reference: np.ndarray,
     target: np.ndarray,
     delays_ms: np.ndarray,
+    *,
+    crossover_priority_hz: float | None = None,
+    crossover_priority_multiplier: float = 8.0,
 ) -> float:
-    weights = _log_trapezoid_weights(frequency_hz)
+    anchors = () if crossover_priority_hz is None else (float(crossover_priority_hz),)
+    weights = crossover_weighted_log_frequency_weights(
+        frequency_hz, anchors, multiplier=float(crossover_priority_multiplier)
+    )
     scale = float(max(np.max(np.abs(reference)), np.max(np.abs(target))))
     if not np.isfinite(scale) or scale <= 0.0:
         raise ValueError("frequency band has no usable complex-FRF energy")
@@ -119,6 +126,9 @@ def analyze_delay_band_sensitivity(
     reference_complex: np.ndarray,
     target_complex: np.ndarray,
     delay_candidates_ms: np.ndarray,
+    *,
+    crossover_priority_hz: float | None = None,
+    crossover_priority_multiplier: float = 8.0,
 ) -> DelayBandSensitivity:
     """Compare tested Delay optima in full and three log-frequency bands.
 
@@ -152,11 +162,33 @@ def analyze_delay_band_sensitivity(
             or np.any(np.diff(delays) <= 0.0) or not np.any(delays == 0.0)):
         raise ValueError("Delay candidates must be finite, increasing and include zero")
 
+    if crossover_priority_hz is not None:
+        anchor = float(crossover_priority_hz)
+        if not np.isfinite(anchor) or anchor <= 0.0 or not f[0] <= anchor <= f[-1]:
+            raise ValueError("crossover priority must lie inside the measured frequency support")
+    if (isinstance(crossover_priority_multiplier, bool)
+            or not isinstance(crossover_priority_multiplier, (int, float))
+            or not np.isfinite(crossover_priority_multiplier)
+            or crossover_priority_multiplier < 0.0):
+        raise ValueError("crossover priority multiplier must be finite and non-negative")
     band_slices, band_edges_hz = _log_frequency_band_slices(f)
     optima = (
-        _best_delay(f, a, b, delays),
+        _best_delay(
+            f, a, b, delays,
+            crossover_priority_hz=crossover_priority_hz,
+            crossover_priority_multiplier=crossover_priority_multiplier,
+        ),
         *(
-            _best_delay(f[band], a[band], b[band], delays)
+            _best_delay(
+                f[band], a[band], b[band], delays,
+                crossover_priority_hz=(
+                    crossover_priority_hz
+                    if crossover_priority_hz is not None
+                    and f[band][0] <= crossover_priority_hz <= f[band][-1]
+                    else None
+                ),
+                crossover_priority_multiplier=crossover_priority_multiplier,
+            )
             for band in band_slices
         ),
     )
