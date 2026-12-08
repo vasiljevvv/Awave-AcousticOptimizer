@@ -78,8 +78,10 @@ def test_lr_comparison_uses_the_same_graph_and_only_physical_pairs():
     assert "self.graph_compare_button.toggled.connect(self._refresh_active_plot)" in source
     assert "def _paired_emitter_index(emitter_index: int) -> int | None:" in source
     assert "return {0: 1, 1: 0, 2: 3, 3: 2, 4: 5, 5: 4}.get(emitter_index)" in source
-    assert "paired_response.frequency_hz, paired_response.magnitude_db" in source
-    assert "paired_response.frequency_hz, paired_response.phase_deg" in source
+    assert "candidate.frequency_hz, candidate.magnitude_db" in source
+    assert "candidate.frequency_hz, candidate.phase_deg" in source
+    assert "return (emitter_index, paired, 6)" in source
+    assert "candidate.time_ms, candidate.amplitude" in source
     assert "plot.addLegend()" in source
     assert 'QPushButton#GraphCompare:checked' in theme
     assert "self.graph_plot = pg.PlotWidget(background=\"#101720\")" in source
