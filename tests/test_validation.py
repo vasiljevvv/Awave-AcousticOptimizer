@@ -139,3 +139,13 @@ def test_evidence_and_policy_reject_invalid_metadata():
         evidence(0, coherence=np.full(24, 1.1))
     with pytest.raises(ValueError, match="minimum_coherence"):
         ValidationPolicy(minimum_coherence=1.1)
+
+
+@pytest.mark.parametrize("mask", [
+    np.array([1.0] * 24),
+    np.array([0, 1] * 12, dtype=int),
+    np.array([np.nan] + [1.0] * 23),
+])
+def test_measurement_valid_mask_rejects_numeric_truthiness(mask):
+    with pytest.raises(TypeError, match="boolean values"):
+        evidence(0, valid_mask=mask)
