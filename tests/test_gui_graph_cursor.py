@@ -5,27 +5,37 @@ ROOT = Path(__file__).parents[1]
 GUI = ROOT / "src" / "awave_acoustic_optimizer" / "gui"
 
 
-def test_rew_graphs_expose_synchronized_frequency_cursor_and_readout():
+def test_rew_measurement_view_uses_one_graph_with_user_selectable_data_type():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
-    assert 'self._plot_cursor_lines = {}' in source
-    assert 'plot.scene().sigMouseMoved.connect(' in source
-    assert 'self._on_plot_mouse_moved(position, source)' in source
-    assert 'pg.InfiniteLine(' in source
-    assert 'cursor.setPos(cursor_x)' in source
-    assert '10.0 ** view_point.x()' in source
+    assert 'self.graph_selector = QComboBox()' in source
+    assert 'self.graph_selector.addItem("АЧХ", "magnitude")' in source
+    assert 'self.graph_selector.addItem("Импульсная характеристика", "impulse")' in source
+    assert 'self.graph_selector.addItem("Фаза", "phase")' in source
+    assert 'self.graph_plot = pg.PlotWidget(background="#101720")' in source
+    assert "self.graph_tabs" not in source
+    assert "self.magnitude_plot" not in source
+    assert "self.phase_plot" not in source
+    assert "self.impulse_plot" not in source
 
 
-def test_rew_cursor_reports_nearest_measured_frequency_spl_and_phase():
+def test_rew_cursor_reads_nearest_frequency_or_impulse_sample():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
-    assert 'np.argmin(np.abs(np.log10(frequencies) - np.log10(frequency_at_cursor)))' in source
-    assert 'Частота: {frequency:.2f} Hz' in source
-    assert 'SPL: {magnitude:.2f} dB' in source
-    assert 'Фаза: {phase_text}' in source
-    assert 'Точка: {index + 1} / {frequencies.size}' in source
+    assert "self._plot_cursor_line.setPos(float(np.log10(frequency)))" in source
+    assert "self._plot_cursor_line.setPos(sample_time)" in source
+    assert "np.argmin(" in source
+    assert 'f"Частота: {frequency:.2f} Hz' in source
+    assert 'f"Время: {sample_time:.4f} ms' in source
+    assert "SPL: {magnitude:.2f} dB" in source
+    assert "Фаза: {phase:.2f}°" in source
+    assert "Амплитуда: {amplitude:.6g} %" in source
 
 
-def test_rew_cursor_handles_missing_phase_and_resets_when_measurement_changes():
+def test_rew_graph_selector_redraws_without_mutating_measurement_data():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
-    assert 'phase_text = "—"' in source
-    assert 'self._plot_response_data = response' in source
-    assert 'self.plot_cursor_readout.setText(' in source
+    assert "self.graph_selector.currentIndexChanged.connect(self._refresh_active_plot)" in source
+    assert "def _refresh_active_plot(self, *_args)" in source
+    assert "self._plot_response_data = response" in source
+    assert "self._plot_impulse_data = impulse_response" in source
+    assert "setLogMode(x=False, y=False)" in source
+    assert "setLogMode(x=True, y=False)" in source
+    assert "Курсор: наведите на график" in source
