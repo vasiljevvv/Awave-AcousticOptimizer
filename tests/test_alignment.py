@@ -29,6 +29,37 @@ def response(freq, phase):
     )
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"dsp_profile": object()},
+        {"phase_rotation_model": object()},
+    ],
+)
+def test_pair_optimizer_rejects_invalid_domain_model_types(kwargs):
+    frequency = np.array([100.0, 200.0, 400.0])
+    measured = response(frequency, [0.0, 0.0, 0.0])
+    with pytest.raises(TypeError):
+        optimize_pair(
+            measured, measured,
+            delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
+            **kwargs,
+        )
+
+
+@pytest.mark.parametrize("invalid_side", ["reference", "target"])
+def test_pair_optimizer_rejects_non_frequency_response_inputs(invalid_side):
+    frequency = np.array([100.0, 200.0, 400.0])
+    measured = response(frequency, [0.0, 0.0, 0.0])
+    reference = object() if invalid_side == "reference" else measured
+    target = object() if invalid_side == "target" else measured
+    with pytest.raises(TypeError, match="FrequencyResponse"):
+        optimize_pair(
+            reference, target,
+            delay_candidates_ms=np.array([0.0]),
+        )
+
+
 def test_generic_dsp_does_not_expose_or_optimize_phase_rotation():
     f = np.geomspace(100, 1000, 31)
     ref = response(f, np.zeros(len(f)))
