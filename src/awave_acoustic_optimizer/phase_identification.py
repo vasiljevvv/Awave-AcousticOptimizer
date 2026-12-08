@@ -44,6 +44,13 @@ class RotationMeasurement:
             raise ValueError("measurement arrays must be finite, matching, and use an increasing frequency grid")
         if np.any(np.abs(phase / 360.0) >= 2.0 ** 52):
             raise ValueError("measurement phase exceeds resolvable float64 cycle count")
+        # Modulo reduction cannot recover phase detail finer than the input
+        # float64 spacing. Reject values whose representable step exceeds
+        # 0.01 degree, even when the cycle count is below the 2**52 limit.
+        if np.any(np.spacing(np.abs(phase)) > 0.01):
+            raise ValueError(
+                "measurement phase precision is insufficient for 0.01-degree modulo accuracy"
+            )
         max_linear_db = 20.0 * math.log10(np.finfo(np.float64).max) - 10.0
         min_linear_db = 20.0 * math.log10(np.nextafter(0.0, 1.0)) + 10.0
         if np.any(mag > max_linear_db) or np.any(mag < min_linear_db):
