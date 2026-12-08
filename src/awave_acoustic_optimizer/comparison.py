@@ -74,9 +74,11 @@ def impulse_responses_share_timing(
     """
     if not isinstance(first, ImpulseResponse) or not isinstance(second, ImpulseResponse):
         return False
-    if not first.timing_reference.strip() or first.timing_reference != second.timing_reference:
+    first_reference = " ".join(first.timing_reference.split()).casefold()
+    second_reference = " ".join(second.timing_reference.split()).casefold()
+    if not first_reference or first_reference != second_reference:
         return False
-    return (
-        math.isclose(first.sample_rate_hz, second.sample_rate_hz, rel_tol=1e-9, abs_tol=1e-6)
-        and math.isclose(first.sample_interval_s, second.sample_interval_s, rel_tol=1e-9, abs_tol=1e-12)
-    )
+    # REW time axes are expressed in seconds relative to the selected timing
+    # reference. Different sample clocks are valid: each trace is plotted at
+    # its own original timestamps, with no resampling or time shifting.
+    return True
