@@ -401,7 +401,18 @@ def optimize_pair(
     delay_best_scores = np.full(len(delays), -np.inf, dtype=np.float64)
     polarities = (0, 180)
     for delay_index, delay_ms in enumerate(delays):
-        delayed = b * np.exp(-2j * np.pi * f * delay_ms / 1000.0)
+        # Delay phase is exp(-j 2π f·t). Once cycle count exceeds the
+        # fractional precision of float64, modulo-one phase is no longer
+        # trustworthy; overflow is likewise not a meaningful phase estimate.
+        with np.errstate(over="ignore", invalid="ignore"):
+            cycles = f * (float(delay_ms) / 1000.0)
+        if (not np.all(np.isfinite(cycles))
+                or np.any(np.abs(cycles) > 2.0 ** 52)):
+            raise ValueError(
+                "delay candidate produces an unresolvable float64 phase advance"
+            )
+        phase_cycles = np.remainder(cycles, 1.0)
+        delayed = b * np.exp(-2j * np.pi * phase_cycles)
         for polarity_deg in polarities:
             polarity_factor = -1.0 if polarity_deg == 180 else 1.0
             for rotation_deg in rotation_angles or (None,):
