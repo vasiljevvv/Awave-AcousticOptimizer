@@ -119,3 +119,27 @@ def test_rew_impulse_api_accepts_timing_reference_description_alias():
     }
     impulse = impulse_response_from_api(payload)
     assert impulse.timing_reference == "Acoustic timing reference"
+
+
+def test_impulse_response_rejects_time_axis_that_cannot_resolve_sample_steps():
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    with pytest.raises(ValueError, match="strictly increasing time axis"):
+        ImpulseResponse(
+            start_time_s=1e15,
+            sample_interval_s=1.0 / 48000.0,
+            sample_rate_hz=48000.0,
+            amplitude=np.ones(8),
+        )
+
+
+def test_impulse_response_rejects_non_finite_total_time_span():
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    with pytest.raises(ValueError, match="time axis exceeds finite"):
+        ImpulseResponse(
+            start_time_s=1e308,
+            sample_interval_s=1.0,
+            sample_rate_hz=1.0,
+            amplitude=np.ones(8),
+        )
