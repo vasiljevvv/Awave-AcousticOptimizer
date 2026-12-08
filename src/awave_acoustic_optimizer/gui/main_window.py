@@ -1665,11 +1665,33 @@ class MainWindow(QMainWindow):
             sample_time = float(times[index])
             amplitude = float(impulse.amplitude[index])
             self._plot_cursor_line.setPos(sample_time)
-            self.plot_cursor_readout.setText(
-                f"Время: {sample_time:.4f} ms    |    "
-                f"Амплитуда: {amplitude:.6g} %    |    "
-                f"Отсчёт: {index + 1} / {len(times)}"
-            )
+            if (self.graph_compare_button.isChecked() and self._plot_emitter_index is not None):
+                stage_id = self.measurement_stage.currentData()
+                impulse_set = self.impulse_drafts.get(stage_id, {}) if stage_id else {}
+                rows = [
+                    f"{EMITTER_NAMES[self._plot_emitter_index]}: "
+                    f"{sample_time:.4f} ms · {amplitude:.6g} %"
+                ]
+                for paired_index in self._comparison_emitter_indices(self._plot_emitter_index):
+                    if paired_index == self._plot_emitter_index:
+                        continue
+                    paired_impulse = impulse_set.get(paired_index)
+                    if paired_impulse is None:
+                        continue
+                    paired_times = paired_impulse.time_ms
+                    paired_sample_index = int(np.argmin(np.abs(paired_times - time_ms)))
+                    rows.append(
+                        f"{EMITTER_NAMES[paired_index]}: "
+                        f"{float(paired_times[paired_sample_index]):.4f} ms · "
+                        f"{float(paired_impulse.amplitude[paired_sample_index]):.6g} %"
+                    )
+                self.plot_cursor_readout.setText("\\n".join(rows))
+            else:
+                self.plot_cursor_readout.setText(
+                    f"Время: {sample_time:.4f} ms    |    "
+                    f"Амплитуда: {amplitude:.6g} %    |    "
+                    f"Отсчёт: {index + 1} / {len(times)}"
+                )
             return
 
         response = self._plot_response_data
