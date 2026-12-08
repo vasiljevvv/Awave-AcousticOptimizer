@@ -290,3 +290,33 @@ def test_measured_junction_fails_closed_when_db_difference_overflows():
         find_measured_acoustic_junction(
             low, high, hint_frequency_hz=200.0, search_half_width_octaves=1.0
         )
+
+
+
+def test_measured_junction_offset_preserves_adjacent_float_frequency_spacing():
+    from awave_acoustic_optimizer.models import FrequencyResponse
+    from awave_acoustic_optimizer.workflow import find_measured_acoustic_junction
+
+    frequency = np.empty(9, dtype=np.float64)
+    frequency[0] = 1e16
+    for index in range(1, len(frequency)):
+        frequency[index] = np.nextafter(frequency[index - 1], np.inf)
+
+    low = FrequencyResponse(
+        frequency, np.array([1.0, 1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0])
+    )
+    high = FrequencyResponse(
+        frequency, np.array([-1.0, -1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+    )
+    junction = find_measured_acoustic_junction(
+        low, high, hint_frequency_hz=float(frequency[0]),
+        search_half_width_octaves=1e-12,
+    )
+
+    assert junction is not None
+    assert junction.hint_offset_octaves > 0.0
+    assert junction.hint_offset_octaves == pytest.approx(
+        np.log1p((junction.frequency_hz - frequency[0]) / frequency[0])
+        / np.log(2.0),
+        rel=1e-12,
+    )
