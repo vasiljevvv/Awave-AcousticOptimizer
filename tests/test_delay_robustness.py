@@ -50,3 +50,25 @@ def test_refined_delay_grid_reports_intermediate_candidate():
 def test_noise_analysis_rejects_invalid_configuration(kwargs):
     with pytest.raises(ValueError):
         analyze_delay_robustness(*_fixture(), **kwargs)
+
+
+@pytest.mark.parametrize("scale", [1e300, 1e-300])
+def test_robustness_is_invariant_to_extreme_common_frf_scale(scale):
+    frequency, reference, target, candidates = _fixture()
+    result = analyze_delay_robustness(
+        frequency, reference * scale, target * scale, candidates,
+        trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+    )
+    assert result.baseline_delay_ms == pytest.approx(0.75)
+    assert result.refined_grid_delay_ms == pytest.approx(0.75)
+
+
+def test_robustness_rejects_unresolvable_delay_phase_advance():
+    frequency = np.geomspace(1e15, 2e15, 9)
+    reference = np.ones(9, dtype=complex)
+    target = np.ones(9, dtype=complex)
+    with pytest.raises(ValueError, match="phase advance"):
+        analyze_delay_robustness(
+            frequency, reference, target, np.array([0.0, 10000.0]),
+            trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+        )
