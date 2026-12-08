@@ -103,8 +103,6 @@ def test_near_zero_baseline_bins_are_rejected_as_ill_conditioned():
         ])
 
 
-@pytest.mark.parametrize("magnitude_db", [7000.0, -7000.0])
-
 def test_baseline_near_zero_guard_is_invariant_to_absolute_measurement_scale():
     frequency = np.geomspace(40.0, 16000.0, 32)
     scale = 1e-16
@@ -127,6 +125,7 @@ def test_baseline_near_zero_guard_is_relative_to_baseline_peak():
         ])
 
 
+@pytest.mark.parametrize("magnitude_db", [7000.0, -7000.0])
 def test_rotation_measurement_rejects_unrepresentable_complex_magnitude(magnitude_db):
     frequency = np.geomspace(40.0, 16000.0, 30)
     with pytest.raises(ValueError, match="finite non-zero float64 complex-FRF range"):
