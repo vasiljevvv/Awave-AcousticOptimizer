@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from numbers import Real
 from dataclasses import dataclass
 from typing import Literal
 
@@ -13,6 +14,11 @@ from .delay_sensitivity import DelayBandSensitivity
 
 
 ReliabilityStatus = Literal["supported", "caution", "insufficient_evidence"]
+
+
+def _is_real_number(value: object) -> bool:
+    """Accept real numeric scalars, but never bools or numeric-looking text."""
+    return isinstance(value, Real) and not isinstance(value, (bool, np.bool_))
 
 
 @dataclass(frozen=True)
@@ -107,10 +113,10 @@ def assess_delay_reliability(
         raise ValueError("delay candidates must be finite, increasing and include zero")
 
     try:
-        if any(isinstance(value, (bool, np.bool_)) for value in (
+        if not all(_is_real_number(value) for value in (
             pair_result.delay_resolution_ms, pair_result.delay_correction_ms,
         )):
-            raise ValueError("boolean is not a numeric Delay value")
+            raise ValueError("Delay values must be real numeric scalars")
         resolution = float(pair_result.delay_resolution_ms)
         candidate = float(pair_result.delay_correction_ms)
     except (AttributeError, TypeError, ValueError, OverflowError) as exc:
@@ -127,6 +133,12 @@ def assess_delay_reliability(
     # PairAlignmentResult is a public data object and may be reconstructed or
     # loaded from external data. Validate its internal evidence before use.
     try:
+        if not all(_is_real_number(value) for value in (
+            pair_result.score, pair_result.delay_score_spread,
+            pair_result.nonlocal_delay_margin, pair_result.alternative_delay_ms,
+            pair_result.competing_local_peak_margin,
+        ) if value is not None):
+            raise ValueError("pair diagnostic values must be real numeric scalars")
         score = float(pair_result.score)
         spread = float(pair_result.delay_score_spread)
         overlap_bins = pair_result.overlap_bins
@@ -198,8 +210,8 @@ def assess_delay_reliability(
             pair_result.median_frequency_step_hz,
             pair_result.maximum_frequency_gap_hz,
         )
-        if any(isinstance(value, (bool, np.bool_)) for value in raw_support_values):
-            raise ValueError("boolean is not valid frequency-support evidence")
+        if not all(_is_real_number(value) for value in raw_support_values):
+            raise ValueError("frequency-support evidence must use real numeric scalars")
         support_values = tuple(float(value) for value in raw_support_values)
         support_valid = (
             all(math.isfinite(value) for value in support_values)
@@ -289,8 +301,8 @@ def assess_delay_reliability(
                 band_sensitivity.spread_ms,
                 *band_sensitivity.band_edges_hz,
             )
-            if any(isinstance(value, (bool, np.bool_)) for value in band_values):
-                raise ValueError("boolean is not valid frequency-band evidence")
+            if not all(_is_real_number(value) for value in band_values):
+                raise ValueError("frequency-band evidence must use real numeric scalars")
             band_numeric = tuple(float(value) for value in band_values)
             band_optima = band_numeric[:4]
             measured_band_spread = max(band_optima) - min(band_optima)
@@ -332,8 +344,8 @@ def assess_delay_reliability(
                 robustness.trials_per_noise_level,
                 robustness.seed,
             )
-            if any(isinstance(value, (bool, np.bool_)) for value in robustness_values):
-                raise ValueError("boolean is not valid robustness evidence")
+            if not all(_is_real_number(value) for value in robustness_values):
+                raise ValueError("robustness evidence must use real numeric scalars")
             baseline = float(robustness.baseline_delay_ms)
             refined_delay = float(robustness.refined_grid_delay_ms)
             refinement_raw = float(robustness.grid_refinement_delta_ms)
@@ -358,8 +370,8 @@ def assess_delay_reliability(
                     item.percentile_05_delay_ms, item.percentile_95_delay_ms,
                     item.unique_delay_fraction,
                 )
-                if any(isinstance(value, (bool, np.bool_)) for value in raw_noise_values):
-                    raise ValueError("boolean is not valid phase-noise evidence")
+                if not all(_is_real_number(value) for value in raw_noise_values):
+                    raise ValueError("phase-noise evidence must use real numeric scalars")
                 level, median, p05, p95, unique = tuple(
                     float(value) for value in raw_noise_values
                 )
