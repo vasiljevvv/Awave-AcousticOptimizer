@@ -306,7 +306,14 @@ def optimize_front_joint(
         current_responses, frequency, junctions, float(crossover_multiplier)
     )
     improvement = proposed_group_score - baseline_group_score
-    recommendation_ready = converged and improvement >= minimum_score_improvement
+    changed_from_baseline = any(
+        current_states[index] != baseline_states[index]
+        for index in FRONT_ADJUSTABLE_EMITTERS
+    )
+    recommendation_ready = (
+        converged and changed_from_baseline
+        and improvement >= minimum_score_improvement
+    )
     if not converged:
         explanation = (
             f"Coordinate search reached the {max_iterations}-iteration limit; "
