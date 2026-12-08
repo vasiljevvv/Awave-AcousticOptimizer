@@ -865,6 +865,11 @@ def optimize_pair(
         f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
         multiplier=float(crossover_priority_multiplier),
     )
+    # Keep the true global maximum separate from the selected candidate.
+    # A tolerance-based tie relation is not transitive: comparing each new
+    # score only with the previously selected (possibly slightly lower) score
+    # can chain many sub-tolerance losses into a materially worse result.
+    maximum_score = -1.0
     best_score = -1.0
     best_delay = 0.0
     best_polarity = 0
@@ -902,9 +907,17 @@ def optimize_pair(
                     polarity_deg,
                     rotation_preference,
                 )
-                if (score > best_score + 1e-12
-                        or (abs(score - best_score) <= 1e-12
-                            and (best_preference is None or preference < best_preference))):
+                if score > maximum_score:
+                    maximum_score = score
+                # Only candidates within tolerance of the true global maximum
+                # participate in canonical tie-breaking. Never compare against
+                # the selected candidate's score: that would permit tolerance
+                # chaining as the candidate grid grows.
+                eligible = maximum_score - score <= 1e-12
+                if eligible and (
+                    best_preference is None or preference < best_preference
+                    or maximum_score - best_score > 1e-12
+                ):
                     best_score = score
                     best_delay = float(delay_ms)
                     best_polarity = polarity_deg
