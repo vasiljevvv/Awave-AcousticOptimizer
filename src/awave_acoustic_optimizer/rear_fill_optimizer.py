@@ -10,7 +10,7 @@ import numpy as np
 
 from .alignment import PhaseRotationTransferModel, _log_frequency_weights
 from .front_joint_optimizer import _pair_score
-from .models import A10DEmitterState, FrequencyResponse
+from .models import A10DEmitterState
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
 
 
