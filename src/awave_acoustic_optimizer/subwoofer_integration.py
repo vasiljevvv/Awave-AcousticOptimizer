@@ -187,6 +187,7 @@ def optimize_subwoofer_integration(
             validated=True,
             provenance=phase_rotation_model.provenance,
             validation_evidence=phase_rotation_model.validation_evidence,
+            source_model_sha256=phase_rotation_model.source_model_sha256,
         )
     else:
         effective_model = None
