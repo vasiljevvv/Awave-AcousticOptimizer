@@ -64,11 +64,11 @@ def test_reject_malformed_numeric_rows_instead_of_silently_skipping(payload):
         parse_rew_text(payload)
 
 
-@pytest.mark.parametrize("separator", [",", ";", " ", "\\t"])
+@pytest.mark.parametrize("separator", [",", ";", " ", "\t"])
 def test_import_rew_numeric_columns_with_supported_separators(separator):
-    rows = separator.join(("20", "72", "-170")) + "\\n" + separator.join(
+    rows = separator.join(("20", "72", "-170")) + "\n" + separator.join(
         ("40", "75", "-90")
-    ) + "\\n" + separator.join(("80", "78", "0"))
+    ) + "\n" + separator.join(("80", "78", "0"))
     response = parse_rew_text(rows)
     assert response.has_phase
     assert response.frequency_hz.tolist() == [20.0, 40.0, 80.0]
