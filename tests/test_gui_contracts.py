@@ -102,6 +102,21 @@ def test_gui_pair_optimizer_disables_unvalidated_phase_rotation_control():
     assert "не оптимизировался" in run_block
 
 
+def test_gui_captures_and_passes_frF_fingerprints_for_every_acceptance_path():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert source.count("self.engine.measurement_fingerprint(stage_id)") == 3
+    assert source.count("source_measurement_fingerprints=self.latest_") == 3
+    invalidation = source.split("def _invalidate_pending_optimization_results", 1)[1].split(
+        "def _run_pair_optimization", 1
+    )[0]
+    for token in (
+        "latest_pair_source_measurement_fingerprints = None",
+        "latest_group_source_measurement_fingerprints = None",
+        "latest_rear_source_measurement_fingerprints = None",
+    ):
+        assert token in invalidation
+
+
 def test_gui_invalidates_candidates_when_project_or_measurements_change():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
     attach_block = source.split("def _attach_measurements", 1)[1].split(
