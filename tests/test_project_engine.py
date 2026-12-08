@@ -700,3 +700,54 @@ def test_new_stage_acceptance_requires_verified_fingerprints_by_default():
             ("left", "right"),
             "new acceptance without captured evidence",
         )
+
+
+def test_schema_v2_rejects_missing_required_fingerprint_field():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="accepted",
+    )
+    legacy = json.loads(engine.to_json())
+    legacy["schema_version"] = 2
+    legacy["stage_records"][0].pop("provenance_status")
+    legacy["stage_records"][0].pop("evidence_fingerprints")
+    with pytest.raises(ValueError, match="missing required fields"):
+        ProjectEngine.from_json(json.dumps(legacy))
+
+
+def test_schema_v1_rejects_schema_v2_provenance_fields():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="accepted",
+    )
+    legacy = json.loads(engine.to_json())
+    legacy["schema_version"] = 1
+    legacy["stage_records"][0].pop("provenance_status")
+    with pytest.raises(ValueError, match="unknown fields"):
+        ProjectEngine.from_json(json.dumps(legacy))
+
+
+def test_schema_v2_migration_preserves_verified_fingerprints():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="accepted",
+    )
+    legacy = json.loads(engine.to_json())
+    legacy["schema_version"] = 2
+    legacy["stage_records"][0].pop("provenance_status")
+    restored = ProjectEngine.from_json(json.dumps(legacy))
+    record = restored.snapshot.stage_records[0]
+    assert record.provenance_status == "verified"
+    assert record.evidence_fingerprints == engine.measurement_fingerprint("cdt_pair")
