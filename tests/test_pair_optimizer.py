@@ -62,6 +62,22 @@ def test_pair_optimizer_toggles_polarity_relative_to_current_baseline():
     assert decision.recommendation_ready
 
 
+def test_pair_optimizer_does_not_recommend_unchanged_state_with_zero_threshold():
+    _, measurements = pair_evidence(np.zeros(81), np.zeros(81))
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([0.0]),
+        minimum_score_improvement=0.0,
+    )
+    assert decision.proposed_target_state == decision.baseline_target_state
+    assert decision.improvement == pytest.approx(0.0)
+    assert not decision.recommendation_ready
+
+
 def test_pair_optimizer_does_not_recommend_when_baseline_is_already_optimal():
     f = np.geomspace(100.0, 1000.0, 81)
     _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
