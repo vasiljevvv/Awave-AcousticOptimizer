@@ -807,3 +807,26 @@ def test_project_snapshot_rejects_pending_measurements_out_of_workflow_order():
             engine.snapshot,
             measurement_sets=(cdt_measurements, r6_measurements),
         )
+
+
+def test_stage_acceptance_rejects_text_as_measurement_id_sequence():
+    with pytest.raises(TypeError, match="not text"):
+        StageAcceptance(
+            "cdt_pair", make_states(), make_states(), "measurement-id", "accepted",
+            provenance_status="legacy_unverified",
+        )
+
+
+def test_project_json_load_rejects_textual_measurement_ids_field():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="accepted",
+    )
+    data = json.loads(engine.to_json())
+    data["stage_records"][0]["measurement_ids"] = "measurement-0"
+    with pytest.raises(ValueError, match="measurement_ids must be a JSON array"):
+        ProjectEngine.from_json(json.dumps(data))
