@@ -21,18 +21,26 @@ class DSPProfile:
     phase_rotation_angles_deg: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
+        if not isinstance(self.profile_id, str):
+            raise TypeError("DSP profile_id must be a string")
         if not self.profile_id.strip():
             raise ValueError("DSP profile_id must not be empty")
+        if type(self.supports_phase_rotation) is not bool:
+            raise TypeError("supports_phase_rotation must be a boolean")
+        try:
+            angles = tuple(self.phase_rotation_angles_deg)
+        except TypeError as exc:
+            raise TypeError("phase_rotation_angles_deg must be an iterable of integer settings") from exc
         if self.supports_phase_rotation:
-            if (not self.phase_rotation_angles_deg
-                    or self.phase_rotation_angles_deg[0] != 0
+            if (not angles
+                    or angles[0] != 0
                     or any(type(v) is not int or not 0 <= v <= 360 or v % 6
-                           for v in self.phase_rotation_angles_deg)
-                    or tuple(sorted(set(self.phase_rotation_angles_deg))
-                               ) != self.phase_rotation_angles_deg):
+                           for v in angles)
+                    or tuple(sorted(set(angles))) != angles):
                 raise ValueError("supported Phase Rotation angles must be unique, sorted A10D 6-degree steps")
-        elif self.phase_rotation_angles_deg:
+        elif angles:
             raise ValueError("a DSP without Phase Rotation cannot declare rotation angles")
+        object.__setattr__(self, "phase_rotation_angles_deg", angles)
 
 
 GENERIC_DSP_PROFILE = DSPProfile("generic", False)
