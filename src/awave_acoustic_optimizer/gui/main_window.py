@@ -412,7 +412,9 @@ class MainWindow(QMainWindow):
         self.phase_plot.setMinimumHeight(230)
         self.phase_plot.setLabel("left", "Phase", units="°", **{"color": "#c3d2e1", "font-size": "10pt"})
         self.phase_plot.setLabel("bottom", "Frequency", units="Hz", **{"color": "#c3d2e1", "font-size": "10pt"})
-        for plot in (self.magnitude_plot, self.phase_plot):
+        self._plot_response_data = None
+        self._plot_cursor_lines = {}
+        for plot_name, plot in (("magnitude", self.magnitude_plot), ("phase", self.phase_plot)):
             plot.getAxis("left").setPen("#435367")
             plot.getAxis("bottom").setPen("#435367")
             plot.getAxis("left").setTextPen("#aebfd0")
@@ -421,9 +423,25 @@ class MainWindow(QMainWindow):
             plot.getPlotItem().setClipToView(True)
             plot.getPlotItem().setDownsampling(auto=True, mode="peak")
             plot.setMouseEnabled(x=True, y=True)
+            cursor = pg.InfiniteLine(
+                angle=90, movable=False,
+                pen=pg.mkPen("#75d8e2", width=1, style=Qt.PenStyle.DashLine),
+            )
+            plot.addItem(cursor, ignoreBounds=True)
+            self._plot_cursor_lines[plot_name] = cursor
+            plot.scene().sigMouseMoved.connect(
+                lambda position, source=plot_name: self._on_plot_mouse_moved(position, source)
+            )
         graphs.addWidget(self.magnitude_plot)
         graphs.addWidget(self.phase_plot)
         layout.addLayout(graphs, 2)
+
+        self.plot_cursor_readout = QLabel(
+            "Курсор: наведите на график для чтения ближайшей точки измерения"
+        )
+        self.plot_cursor_readout.setObjectName("CursorReadout")
+        self.plot_cursor_readout.setWordWrap(True)
+        layout.addWidget(self.plot_cursor_readout)
 
         actions = QHBoxLayout()
         attach_button = QPushButton("Проверить и прикрепить набор REW")
@@ -1309,6 +1327,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Отчёт Phase Rotation сохранён: {path}", 7000)
 
     def _plot_response(self, response) -> None:
+        self._plot_response_data = response
         self.magnitude_plot.clear()
         self.phase_plot.clear()
         self.magnitude_plot.plot(
@@ -1324,6 +1343,49 @@ class MainWindow(QMainWindow):
             self.phase_plot.setTitle("Фаза отсутствует — оптимизация заблокирована", color="#d6a85b")
         self.magnitude_plot.setLogMode(x=True, y=False)
         self.phase_plot.setLogMode(x=True, y=False)
+        for name, plot in (("magnitude", self.magnitude_plot), ("phase", self.phase_plot)):
+            cursor = pg.InfiniteLine(
+                angle=90, movable=False,
+                pen=pg.mkPen("#75d8e2", width=1, style=Qt.PenStyle.DashLine),
+            )
+            plot.addItem(cursor, ignoreBounds=True)
+            self._plot_cursor_lines[name] = cursor
+        self.plot_cursor_readout.setText(
+            "Курсор: наведите на график для чтения ближайшей точки измерения"
+        )
+
+    def _on_plot_mouse_moved(self, scene_position, source: str) -> None:
+        response = self._plot_response_data
+        plot = self.magnitude_plot if source == "magnitude" else self.phase_plot
+        if response is None or not plot.sceneBoundingRect().contains(scene_position):
+            return
+        frequencies = np.asarray(response.frequency_hz, dtype=np.float64)
+        magnitudes = np.asarray(response.magnitude_db, dtype=np.float64)
+        if frequencies.size == 0 or magnitudes.size != frequencies.size:
+            return
+        if np.any(~np.isfinite(frequencies)) or np.any(frequencies <= 0):
+            return
+        view_point = plot.getPlotItem().getViewBox().mapSceneToView(scene_position)
+        frequency_at_cursor = float(10.0 ** view_point.x())
+        if not np.isfinite(frequency_at_cursor) or frequency_at_cursor <= 0:
+            return
+        index = int(np.argmin(np.abs(np.log10(frequencies) - np.log10(frequency_at_cursor))))
+        frequency = float(frequencies[index])
+        magnitude = float(magnitudes[index])
+        phase_values = response.phase_deg
+        phase_text = "—"
+        if phase_values is not None and len(phase_values) == frequencies.size:
+            phase = float(phase_values[index])
+            if np.isfinite(phase):
+                phase_text = f"{phase:.2f}°"
+        cursor_x = float(np.log10(frequency))
+        for cursor in self._plot_cursor_lines.values():
+            cursor.setPos(cursor_x)
+        self.plot_cursor_readout.setText(
+            f"Частота: {frequency:.2f} Hz    |    "
+            f"SPL: {magnitude:.2f} dB    |    Фаза: {phase_text}    "
+            f"|    Точка: {index + 1} / {frequencies.size}"
+        )
 
     def _attach_measurements(self) -> None:
         if self.engine is None:
