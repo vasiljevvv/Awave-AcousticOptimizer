@@ -1,7 +1,6 @@
 """Subwoofer-to-front integration with fixed front and protected L/R bass junctions."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -17,6 +16,7 @@ from .alignment import (
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
+from .numeric import nonnegative_real_float
 from .models import A10DAcousticCrossoverSet, A10DEmitterState, FrequencyResponse
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
 from .workflow import CrossoverJunction, CrossoverPair, stage_crossover_junctions
@@ -123,14 +123,20 @@ def optimize_subwoofer_integration(
         raise ValueError("subwoofer candidate states must be unique")
     if any(state.phase_rotation_deg != 0 for state in baseline_states.values()):
         raise ValueError("subwoofer integration measurements and baseline states must use Phase Rotation 0°")
-    for name, value in (
-        ("minimum_score_improvement", minimum_score_improvement),
-        ("pair_floor_tolerance", pair_floor_tolerance),
-        ("crossover_multiplier", crossover_multiplier),
-    ):
-        if (isinstance(value, bool) or not isinstance(value, (int, float))
-                or not math.isfinite(value) or value < 0):
-            raise ValueError(f"{name} must be finite and non-negative")
+    try:
+        minimum_score_improvement = nonnegative_real_float(
+            minimum_score_improvement, "minimum_score_improvement"
+        )
+        pair_floor_tolerance = nonnegative_real_float(
+            pair_floor_tolerance, "pair_floor_tolerance"
+        )
+        crossover_multiplier = nonnegative_real_float(
+            crossover_multiplier, "crossover_multiplier"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "objective thresholds and crossover multiplier must be finite non-negative real numbers"
+        ) from exc
 
     validation = validate_measurement_set(
         measurements, required_emitters=SUB_FRONT_EMITTERS, policy=validation_policy
