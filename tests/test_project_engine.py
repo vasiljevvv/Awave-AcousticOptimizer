@@ -65,6 +65,37 @@ def attach_cdt(engine, *, ids=None):
     )
 
 
+def test_measurement_fingerprint_encodes_array_boundaries_and_phase_presence():
+    from awave_acoustic_optimizer.project_engine import _measurement_fingerprint
+
+    # The old delimiter-free encoding collided:
+    # (6 frequencies + 6 magnitudes, no phase) == (4 frequencies +
+    # 4 magnitudes + 4 phase values) as one concatenated float64 byte stream.
+    values = np.arange(100.0, 1300.0, 100.0)
+    response_without_phase = FrequencyResponse(
+        values[:6], values[6:12], None, source_name="no-phase"
+    )
+    response_with_phase = FrequencyResponse(
+        values[:4], values[4:8], values[8:12], source_name="with-phase"
+    )
+    first = MeasurementEvidence(
+        emitter_index=0,
+        measurement_id="same-emitter-no-phase",
+        response=response_without_phase,
+        timing_reference_id="reference",
+        sample_rate_hz=48000,
+    )
+    second = MeasurementEvidence(
+        emitter_index=0,
+        measurement_id="same-emitter-with-phase",
+        response=response_with_phase,
+        timing_reference_id="reference",
+        sample_rate_hz=48000,
+    )
+
+    assert _measurement_fingerprint(first) != _measurement_fingerprint(second)
+
+
 def test_project_creation_requires_explicit_baseline_confirmation():
     with pytest.raises(ValueError, match="explicitly confirmed"):
         ProjectEngine.create("test", make_states(), make_crossovers(),
