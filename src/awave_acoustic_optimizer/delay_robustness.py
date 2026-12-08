@@ -1,0 +1,151 @@
+"""Deterministic robustness checks for complex-FRF Delay recommendations."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class DelayNoiseLevelResult:
+    """Monte-Carlo Delay distribution for one assumed phase-noise level."""
+
+    phase_noise_rms_deg: float
+    median_delay_ms: float
+    percentile_05_delay_ms: float
+    percentile_95_delay_ms: float
+    unique_delay_fraction: float
+
+
+@dataclass(frozen=True)
+class DelayRobustnessResult:
+    """Sensitivity to phase perturbations and to delay-grid refinement."""
+
+    baseline_delay_ms: float
+    refined_grid_delay_ms: float
+    grid_refinement_delta_ms: float
+    trials_per_noise_level: int
+    seed: int
+    noise_results: tuple[DelayNoiseLevelResult, ...]
+
+
+def _validate_inputs(
+    frequency_hz: np.ndarray,
+    reference_complex: np.ndarray,
+    target_complex: np.ndarray,
+    delay_candidates_ms: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    f = np.asarray(frequency_hz, dtype=np.float64)
+    a = np.asarray(reference_complex, dtype=np.complex128)
+    b = np.asarray(target_complex, dtype=np.complex128)
+    delays = np.asarray(delay_candidates_ms, dtype=np.float64)
+    if (f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f))
+            or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
+        raise ValueError("frequency grid must be finite, positive, increasing and contain at least 3 bins")
+    if a.shape != f.shape or b.shape != f.shape:
+        raise ValueError("complex FRFs must match the frequency grid")
+    if (not np.all(np.isfinite(a.real)) or not np.all(np.isfinite(a.imag))
+            or not np.all(np.isfinite(b.real)) or not np.all(np.isfinite(b.imag))
+            or np.any(np.abs(a) == 0.0) or np.any(np.abs(b) == 0.0)):
+        raise ValueError("complex FRFs must be finite and non-zero")
+    if (delays.ndim != 1 or len(delays) < 2 or not np.all(np.isfinite(delays))
+            or np.any(np.diff(delays) <= 0.0) or not np.any(np.isclose(delays, 0.0))):
+        raise ValueError("Delay candidates must be finite, increasing and include zero")
+    return f, a, b, delays
+
+
+def _best_delay(
+    f: np.ndarray, a: np.ndarray, b: np.ndarray, delays: np.ndarray
+) -> float:
+    x = np.log2(f)
+    weights = np.empty_like(x)
+    weights[0] = 0.5 * (x[1] - x[0])
+    weights[-1] = 0.5 * (x[-1] - x[-2])
+    if len(x) > 2:
+        weights[1:-1] = 0.5 * (x[2:] - x[:-2])
+    denominator = float(np.sum(weights * (np.abs(a) + np.abs(b)) ** 2))
+    if not np.isfinite(denominator) or denominator <= 0.0:
+        raise ValueError("FRFs have no usable energy")
+    best_score = -np.inf
+    best_delay = 0.0
+    for delay in delays:
+        shifted = b * np.exp(-2j * np.pi * f * delay / 1000.0)
+        score = max(
+            float(np.sum(weights * np.abs(a + shifted) ** 2)),
+            float(np.sum(weights * np.abs(a - shifted) ** 2)),
+        ) / denominator
+        if score > best_score + 1e-12 or (
+            abs(score - best_score) <= 1e-12 and abs(float(delay)) < abs(best_delay)
+        ):
+            best_score = score
+            best_delay = float(delay)
+    return best_delay
+
+
+def analyze_delay_robustness(
+    frequency_hz: np.ndarray,
+    reference_complex: np.ndarray,
+    target_complex: np.ndarray,
+    delay_candidates_ms: np.ndarray,
+    *,
+    phase_noise_rms_levels_deg: tuple[float, ...] | list[float] = (0.25, 0.5, 1.0, 2.0),
+    trials_per_level: int = 100,
+    seed: int = 0,
+) -> DelayRobustnessResult:
+    """Estimate Delay sensitivity to phase noise and candidate-grid spacing.
+
+    Independent zero-mean Gaussian phase perturbations are applied to the
+    target FRF at each frequency bin. This is a controlled sensitivity
+    experiment, not a model of every REW/microphone/room error source.
+    The RNG is seeded so identical inputs produce identical results.
+
+    Grid refinement inserts every adjacent candidate midpoint. It reports
+    only the change in the optimum; it does not claim that the refined grid
+    is closer to the physical delay without adequate frequency support.
+    """
+    f, a, b, delays = _validate_inputs(
+        frequency_hz, reference_complex, target_complex, delay_candidates_ms
+    )
+    if type(trials_per_level) is not int or trials_per_level < 10:
+        raise ValueError("trials_per_level must be an integer of at least 10")
+    if type(seed) is not int or seed < 0:
+        raise ValueError("seed must be a non-negative integer")
+    levels = tuple(phase_noise_rms_levels_deg)
+    if (not levels or any(
+        isinstance(level, bool) or not isinstance(level, (int, float))
+        or not np.isfinite(level) or level < 0.0
+        for level in levels
+    )):
+        raise ValueError("phase-noise levels must be finite non-negative numbers")
+    if len(set(float(level) for level in levels)) != len(levels):
+        raise ValueError("phase-noise levels must be unique")
+
+    baseline = _best_delay(f, a, b, delays)
+    refined = np.sort(np.concatenate((delays, 0.5 * (delays[:-1] + delays[1:]))))
+    refined_delay = _best_delay(f, a, b, refined)
+    rng = np.random.default_rng(seed)
+    results = []
+    for level in levels:
+        estimates = np.empty(trials_per_level, dtype=np.float64)
+        sigma_rad = np.deg2rad(float(level))
+        for trial in range(trials_per_level):
+            phase_error = rng.normal(0.0, sigma_rad, size=len(f))
+            noisy_target = b * np.exp(1j * phase_error)
+            estimates[trial] = _best_delay(f, a, noisy_target, delays)
+        unique_fraction = len(np.unique(estimates)) / trials_per_level
+        p05, median, p95 = np.percentile(estimates, (5.0, 50.0, 95.0))
+        results.append(DelayNoiseLevelResult(
+            phase_noise_rms_deg=float(level),
+            median_delay_ms=float(median),
+            percentile_05_delay_ms=float(p05),
+            percentile_95_delay_ms=float(p95),
+            unique_delay_fraction=float(unique_fraction),
+        ))
+    return DelayRobustnessResult(
+        baseline_delay_ms=baseline,
+        refined_grid_delay_ms=refined_delay,
+        grid_refinement_delta_ms=float(refined_delay - baseline),
+        trials_per_noise_level=trials_per_level,
+        seed=seed,
+        noise_results=tuple(results),
+    )
