@@ -386,3 +386,17 @@ def test_independent_validation_runs_require_disjoint_rew_measurement_ids():
 
     with pytest.raises(ValueError, match="disjoint REW measurement IDs"):
         validate_phase_rotation_hardware(first, reused_repeat)
+
+
+
+def test_hardware_model_preserves_measured_360_degree_endpoint_separately():
+    model = validate_phase_rotation_hardware(
+        _run("run-A", "fixed-right-cdt-ref"),
+        _run("run-B", "fixed-right-cdt-ref"),
+    )
+
+    zero = model.relative_response(0)
+    full_turn = model.relative_response(360)
+
+    np.testing.assert_array_equal(zero, np.ones_like(zero))
+    assert np.max(np.abs(full_turn - zero)) > 0.1
