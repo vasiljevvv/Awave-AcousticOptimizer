@@ -271,7 +271,9 @@ def test_hardware_validation_is_invariant_to_absolute_frf_scale(magnitude_db):
     extreme = model.transfer[15, 10]
     assert np.isfinite(extreme.real) and np.isfinite(extreme.imag)
     with np.errstate(over="ignore"):
-        assert np.isinf(np.hypot(extreme.real, extreme.imag))
+        assert np.hypot(extreme.real, extreme.imag) == pytest.approx(
+            10.0 ** (magnitude_db / 20.0), rel=1e-12
+        )
     assert model.validation_evidence.max_complex_nrmse == pytest.approx(0.0)
 
 
@@ -352,6 +354,6 @@ def test_hardware_repeatability_handles_finite_relative_components_with_overflow
     extreme = model.transfer[15, 10]
     assert np.isfinite(extreme.real) and np.isfinite(extreme.imag)
     with np.errstate(over="ignore"):
-        assert np.isinf(np.hypot(extreme.real, extreme.imag))
+        assert np.hypot(extreme.real, extreme.imag) == pytest.approx(1e307, rel=1e-12)
     assert model.validation_evidence.max_complex_nrmse == pytest.approx(0.0)
     assert model.validation_evidence.max_magnitude_delta_rms_db == pytest.approx(0.0)

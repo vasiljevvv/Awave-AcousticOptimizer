@@ -55,6 +55,8 @@ def test_report_tracks_accepted_stage_pending_measurements_and_fixed_states():
     engine.attach_measurements("cdt_pair", {0: measurement(0), 1: measurement(1)})
     engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.25, 180, 0)},
+        source_measurement_ids=("source-0", "source-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
         user_confirmed=True, result_summary="CDT pair accepted after REW review.",
     )
     engine.attach_measurements("r6_pair", {2: measurement(2), 3: measurement(3)})

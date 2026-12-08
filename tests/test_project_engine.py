@@ -57,7 +57,7 @@ def make_engine():
 
 
 def attach_cdt(engine, *, ids=None):
-    ids = ids or {0: "cdt-left", 1: "cdt-right"}
+    ids = ids or {0: "measurement-0", 1: "measurement-1"}
     return engine.attach_measurements(
         "cdt_pair",
         {index: make_measurement(index, measurement_id=ids[index]) for index in (0, 1)},

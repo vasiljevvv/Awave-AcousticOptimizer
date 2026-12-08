@@ -14,6 +14,30 @@ def response(frequency, phase=None):
     return FrequencyResponse(f, np.zeros(len(f)), np.zeros(len(f)) if phase is None else phase)
 
 
+def _validated_evidence(frequency, transfer, emitter_index=2):
+    from awave_acoustic_optimizer.alignment import (
+        PhaseRotationValidationEvidence,
+        _PHASE_ROTATION_VALIDATION_ISSUER,
+        _phase_rotation_model_fingerprint,
+    )
+    angles = tuple(range(0, 361, 6))
+    return PhaseRotationValidationEvidence(
+        run_ids=("prediction-run-1", "prediction-run-2"),
+        emitter_index=emitter_index,
+        reference_emitter_index=1,
+        measured_angles_deg=angles,
+        frequency_bin_count=len(frequency),
+        sample_rate_hz=48000,
+        measurement_ids=tuple(f"prediction-rew-{i}" for i in range(122)),
+        source_model_sha256=_phase_rotation_model_fingerprint(frequency, angles, transfer),
+        max_complex_nrmse=0.0,
+        max_magnitude_delta_rms_db=0.0,
+        max_phase_delta_rms_deg=0.0,
+        conditions_confirmed_by_user=True,
+        _issuer_token=_PHASE_ROTATION_VALIDATION_ISSUER,
+    )
+
+
 def test_delay_prediction_uses_negative_phase_for_positive_delay_delta():
     f = np.array([100.0, 250.0, 1000.0])
     measured = response(f)
@@ -59,7 +83,12 @@ def test_validated_phase_rotation_uses_complex_transfer_ratio():
     angles = tuple(range(0, 361, 6))
     transfer = np.ones((len(angles), len(f)), dtype=complex)
     transfer[angles.index(12)] = np.exp(1j * np.deg2rad(np.linspace(10, 80, len(f))))
-    model = PhaseRotationTransferModel(f, angles, transfer, validated=True)
+    evidence = _validated_evidence(f, transfer)
+    model = PhaseRotationTransferModel(
+        f, angles, transfer, validated=True,
+        provenance="synthetic validation fixture",
+        validation_evidence=evidence,
+    )
     result = predict_emitter_response(
         response(f),
         baseline_state=A10DEmitterState(0.0, 0, 0),

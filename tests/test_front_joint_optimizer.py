@@ -48,7 +48,14 @@ def _synthetic_validation_evidence(emitter_index=2, *, frequency_hz=None, transf
 def front_fixture(phases=None, magnitudes=None):
     f = np.geomspace(80.0, 1200.0, 121)
     phases = phases or {index: np.zeros(len(f)) for index in range(4)}
-    magnitudes = magnitudes or {index: np.zeros(len(f)) for index in range(4)}
+    if magnitudes is None:
+        octave_offset = np.log2(f / 400.0)
+        high_pass = np.minimum(24.0 * octave_offset, 0.0)
+        low_pass = np.minimum(-24.0 * octave_offset, 0.0)
+        magnitudes = {
+            0: high_pass.copy(), 1: high_pass.copy(),
+            2: low_pass.copy(), 3: low_pass.copy(),
+        }
     measurements = {
         index: MeasurementEvidence(
             emitter_index=index,
