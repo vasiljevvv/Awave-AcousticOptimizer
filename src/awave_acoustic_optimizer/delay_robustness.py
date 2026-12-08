@@ -6,6 +6,7 @@ import hashlib
 
 import numpy as np
 
+from .numeric import finite_real_float
 from .alignment import crossover_weighted_log_frequency_weights, delay_phase_transfer
 
 
@@ -162,14 +163,21 @@ def analyze_delay_robustness(
         raise ValueError("phase-noise levels must be unique")
 
     if crossover_priority_hz is not None:
-        crossover_priority_hz = float(crossover_priority_hz)
-        if (not np.isfinite(crossover_priority_hz) or crossover_priority_hz <= 0.0
-                or not f[0] <= crossover_priority_hz <= f[-1]):
+        try:
+            crossover_priority_hz = finite_real_float(
+                crossover_priority_hz, "crossover priority frequency"
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("crossover priority must be a finite positive real number") from exc
+        if crossover_priority_hz <= 0.0 or not f[0] <= crossover_priority_hz <= f[-1]:
             raise ValueError("crossover priority must lie inside the measured frequency support")
-    if (isinstance(crossover_priority_multiplier, bool)
-            or not isinstance(crossover_priority_multiplier, (int, float))
-            or not np.isfinite(crossover_priority_multiplier)
-            or crossover_priority_multiplier < 0.0):
+    try:
+        crossover_priority_multiplier = finite_real_float(
+            crossover_priority_multiplier, "crossover priority multiplier"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("crossover priority multiplier must be finite and non-negative") from exc
+    if crossover_priority_multiplier < 0.0:
         raise ValueError("crossover priority multiplier must be finite and non-negative")
     objective = {
         "crossover_priority_hz": crossover_priority_hz,
