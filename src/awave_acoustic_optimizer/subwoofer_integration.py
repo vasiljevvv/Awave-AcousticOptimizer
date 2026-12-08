@@ -13,6 +13,7 @@ from .alignment import (
     crossover_weighted_log_frequency_weights,
     delay_phase_transfer,
     apply_phase_rotation_transfer,
+    coherent_energy_ratio,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
@@ -74,12 +75,7 @@ def _integration_score(
         frequency_hz, tuple(j.frequency_hz for j in junctions.values()),
         multiplier=crossover_multiplier,
     )
-    combined = front_sum + sub_response
-    denominator = float(np.sum(weights * np.square(np.abs(front_sum) + np.abs(sub_response))))
-    if denominator <= 0.0 or not math.isfinite(denominator):
-        raise ValueError("subwoofer integration has no usable complex response energy")
-    score = float(np.sum(weights * np.square(np.abs(combined))) / denominator)
-    return min(1.0, max(0.0, score))
+    return coherent_energy_ratio((front_sum, sub_response), weights)
 
 
 def optimize_subwoofer_integration(
