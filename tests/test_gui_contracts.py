@@ -193,8 +193,9 @@ def test_gui_exports_phase_rotation_diagnostics_without_creating_a_hardware_mode
     assert "self.rotation_export_markdown_button" in source
     assert 'self._export_phase_rotation_report("json")' in source
     assert 'self._export_phase_rotation_report("markdown")' in source
-    assert "render_phase_rotation_json(self.rotation_report_payload)" in source
-    assert "render_phase_rotation_markdown(self.rotation_report_payload)" in source
+    assert "renderer = render_phase_rotation_json" in source
+    assert "renderer = render_phase_rotation_markdown" in source
+    assert "Path(path).write_text(renderer(self.rotation_report_payload)" in source
     assert "PhaseRotationTransferModel(" not in source
 
 
