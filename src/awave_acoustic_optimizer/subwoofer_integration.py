@@ -7,7 +7,7 @@ from typing import Mapping
 
 import numpy as np
 
-from .alignment import PhaseRotationTransferModel, _log_frequency_weights
+from .alignment import PhaseRotationTransferModel, _log_frequency_weights, crossover_weighted_log_frequency_weights
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DAcousticCrossoverSet, A10DEmitterState, FrequencyResponse
@@ -48,10 +48,10 @@ def _integration_score(
     junctions: Mapping[CrossoverPair, CrossoverJunction],
     crossover_multiplier: float,
 ) -> float:
-    weights = _log_frequency_weights(frequency_hz)
-    for junction in junctions.values():
-        distance = np.log2(frequency_hz / junction.frequency_hz)
-        weights *= 1.0 + crossover_multiplier * np.exp(-0.5 * np.square(distance / 0.5))
+    weights = crossover_weighted_log_frequency_weights(
+        frequency_hz, tuple(j.frequency_hz for j in junctions.values()),
+        multiplier=crossover_multiplier,
+    )
     combined = front_sum + sub_response
     denominator = float(np.sum(weights * np.square(np.abs(front_sum) + np.abs(sub_response))))
     if denominator <= 0.0 or not math.isfinite(denominator):

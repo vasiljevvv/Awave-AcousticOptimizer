@@ -85,6 +85,44 @@ def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
     return weights
 
 
+
+def crossover_weighted_log_frequency_weights(
+    frequency_hz: np.ndarray,
+    crossover_frequencies_hz: tuple[float, ...] | list[float] = (),
+    *,
+    multiplier: float = 8.0,
+    sigma_octaves: float = 0.5,
+) -> np.ndarray:
+    """Build normalized-in-shape log-frequency weights with additive anchors.
+
+    Each declared acoustic junction contributes one Gaussian emphasis term.
+    Contributions are added, not multiplied, so overlapping junctions cannot
+    cause exponential weight amplification as the number of junctions grows.
+    A single anchor preserves the previous single-crossover weighting curve.
+    """
+    f = np.asarray(frequency_hz, dtype=np.float64)
+    if (f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f))
+            or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
+        raise ValueError("frequency grid must be finite, positive and increasing")
+    if (isinstance(multiplier, bool) or not isinstance(multiplier, (int, float))
+            or not math.isfinite(multiplier) or multiplier < 0.0):
+        raise ValueError("crossover multiplier must be finite and non-negative")
+    if (isinstance(sigma_octaves, bool) or not isinstance(sigma_octaves, (int, float))
+            or not math.isfinite(sigma_octaves) or sigma_octaves <= 0.0):
+        raise ValueError("crossover sigma must be finite and positive")
+    anchors = tuple(crossover_frequencies_hz)
+    if any(isinstance(anchor, bool) or not isinstance(anchor, (int, float))
+           or not math.isfinite(anchor) or anchor <= 0.0 for anchor in anchors):
+        raise ValueError("crossover frequencies must be finite and positive")
+    emphasis = np.ones(f.shape, dtype=np.float64)
+    for anchor in anchors:
+        distance = np.log2(f / float(anchor))
+        emphasis += float(multiplier) * np.exp(
+            -0.5 * np.square(distance / float(sigma_octaves))
+        )
+    return _log_frequency_weights(f) * emphasis
+
+
 def optimize_pair(
     reference: FrequencyResponse,
     target: FrequencyResponse,
@@ -169,11 +207,10 @@ def optimize_pair(
     f = f[usable]
     a = h_ref[usable]
     b = h_target[usable]
-    weights = _log_frequency_weights(f)
-    if crossover_priority_hz is not None:
-        octave_distance = np.log2(f / crossover_priority_hz)
-        crossover_emphasis = np.exp(-0.5 * np.square(octave_distance / 0.5))
-        weights = weights * (1.0 + crossover_priority_multiplier * crossover_emphasis)
+    weights = crossover_weighted_log_frequency_weights(
+        f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
+        multiplier=float(crossover_priority_multiplier),
+    )
     denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
     if not math.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("pair overlap has no usable energy")

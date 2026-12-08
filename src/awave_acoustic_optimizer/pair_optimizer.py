@@ -11,6 +11,7 @@ from .alignment import (
     PairAlignmentResult,
     PhaseRotationTransferModel,
     _log_frequency_weights,
+    crossover_weighted_log_frequency_weights,
     optimize_pair,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
@@ -75,10 +76,10 @@ def _unadjusted_pair_score(
     if len(indices) < 3 or np.any(np.diff(indices) != 1):
         raise ValueError("pair baseline needs at least three contiguous non-zero complex FRF bins")
     f, a, b = f[usable], a[usable], b[usable]
-    weights = _log_frequency_weights(f)
-    if crossover_priority_hz is not None:
-        distance = np.log2(f / crossover_priority_hz)
-        weights *= 1.0 + crossover_priority_multiplier * np.exp(-0.5 * np.square(distance / 0.5))
+    weights = crossover_weighted_log_frequency_weights(
+        f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
+        multiplier=float(crossover_priority_multiplier),
+    )
     denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
     if not math.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("pair baseline has no usable energy")
@@ -263,12 +264,10 @@ def optimize_a10d_pair(
         f = reference.frequency_hz
         a = reference.complex_response
         b = target.complex_response
-        weights = _log_frequency_weights(f)
-        if crossover_priority_hz is not None:
-            distance = np.log2(f / crossover_priority_hz)
-            weights *= 1.0 + float(crossover_priority_multiplier) * np.exp(
-                -0.5 * np.square(distance / 0.5)
-            )
+        weights = crossover_weighted_log_frequency_weights(
+            f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
+            multiplier=float(crossover_priority_multiplier),
+        )
         denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
         delayed = b * np.exp(-2j * np.pi * f * alignment.delay_correction_ms / 1000.0)
         polarity_factor = -1.0 if alignment.polarity_deg == 180 else 1.0
