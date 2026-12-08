@@ -13,7 +13,6 @@ from uuid import uuid4
 
 import numpy as np
 
-from .numeric import real_float_array
 from .models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
