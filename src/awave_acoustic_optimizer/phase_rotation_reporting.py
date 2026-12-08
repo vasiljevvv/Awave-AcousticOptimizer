@@ -16,11 +16,16 @@ def build_phase_rotation_report_payload(
     emitter_name: str,
     sample_rate_hz: float,
     magnitude_tolerance_db: float,
+    conditions_confirmed_by_user: bool,
     measurement_sources: Mapping[int, RewMeasurementSummary],
 ) -> dict:
     """Build a compact report without duplicating raw FRF arrays."""
     if not isinstance(report, PhaseRotationIdentification):
         raise TypeError("report must be PhaseRotationIdentification")
+    if type(conditions_confirmed_by_user) is not bool:
+        raise TypeError("conditions_confirmed_by_user must be boolean")
+    if not conditions_confirmed_by_user:
+        raise ValueError("experiment conditions must be explicitly confirmed by the user")
     required_angles = report.measured_angles_deg
     if set(measurement_sources) != set(required_angles):
         raise ValueError("measurement source metadata must match all identified angles")
@@ -72,7 +77,7 @@ def build_phase_rotation_report_payload(
             "timing_reference_id": report.common_timing_reference_id,
             "magnitude_tolerance_rms_db": magnitude_tolerance_db,
             "measured_angles_deg": list(required_angles),
-            "conditions_confirmed_by_user": True,
+            "conditions_confirmed_by_user": conditions_confirmed_by_user,
             "measurement_sources": sources,
         },
         "frequency_grid": {
