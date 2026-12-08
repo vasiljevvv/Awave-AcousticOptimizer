@@ -227,6 +227,7 @@ def optimize_front_joint(
             validated=model.validated,
             provenance=model.provenance,
             validation_evidence=model.validation_evidence,
+            source_model_sha256=model.source_model_sha256,
         )
 
     for index, candidates in candidate_states.items():
