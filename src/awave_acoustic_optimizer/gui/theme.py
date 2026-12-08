@@ -290,4 +290,30 @@ QFrame#FrequencyPlot {
     border: 1px solid #2d4052;
     border-radius: 9px;
 }
+
+/* Package 20: consistent states for secondary controls and menus. */
+QGroupBox { color: #c9d7e5; background: #18222d; border: 1px solid #304355; border-radius: 10px; margin-top: 13px; padding: 14px 10px 10px 10px; font-weight: 700; }
+QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; color: #82d8e2; }
+QRadioButton { color: #dce5ef; spacing: 9px; }
+QRadioButton::indicator { width: 16px; height: 16px; border: 1px solid #536a80; border-radius: 8px; background: #111923; }
+QRadioButton::indicator:checked { border: 5px solid #55c5d5; background: #111923; }
+QRadioButton::indicator:hover { border-color: #62c8d7; }
+QRadioButton:disabled, QCheckBox:disabled { color: #68798d; }
+QTableWidget::item:hover { background: #1d3445; }
+QTableWidget::item:disabled { color: #718398; }
+QMenu { color: #e6edf5; background: #1a2430; border: 1px solid #40566d; padding: 5px; }
+QMenu::item { padding: 7px 24px 7px 12px; border-radius: 5px; }
+QMenu::item:selected { color: #ffffff; background: #28536a; }
+QMenu::separator { height: 1px; background: #344658; margin: 5px 8px; }
+QToolButton { color: #dce6f0; background: #222d3a; border: 1px solid #3a4b5e; border-radius: 7px; padding: 6px 9px; }
+QToolButton:hover { background: #2b3c4d; border-color: #557a94; }
+QToolButton:pressed, QToolButton:checked { color: #ffffff; background: #1a3444; border-color: #4bc4d5; }
+QDialogButtonBox QPushButton { min-width: 88px; }
+QMessageBox { background: #141a22; }
+QMessageBox QLabel { color: #e6edf5; min-width: 280px; }
+QComboBox QAbstractItemView::item { min-height: 28px; padding: 5px 8px; }
+QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button { width: 20px; border: 0; background: #1b2835; }
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background: #29465a; }
+QProgressBar:disabled { color: #718398; background: #151d27; border-color: #293645; }
+QProgressBar::chunk:disabled { background: #394d62; }
 """
