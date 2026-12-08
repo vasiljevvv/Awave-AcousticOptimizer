@@ -1480,12 +1480,13 @@ class MainWindow(QMainWindow):
         selected = self.graph_selector.currentData()
         stage_id = self.measurement_stage.currentData()
         emitter_index = self._plot_emitter_index
-        paired_response = None
-        if (self.graph_compare_button.isChecked() and stage_id
-                and emitter_index is not None and selected != "impulse"):
-            paired_index = self._paired_emitter_index(emitter_index)
-            if paired_index is not None:
-                paired_response = self.drafts.get(stage_id, {}).get(paired_index)
+        comparison_indices = ()
+        comparison_responses = {}
+        comparison_impulses = {}
+        if self.graph_compare_button.isChecked() and stage_id and emitter_index is not None:
+            comparison_indices = self._comparison_emitter_indices(emitter_index)
+            comparison_responses = self.drafts.get(stage_id, {})
+            comparison_impulses = self.impulse_drafts.get(stage_id, {})
 
         if selected == "impulse":
             plot.setLogMode(x=False, y=False)
@@ -1501,11 +1502,35 @@ class MainWindow(QMainWindow):
                     color="#d6a85b",
                 )
             else:
+                plot.addLegend()
                 plot.plot(
                     impulse_response.time_ms, impulse_response.amplitude,
-                    pen=pg.mkPen("#75d8e2", width=1.6),
+                    pen=pg.mkPen("#75d8e2", width=1.8),
+                    name=EMITTER_NAMES[emitter_index] if emitter_index is not None else "Выбранный излучатель",
                 )
+                compatible = bool(self.graph_compare_button.isChecked())
+                for index in comparison_indices:
+                    if index == emitter_index:
+                        continue
+                    candidate = comparison_impulses.get(index)
+                    if candidate is None or not impulse_responses_share_timing(impulse_response, candidate):
+                        compatible = False
+                        break
+                if compatible:
+                    for offset, index in enumerate(comparison_indices):
+                        if index == emitter_index:
+                            continue
+                        candidate = comparison_impulses[index]
+                        plot.plot(
+                            candidate.time_ms, candidate.amplitude,
+                            pen=pg.mkPen("#d6a85b" if offset == 1 else "#8ed6a8",
+                                         width=1.5, style=Qt.PenStyle.DashLine),
+                            name=EMITTER_NAMES[index],
+                        )
+                title = ("Импульсы · фронтальные мидбасы + сабвуфер"
+                         if len(comparison_indices) == 3 else "Импульсы · сравнение L/R")
                 plot.setTitle(
+                    title if compatible else
                     f"Импульсная характеристика · {impulse_response.sample_rate_hz:g} Hz",
                     color="#c3d2e1",
                 )
@@ -1526,14 +1551,23 @@ class MainWindow(QMainWindow):
                     pen=pg.mkPen("#d6a85b", width=2),
                     name=EMITTER_NAMES[emitter_index] if emitter_index is not None else "Выбранный излучатель",
                 )
-                if paired_response is not None and paired_response.phase_deg is not None:
-                    paired_index = self._paired_emitter_index(emitter_index)
-                    plot.plot(
-                        paired_response.frequency_hz, paired_response.phase_deg,
-                        pen=pg.mkPen("#75d8e2", width=1.6, style=Qt.PenStyle.DashLine),
-                        name=EMITTER_NAMES[paired_index],
-                    )
-                plot.setTitle("Фаза · сравнение L/R" if paired_response is not None else "Фаза", color="#c3d2e1")
+                for index in comparison_indices:
+                    if index == emitter_index:
+                        continue
+                    candidate = comparison_responses.get(index)
+                    if candidate is not None and candidate.phase_deg is not None:
+                        plot.plot(
+                            candidate.frequency_hz, candidate.phase_deg,
+                            pen=pg.mkPen("#8ed6a8" if index == 6 else "#75d8e2",
+                                         width=1.5, style=Qt.PenStyle.DashLine),
+                            name=EMITTER_NAMES[index],
+                        )
+                plot.setTitle(
+                    "Фаза · фронтальные мидбасы + сабвуфер"
+                    if len(comparison_indices) == 3 else
+                    "Фаза · сравнение L/R" if comparison_indices else "Фаза",
+                    color="#c3d2e1",
+                )
         else:
             plot.setLogMode(x=True, y=False)
             plot.setLabel("left", "SPL", units="dB", **{
@@ -1548,14 +1582,45 @@ class MainWindow(QMainWindow):
                 pen=pg.mkPen("#55b9d5", width=2),
                 name=EMITTER_NAMES[emitter_index] if emitter_index is not None else "Выбранный излучатель",
             )
-            if paired_response is not None:
-                paired_index = self._paired_emitter_index(emitter_index)
-                plot.plot(
-                    paired_response.frequency_hz, paired_response.magnitude_db,
-                    pen=pg.mkPen("#d6a85b", width=1.6, style=Qt.PenStyle.DashLine),
-                    name=EMITTER_NAMES[paired_index],
+            for index in comparison_indices:
+                if index == emitter_index:
+                    continue
+                candidate = comparison_responses.get(index)
+                if candidate is not None:
+                    plot.plot(
+                        candidate.frequency_hz, candidate.magnitude_db,
+                        pen=pg.mkPen("#8ed6a8" if index == 6 else "#d6a85b",
+                                     width=1.5, style=Qt.PenStyle.DashLine),
+                        name=EMITTER_NAMES[index],
+                    )
+            plot.setTitle(
+                "АЧХ · фронтальные мидбасы + сабвуфер"
+                if len(comparison_indices) == 3 else
+                "АЧХ · сравнение L/R" if comparison_indices else "АЧХ",
+                color="#c3d2e1",
+            )
+            if comparison_indices:
+                paired_response = comparison_responses.get(comparison_indices[1])
+                if paired_response is not None:
+                    try:
+                        metrics = compare_magnitude_responses(response, paired_response)
+                        self.graph_comparison_readout.setText(
+                            f"Расхождение АЧХ L/R: RMS {metrics.rms_db:.2f} dB · "
+                            f"MAE {metrics.mean_absolute_db:.2f} dB · "
+                            f"макс. |Δ| {metrics.peak_absolute_db:.2f} dB "
+                            f"на {metrics.peak_frequency_hz:.1f} Hz · "
+                            f"общая полоса {metrics.lower_frequency_hz:.1f}–"
+                            f"{metrics.upper_frequency_hz:.1f} Hz · "
+                            f"log10(f), {metrics.sample_count} точек"
+                        )
+                    except (TypeError, ValueError):
+                        self.graph_comparison_readout.setText(
+                            "Метрики расхождения АЧХ недоступны: нет общей частотной области."
+                        )
+            else:
+                self.graph_comparison_readout.setText(
+                    "Метрики сравнения появятся при включении сравнения АЧХ."
                 )
-            plot.setTitle("АЧХ · сравнение L/R" if paired_response is not None else "АЧХ", color="#c3d2e1")
 
         self._plot_cursor_line.setVisible(True)
         plot.getPlotItem().autoRange(padding=0.03)
