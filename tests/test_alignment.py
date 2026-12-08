@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 
@@ -514,6 +516,55 @@ def test_pair_result_exposes_frequency_limited_delay_resolution():
     assert result.delay_alias_period_ms is None
     assert result.frequency_step_relative_deviation is not None
 
+
+
+def test_delay_peak_topology_boundary_tolerance_is_ulp_exact():
+    tolerance = 1e-12
+    exact_boundary = np.nextafter(1.0 - tolerance, np.inf)
+    outside_boundary = np.nextafter(1.0 - tolerance, -np.inf)
+
+    assert _delay_peak_topology(
+        np.array([0.0, 1.0, 2.0]), np.array([exact_boundary, 1.0, 0.0])
+    )[0] is True
+    assert _delay_peak_topology(
+        np.array([0.0, 1.0, 2.0]), np.array([outside_boundary, 1.0, 0.0])
+    )[0] is False
+
+
+def test_delay_peak_topology_plateau_segmentation_is_ulp_exact():
+    tolerance = 1e-12
+    inside = np.nextafter(1.0 + tolerance, -np.inf)
+    outside = np.nextafter(1.0 + tolerance, np.inf)
+    delays = np.arange(6.0)
+
+    inside_margin = _delay_peak_topology(
+        delays, np.array([0.0, 1.0, inside, 0.0, 1.0, 0.0])
+    )[2]
+    outside_margin = _delay_peak_topology(
+        delays, np.array([0.0, 1.0, outside, 0.0, 1.0, 0.0])
+    )[2]
+
+    assert inside_margin == 0.0
+    assert outside_margin is not None
+    assert outside_margin > tolerance
+
+
+def test_delay_peak_topology_competing_margin_preserves_float64_boundary():
+    tolerance = 1e-12
+    at_or_inside = np.nextafter(1.0 - tolerance, np.inf)
+    outside = np.nextafter(1.0 - tolerance, -np.inf)
+    delays = np.arange(5.0)
+
+    inside_margin = _delay_peak_topology(
+        delays, np.array([0.0, 1.0, 0.0, at_or_inside, 0.0])
+    )[2]
+    outside_margin = _delay_peak_topology(
+        delays, np.array([0.0, 1.0, 0.0, outside, 0.0])
+    )[2]
+
+    assert inside_margin == pytest.approx(math.fsum((1.0, -at_or_inside)))
+    assert outside_margin == pytest.approx(math.fsum((1.0, -outside)))
+    assert outside_margin > tolerance
 
 
 def test_delay_search_flags_optimum_truncated_at_candidate_boundary():
