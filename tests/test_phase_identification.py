@@ -142,6 +142,18 @@ def test_rotation_measurement_rejects_unresolvable_phase_cycle_count(invalid_pha
         RotationMeasurement(0, frequency, np.zeros(8), phase, "independent-ref")
 
 
+@pytest.mark.parametrize("cycles", [2.0 ** 40, -(2.0 ** 40)])
+def test_rotation_measurement_reduces_large_integer_phase_turns(cycles):
+    frequency = np.geomspace(40.0, 16000.0, 8)
+    phase = np.zeros(8)
+    phase[3] = 360.0 * cycles
+    measurement = RotationMeasurement(
+        0, frequency, np.zeros(8), phase, "independent-ref"
+    )
+    expected = np.ones(8, dtype=np.complex128)
+    assert measurement.complex_response == pytest.approx(expected, abs=1e-12)
+
+
 def test_phase_identification_rejects_boolean_and_text_tolerance():
     frequency = np.geomspace(40.0, 16000.0, 8)
     measurements = [
