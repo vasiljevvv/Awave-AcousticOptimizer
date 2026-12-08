@@ -334,3 +334,37 @@ def test_pair_optimizer_uses_negative_delay_to_cancel_positive_phase_slope():
     assert result.delay_correction_ms == pytest.approx(-physical_delay_ms)
     assert result.score == pytest.approx(1.0, abs=1e-10)
 
+
+
+def test_pair_optimizer_reports_flat_delay_objective_as_ambiguous():
+    frequency = np.geomspace(100.0, 10000.0, 201)
+    flat = response(frequency, np.zeros(len(frequency)))
+    result = optimize_pair(
+        flat, flat,
+        delay_candidates_ms=np.arange(-3.0, 3.01, 0.5),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert result.delay_correction_ms == 0.0
+    assert result.delay_score_spread == pytest.approx(0.0, abs=1e-12)
+    assert result.nonlocal_delay_margin == pytest.approx(0.0, abs=1e-12)
+    assert result.alternative_delay_ms is not None
+    assert abs(result.alternative_delay_ms) >= 1.0
+
+
+def test_pair_optimizer_reports_separated_delay_alternative_for_unique_peak():
+    frequency = np.geomspace(80.0, 12000.0, 501)
+    true_delay_ms = 0.75
+    target = response(
+        frequency,
+        360.0 * frequency * true_delay_ms / 1000.0,
+    )
+    reference = response(frequency, np.zeros(len(frequency)))
+    result = optimize_pair(
+        reference, target,
+        delay_candidates_ms=np.arange(-1.0, 2.01, 0.125),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert result.delay_correction_ms == pytest.approx(-true_delay_ms)
+    assert result.alternative_delay_ms is not None
+    assert result.nonlocal_delay_margin is not None
+    assert result.nonlocal_delay_margin > 0.01
