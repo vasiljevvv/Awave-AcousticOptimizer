@@ -195,6 +195,19 @@ def test_identification_rejects_relative_frf_underflow_to_zero(angle):
         identify_phase_rotation(measurements)
 
 
+
+@pytest.mark.parametrize("attenuation_db", [-320.0, -400.0, -600.0])
+def test_identification_metrics_preserve_deep_relative_attenuation(attenuation_db):
+    frequency = np.geomspace(40.0, 16000.0, 16)
+    baseline = _measurement(0, frequency, np.ones(16, dtype=complex))
+    quiet = _measurement(90, frequency, np.full(16, 10.0 ** (attenuation_db / 20.0), dtype=complex))
+    other = _measurement(180, frequency, np.ones(16, dtype=complex))
+    report = identify_phase_rotation([baseline, quiet, other])
+    diagnostic = next(item for item in report.diagnostics if item.angle_deg == 90)
+    assert diagnostic.magnitude_deviation_rms_db == pytest.approx(abs(attenuation_db), abs=1e-9)
+    assert diagnostic.best_candidate.magnitude_rmse_db == pytest.approx(abs(attenuation_db), abs=1e-6)
+
+
 def test_phase_identification_rejects_boolean_and_text_tolerance():
     frequency = np.geomspace(40.0, 16000.0, 8)
     measurements = [
