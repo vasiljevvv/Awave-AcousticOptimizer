@@ -110,3 +110,14 @@ def test_band_sensitivity_rejects_non_real_frequency_or_delay_arrays(frequency, 
     target = np.ones(len(frequency), dtype=complex)
     with pytest.raises(ValueError, match="real numeric"):
         analyze_delay_band_sensitivity(frequency, reference, target, delays)
+
+
+def test_band_sensitivity_uses_stable_log_weights_for_narrow_frequency_spacing():
+    frequency = 1e12 + np.arange( nine := 9, dtype=float) * 0.000244140625
+    assert np.all(np.diff(frequency) > 0.0)
+    reference = np.ones(nine, dtype=complex)
+    target = np.ones(nine, dtype=complex)
+    result = analyze_delay_band_sensitivity(
+        frequency, reference, target, np.array([0.0, 0.001])
+    )
+    assert np.isfinite(result.full_band_delay_ms)
