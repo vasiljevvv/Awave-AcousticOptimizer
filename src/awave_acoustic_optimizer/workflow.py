@@ -12,6 +12,7 @@ from typing import Mapping
 import numpy as np
 
 from .models import A10DAcousticCrossoverSet, FrequencyResponse
+from .numeric import finite_real_float
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,16 @@ class CrossoverPair:
 
     low_band_emitter: int
     high_band_emitter: int
+
+    def __post_init__(self) -> None:
+        for label, index in (
+            ("low_band_emitter", self.low_band_emitter),
+            ("high_band_emitter", self.high_band_emitter),
+        ):
+            if type(index) is not int or not 0 <= index < 7:
+                raise ValueError(f"{label} must be an integer physical emitter index in range 0..6")
+        if self.low_band_emitter == self.high_band_emitter:
+            raise ValueError("crossover pair must reference two different physical emitters")
 
 
 @dataclass(frozen=True)
@@ -165,13 +176,19 @@ def declared_crossover_hint_hz(
     This is only a search hint. The measured acoustic junction must be found
     from the REW magnitude responses and is never assumed to equal this value.
     """
+    if not isinstance(crossovers, A10DAcousticCrossoverSet):
+        raise TypeError("crossovers must be a complete A10DAcousticCrossoverSet")
+    if not isinstance(pair, CrossoverPair):
+        raise TypeError("pair must be a CrossoverPair")
     low = crossovers.emitters[pair.low_band_emitter].low_pass
     high = crossovers.emitters[pair.high_band_emitter].high_pass
     if low is None or high is None:
         raise ValueError(
             "crossover optimization requires an active low-band LPF and high-band HPF declaration"
         )
-    return float(np.sqrt(low.frequency_hz * high.frequency_hz))
+    # Separate square roots avoid overflow/underflow in low*high while
+    # preserving the geometric mean for the full positive float64 range.
+    return float(np.sqrt(low.frequency_hz) * np.sqrt(high.frequency_hz))
 
 
 @dataclass(frozen=True)
@@ -196,11 +213,18 @@ def find_measured_acoustic_junction(
     in the bounded search region, return None rather than substituting the
     nominal filter frequency.
     """
+    if not isinstance(low_band, FrequencyResponse) or not isinstance(high_band, FrequencyResponse):
+        raise TypeError("crossover inputs must be FrequencyResponse instances")
     if not np.array_equal(low_band.frequency_hz, high_band.frequency_hz):
         raise ValueError("crossover responses must share the same frequency grid")
-    if (not np.isfinite(hint_frequency_hz) or hint_frequency_hz <= 0
-            or not np.isfinite(search_half_width_octaves)
-            or search_half_width_octaves <= 0):
+    try:
+        hint_frequency_hz = finite_real_float(hint_frequency_hz, "junction hint frequency")
+        search_half_width_octaves = finite_real_float(
+            search_half_width_octaves, "junction search half-width"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("junction hint and search width must be finite real numbers") from exc
+    if hint_frequency_hz <= 0.0 or search_half_width_octaves <= 0.0:
         raise ValueError("junction hint and search width must be finite and positive")
 
     f = low_band.frequency_hz
