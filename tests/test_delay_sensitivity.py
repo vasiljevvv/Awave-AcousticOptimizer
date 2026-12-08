@@ -204,3 +204,16 @@ def test_full_band_sensitivity_uses_pair_crossover_objective():
         crossover_priority_multiplier=pair.crossover_priority_multiplier,
     )
     assert sensitivity.full_band_delay_ms == pytest.approx(pair.delay_correction_ms)
+
+
+
+@pytest.mark.parametrize("anchor", [True, "1000"])
+def test_band_sensitivity_rejects_non_real_crossover_anchor(anchor):
+    frequency = np.geomspace(100.0, 10000.0, 9)
+    reference = np.ones(9, dtype=complex)
+    target = np.ones(9, dtype=complex)
+    with pytest.raises(ValueError, match="crossover priority"):
+        analyze_delay_band_sensitivity(
+            frequency, reference, target, np.array([-1.0, 0.0, 1.0]),
+            crossover_priority_hz=anchor,
+        )
