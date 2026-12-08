@@ -137,7 +137,18 @@ def scale_complex_arrays(
     )
     if scale == 0.0:
         return 0.0, tuple(np.zeros(shape, dtype=np.complex128) for _ in items)
-    normalized = tuple(item / scale for item in items)
+    # Subnormal components may underflow during normalization. Suppress
+    # expected NumPy warnings and validate the resulting arrays explicitly.
+    with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+        normalized = tuple(item / scale for item in items)
+    if any(
+        not np.all(np.isfinite(scaled.real))
+        or not np.all(np.isfinite(scaled.imag))
+        for scaled in normalized
+    ):
+        raise ValueError(
+            f"{label} cannot be normalized into finite float64 components"
+        )
     if any(
         np.any((item.real != 0.0) & (scaled.real == 0.0))
         or np.any((item.imag != 0.0) & (scaled.imag == 0.0))
