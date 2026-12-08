@@ -4,6 +4,11 @@ import pytest
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
 
 
+
+from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
+from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
+from awave_acoustic_optimizer.pair_optimizer import _pair_score, optimize_a10d_pair
+from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
 def _synthetic_validation_evidence(emitter_index=2):
     from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
 
@@ -20,11 +25,6 @@ def _synthetic_validation_evidence(emitter_index=2):
         max_phase_delta_rms_deg=0.0,
         conditions_confirmed_by_user=True,
     )
-from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
-from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
-from awave_acoustic_optimizer.pair_optimizer import _pair_score, optimize_a10d_pair
-from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
-
 
 def pair_evidence(reference_phase, target_phase, *, clipped=False):
     f = np.geomspace(100.0, 1000.0, 81)
