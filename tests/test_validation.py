@@ -4,6 +4,7 @@ import pytest
 from awave_acoustic_optimizer.models import FrequencyResponse
 from awave_acoustic_optimizer.validation import (
     MeasurementEvidence,
+    MeasurementValidationReport,
     ValidationPolicy,
     validate_measurement_set,
     compare_measurement_sessions,
@@ -304,3 +305,23 @@ def test_validation_policy_normalizes_numpy_real_thresholds():
 def test_validation_policy_rejects_non_real_threshold_types(kwargs):
     with pytest.raises(ValueError):
         ValidationPolicy(**kwargs)
+
+
+
+@pytest.mark.parametrize("mask", [
+    np.array([0, 1, 1], dtype=int),
+    np.array([0.0, 1.0, 1.0]),
+    np.array([True, False, True], dtype=object),
+])
+def test_validation_report_rejects_non_boolean_common_mask(mask):
+    with pytest.raises(TypeError, match="one-dimensional boolean array"):
+        MeasurementValidationReport(
+            required_emitters=(0, 1),
+            valid=True,
+            issues=(),
+            common_frequency_band_hz=(100.0, 1000.0),
+            common_valid_bin_count=3,
+            common_timing_reference_id="external-ref",
+            reference_drift_spread_ms=0.0,
+            common_valid_mask=mask,
+        )
