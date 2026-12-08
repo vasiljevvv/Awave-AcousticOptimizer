@@ -173,37 +173,85 @@ def assess_delay_reliability(
         blockers.append("Frequency-band sensitivity diagnostics are missing")
         band_spread = None
     else:
-        band_spread = float(band_sensitivity.spread_ms)
-        if not math.isfinite(band_spread) or band_spread < 0.0:
+        band_values = (
+            band_sensitivity.full_band_delay_ms,
+            band_sensitivity.low_band_delay_ms,
+            band_sensitivity.middle_band_delay_ms,
+            band_sensitivity.high_band_delay_ms,
+            band_sensitivity.spread_ms,
+            *band_sensitivity.band_edges_hz,
+        )
+        try:
+            band_numeric = tuple(float(value) for value in band_values)
+            band_valid = (
+                all(math.isfinite(value) for value in band_numeric)
+                and band_numeric[4] >= 0.0
+                and band_numeric[5] > 0.0
+                and band_numeric[6] > band_numeric[5]
+            )
+        except (TypeError, ValueError, OverflowError):
+            band_valid = False
+        if not band_valid:
             blockers.append("Frequency-band sensitivity result is invalid")
-        elif band_spread > resolution * policy.max_band_spread_resolution_factor:
-            cautions.append("Low/middle/high frequency bands prefer materially different Delay values")
-        if abs(float(band_sensitivity.full_band_delay_ms) - candidate) > resolution:
-            blockers.append("Full-band sensitivity optimum disagrees with pair optimizer beyond frequency resolution")
+            band_spread = None
+        else:
+            band_spread = band_numeric[4]
+            if band_spread > resolution * policy.max_band_spread_resolution_factor:
+                cautions.append("Low/middle/high frequency bands prefer materially different Delay values")
+            if abs(band_numeric[0] - candidate) > resolution:
+                blockers.append("Full-band sensitivity optimum disagrees with pair optimizer beyond frequency resolution")
 
     if robustness is None:
         blockers.append("Phase-noise and grid-refinement diagnostics are missing")
         noise_width = None
         refinement_delta = None
     else:
-        if abs(float(robustness.baseline_delay_ms) - candidate) > resolution:
-            blockers.append("Robustness baseline disagrees with pair optimizer beyond frequency resolution")
-        noise_levels = robustness.noise_results
-        if not noise_levels:
-            blockers.append("Robustness result contains no phase-noise trials")
+        try:
+            baseline = float(robustness.baseline_delay_ms)
+            refined_delay = float(robustness.refined_grid_delay_ms)
+            refinement_raw = float(robustness.grid_refinement_delta_ms)
+            noise_levels = tuple(robustness.noise_results)
+            robustness_valid = (
+                math.isfinite(baseline) and math.isfinite(refined_delay)
+                and math.isfinite(refinement_raw)
+                and type(robustness.trials_per_noise_level) is int
+                and robustness.trials_per_noise_level >= 10
+                and type(robustness.seed) is int and robustness.seed >= 0
+                and bool(noise_levels)
+            )
+            for item in noise_levels:
+                level, median, p05, p95, unique = (
+                    float(item.phase_noise_rms_deg), float(item.median_delay_ms),
+                    float(item.percentile_05_delay_ms), float(item.percentile_95_delay_ms),
+                    float(item.unique_delay_fraction),
+                )
+                if not (
+                    all(math.isfinite(v) for v in (level, median, p05, p95, unique))
+                    and level >= 0.0 and p05 <= median <= p95
+                    and 0.0 <= unique <= 1.0
+                ):
+                    robustness_valid = False
+                    break
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            robustness_valid = False
+            noise_levels = ()
+            baseline = refined_delay = refinement_raw = math.nan
+        if not robustness_valid:
+            blockers.append("Phase-noise robustness result is invalid or incomplete")
             noise_width = None
+            refinement_delta = None
         else:
-            worst = max(noise_levels, key=lambda item: item.phase_noise_rms_deg)
+            if abs(baseline - candidate) > resolution:
+                blockers.append("Robustness baseline disagrees with pair optimizer beyond frequency resolution")
+            worst = max(noise_levels, key=lambda item: float(item.phase_noise_rms_deg))
             noise_width = float(worst.percentile_95_delay_ms - worst.percentile_05_delay_ms)
-            if not math.isfinite(noise_width) or noise_width < 0.0:
-                blockers.append("Phase-noise percentile interval is invalid")
-            elif noise_width > resolution * policy.max_noise_interval_resolution_factor:
+            if noise_width > resolution * policy.max_noise_interval_resolution_factor:
                 cautions.append("Delay distribution broadens beyond the configured resolution tolerance under phase noise")
-        refinement_delta = abs(float(robustness.grid_refinement_delta_ms))
-        if not math.isfinite(refinement_delta):
-            blockers.append("Delay-grid refinement diagnostic is invalid")
-        elif refinement_delta > step * policy.max_grid_refinement_step_factor:
-            cautions.append("Recommendation moves materially when the Delay candidate grid is refined")
+            refinement_delta = abs(refinement_raw)
+            if abs((refined_delay - baseline) - refinement_raw) > 1e-9:
+                blockers.append("Delay-grid refinement delta is inconsistent with its reported optima")
+            elif refinement_delta > step * policy.max_grid_refinement_step_factor:
+                cautions.append("Recommendation moves materially when the Delay candidate grid is refined")
 
     if blockers:
         status: ReliabilityStatus = "insufficient_evidence"
