@@ -406,3 +406,23 @@ def test_project_json_load_rejects_missing_required_schema_fields(mutate, label)
 def test_project_json_load_rejects_duplicate_object_keys(payload):
     with pytest.raises(ValueError, match="project payload is not valid JSON"):
         ProjectEngine.from_json(payload)
+
+
+@pytest.mark.parametrize("invalid", [
+    "cdt_pair", {"cdt_pair": True}, None, [""], ["cdt_pair", 1],
+    ["unknown_stage"], ["cdt_pair", "cdt_pair"],
+])
+def test_project_json_load_rejects_invalid_completed_stage_ids(invalid):
+    engine = make_engine()
+    data = json.loads(engine.to_json())
+    data["completed_stage_ids"] = invalid
+    with pytest.raises((TypeError, ValueError)):
+        ProjectEngine.from_json(json.dumps(data))
+
+
+def test_project_json_load_rejects_boolean_schema_version():
+    engine = make_engine()
+    data = json.loads(engine.to_json())
+    data["schema_version"] = True
+    with pytest.raises(ValueError, match="schema version"):
+        ProjectEngine.from_json(json.dumps(data))
