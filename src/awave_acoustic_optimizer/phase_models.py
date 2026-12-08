@@ -94,10 +94,19 @@ def second_order_all_pass(
     # high-frequency polynomial is divided by x^2. The real terms therefore
     # have opposite signs: 1-r^2 below center and r^2-1 above center.
     real_term = np.where(low, 1.0 - squared, squared - 1.0)
+    # Form the ratio without dividing by an arbitrarily small Q. For Q <= 1,
+    # multiply the real term by Q instead; this is algebraically equivalent
+    # and keeps the imaginary term bounded by one. In particular, at f=f0
+    # the exact response remains -1 even for the smallest positive float Q.
+    if q <= 1.0:
+        scaled_real_term = real_term * q
+        scaled_imaginary_term = ratio
+    else:
+        scaled_real_term = real_term
+        scaled_imaginary_term = ratio / q
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-        imaginary_term = ratio / q
-        numerator = real_term - 1j * imaginary_term
-        denominator = real_term + 1j * imaginary_term
+        numerator = scaled_real_term - 1j * scaled_imaginary_term
+        denominator = scaled_real_term + 1j * scaled_imaginary_term
         result = numerator / denominator
     if (not np.all(np.isfinite(result.real))
             or not np.all(np.isfinite(result.imag))):
