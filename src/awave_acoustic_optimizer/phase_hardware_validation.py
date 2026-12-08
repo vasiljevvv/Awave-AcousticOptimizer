@@ -13,6 +13,7 @@ import numpy as np
 
 from .alignment import PhaseRotationTransferModel, PhaseRotationValidationEvidence
 from .phase_identification import RotationMeasurement
+from .numeric import finite_real_float
 
 
 REQUIRED_ANGLES = tuple(range(0, 361, 6))
@@ -25,6 +26,8 @@ class PhaseRotationValidationRun:
     run_id: str
     emitter_index: int
     reference_emitter_index: int
+    sample_rate_hz: float
+    measurement_ids: tuple[str, ...]
     reference_unchanged: bool
     conditions_confirmed_by_user: bool
     measurements: tuple[RotationMeasurement, ...]
@@ -36,6 +39,19 @@ class PhaseRotationValidationRun:
             raise ValueError("validation run must target a non-reference physical emitter")
         if type(self.reference_emitter_index) is not int or self.reference_emitter_index != 1:
             raise ValueError("right CDT emitter 1 must remain the fixed reference")
+        try:
+            sample_rate = finite_real_float(self.sample_rate_hz, "sample_rate_hz")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("validation run sample rate must be a finite positive real number") from exc
+        if sample_rate <= 0.0:
+            raise ValueError("validation run sample rate must be positive")
+        object.__setattr__(self, "sample_rate_hz", sample_rate)
+        measurement_ids = tuple(self.measurement_ids)
+        if (len(measurement_ids) != len(REQUIRED_ANGLES)
+                or any(not isinstance(value, str) or not value.strip() for value in measurement_ids)
+                or len(set(measurement_ids)) != len(measurement_ids)):
+            raise ValueError("each of 61 angles requires a unique non-empty REW measurement ID")
+        object.__setattr__(self, "measurement_ids", measurement_ids)
         if type(self.reference_unchanged) is not bool or not self.reference_unchanged:
             raise ValueError("right CDT reference must be explicitly confirmed unchanged")
         if type(self.conditions_confirmed_by_user) is not bool or not self.conditions_confirmed_by_user:
@@ -91,6 +107,8 @@ def validate_phase_rotation_hardware(
         raise ValueError("validation requires two distinct acquisition runs")
     if first_run.emitter_index != repeat_run.emitter_index:
         raise ValueError("both runs must measure the same physical emitter")
+    if first_run.sample_rate_hz != repeat_run.sample_rate_hz:
+        raise ValueError("independent runs must use the same sample rate")
     first_ref = first_run.measurements[0].timing_reference_id
     repeat_ref = repeat_run.measurements[0].timing_reference_id
     if first_ref == repeat_ref:
@@ -148,6 +166,8 @@ def validate_phase_rotation_hardware(
         reference_emitter_index=1,
         measured_angles_deg=REQUIRED_ANGLES,
         frequency_bin_count=len(f),
+        sample_rate_hz=first_run.sample_rate_hz,
+        measurement_ids=first_run.measurement_ids + repeat_run.measurement_ids,
         max_complex_nrmse=max_complex,
         max_magnitude_delta_rms_db=max_magnitude,
         max_phase_delta_rms_deg=max_phase,
