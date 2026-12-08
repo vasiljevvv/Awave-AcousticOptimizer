@@ -81,6 +81,11 @@ class PhaseRotationValidationRun:
         timing_ids = {item.timing_reference_id for item in items}
         if len(timing_ids) != 1:
             raise ValueError("all measurements in one run must share one timing reference")
+        timing_reference_id = next(iter(timing_ids))
+        if timing_reference_id in measurement_ids:
+            raise ValueError(
+                "fixed timing-reference measurement ID must be distinct from the 61 emitter measurement IDs"
+            )
         grid = items[0].frequency_hz
         require_below_nyquist(grid, sample_rate, "Phase Rotation validation frequency grid")
         if any(not np.array_equal(item.frequency_hz, grid) for item in items[1:]):
