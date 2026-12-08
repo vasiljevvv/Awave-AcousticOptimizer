@@ -135,7 +135,8 @@ def validate_phase_rotation_hardware(
         complex_errors.append(numerator / denominator)
         magnitude_delta = 20.0 * np.log10(np.abs(measured)) - 20.0 * np.log10(np.abs(reference))
         magnitude_errors.append(float(np.sqrt(np.sum(weights * np.square(magnitude_delta)))))
-        phase_delta = np.angle(measured * np.conj(reference), deg=True)
+        phase_delta = np.angle(measured, deg=True) - np.angle(reference, deg=True)
+        phase_delta = np.remainder(phase_delta + 180.0, 360.0) - 180.0
         phase_errors.append(float(np.sqrt(np.sum(weights * np.square(phase_delta)))))
 
     max_complex = max(complex_errors)
