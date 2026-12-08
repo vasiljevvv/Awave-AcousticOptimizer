@@ -39,8 +39,15 @@ class StageMeasurementSet:
     validation_policy: ValidationPolicy
 
     def __post_init__(self) -> None:
+        if not isinstance(self.stage_id, str):
+            raise TypeError("stage_id must be a string")
         get_stage(self.stage_id)
-        if any(not isinstance(item, MeasurementEvidence) for item in self.measurements):
+        try:
+            measurements = tuple(self.measurements)
+        except TypeError as exc:
+            raise TypeError("stage measurements must be an iterable") from exc
+        object.__setattr__(self, "measurements", measurements)
+        if any(not isinstance(item, MeasurementEvidence) for item in measurements):
             raise TypeError("stage measurements must be MeasurementEvidence instances")
         indices = tuple(item.emitter_index for item in self.measurements)
         if not self.measurements or len(set(indices)) != len(indices):
@@ -61,13 +68,26 @@ class StageAcceptance:
     user_confirmed: bool = True
 
     def __post_init__(self) -> None:
+        if not isinstance(self.stage_id, str):
+            raise TypeError("stage_id must be a string")
         get_stage(self.stage_id)
-        if len(self.before_states) != 7 or len(self.after_states) != 7:
+        try:
+            before_states = tuple(self.before_states)
+            after_states = tuple(self.after_states)
+            measurement_ids = tuple(self.measurement_ids)
+        except TypeError as exc:
+            raise TypeError("stage acceptance states and measurement IDs must be iterable") from exc
+        object.__setattr__(self, "before_states", before_states)
+        object.__setattr__(self, "after_states", after_states)
+        object.__setattr__(self, "measurement_ids", measurement_ids)
+        if len(before_states) != 7 or len(after_states) != 7:
             raise ValueError("stage acceptance must preserve all seven physical-emitter states")
-        if any(not isinstance(state, A10DEmitterState) for state in (*self.before_states, *self.after_states)):
+        if any(not isinstance(state, A10DEmitterState) for state in (*before_states, *after_states)):
             raise TypeError("stage acceptance states must be A10DEmitterState instances")
-        if not self.measurement_ids or len(set(self.measurement_ids)) != len(self.measurement_ids):
-            raise ValueError("stage acceptance must reference unique source measurement IDs")
+        if (not measurement_ids
+                or any(not isinstance(item, str) or not item.strip() for item in measurement_ids)
+                or len(set(measurement_ids)) != len(measurement_ids)):
+            raise ValueError("stage acceptance must reference unique non-empty source measurement IDs")
         if not isinstance(self.result_summary, str) or not self.result_summary.strip():
             raise ValueError("result_summary must not be empty")
         if self.user_confirmed is not True:
@@ -88,10 +108,20 @@ class ProjectSnapshot:
     schema_version: int = PROJECT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
+        for field_name in (
+            "initial_states", "current_states", "measurement_sets", "stage_records"
+        ):
+            try:
+                normalized = tuple(getattr(self, field_name))
+            except TypeError as exc:
+                raise TypeError(f"{field_name} must be an iterable") from exc
+            object.__setattr__(self, field_name, normalized)
         if not isinstance(self.project_id, str) or not self.project_id.strip():
             raise ValueError("project_id must not be empty")
         if not isinstance(self.project_name, str) or not self.project_name.strip():
             raise ValueError("project_name must not be empty")
+        if not isinstance(self.dsp_profile_id, str):
+            raise TypeError("dsp_profile_id must be a string")
         if self.dsp_profile_id != SUPPORTED_DSP_PROFILE:
             raise ValueError(f"unsupported DSP profile: {self.dsp_profile_id!r}")
         if (type(self.schema_version) is not int
@@ -107,6 +137,10 @@ class ProjectSnapshot:
             raise TypeError("project requires a complete A10DAcousticCrossoverSet")
         if not isinstance(self.progress, AlignmentProgress):
             raise TypeError("progress must be AlignmentProgress")
+        if any(not isinstance(item, StageMeasurementSet) for item in self.measurement_sets):
+            raise TypeError("measurement_sets must contain StageMeasurementSet instances")
+        if any(not isinstance(item, StageAcceptance) for item in self.stage_records):
+            raise TypeError("stage_records must contain StageAcceptance instances")
         measurement_stage_ids = tuple(item.stage_id for item in self.measurement_sets)
         if len(set(measurement_stage_ids)) != len(measurement_stage_ids):
             raise ValueError("only one active measurement set may be stored per stage")
