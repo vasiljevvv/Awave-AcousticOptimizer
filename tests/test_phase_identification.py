@@ -100,3 +100,13 @@ def test_near_zero_baseline_bins_are_rejected_as_ill_conditioned():
             _measurement(90, f, first_order_all_pass(f, 850.0)),
             _measurement(180, f, second_order_all_pass(f, 1800.0, 0.8)),
         ])
+
+
+@pytest.mark.parametrize("magnitude_db", [7000.0, -7000.0])
+def test_rotation_measurement_rejects_unrepresentable_complex_magnitude(magnitude_db):
+    frequency = np.geomspace(40.0, 16000.0, 30)
+    with pytest.raises(ValueError, match="finite non-zero float64 complex-FRF range"):
+        RotationMeasurement(
+            0, frequency, np.full(len(frequency), magnitude_db),
+            np.zeros(len(frequency)), "independent-ref",
+        )
