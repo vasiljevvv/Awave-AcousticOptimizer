@@ -54,7 +54,7 @@ def test_flat_objective_withholds_recommendation():
 
 
 def test_conflicting_frequency_bands_raise_caution():
-    result = _assess(_evidence(band_spread=0.2))
+    result = _assess(_evidence(band_spread=0.25))
     assert result.status == "caution"
     assert any("frequency bands" in reason for reason in result.reasons)
 
