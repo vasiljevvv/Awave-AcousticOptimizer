@@ -140,3 +140,15 @@ def test_predicted_response_arrays_are_immutable():
     )
     with pytest.raises(ValueError):
         result.complex_response[0] = 2.0
+
+
+
+def test_prediction_rejects_unresolvable_delay_phase_advance():
+    f = np.array([1e19, 1.1e19, 1.2e19])
+    measured = response(f)
+    with pytest.raises(ValueError, match="unresolvable float64 phase advance"):
+        predict_emitter_response(
+            measured,
+            baseline_state=A10DEmitterState(0.0, 0, 0),
+            proposed_state=A10DEmitterState(15.0, 0, 0),
+        )
