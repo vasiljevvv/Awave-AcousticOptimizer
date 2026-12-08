@@ -251,6 +251,28 @@ def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
 
 
 
+def _log2_frequency_ratio(frequency_hz: np.ndarray, anchor_hz: float) -> np.ndarray:
+    """Compute log2(frequency / anchor) without ratio overflow or close-bin cancellation."""
+    f = np.asarray(frequency_hz, dtype=np.float64)
+    result = np.empty_like(f)
+    above = f >= anchor_hz
+    relative = np.empty_like(f)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        relative[above] = (f[above] - anchor_hz) / anchor_hz
+        relative[~above] = (anchor_hz - f[~above]) / f[~above]
+    finite = np.isfinite(relative)
+    above_finite = above & finite
+    below_finite = ~above & finite
+    result[above_finite] = np.log1p(relative[above_finite]) / math.log(2.0)
+    result[below_finite] = -np.log1p(relative[below_finite]) / math.log(2.0)
+    fallback = ~finite
+    if np.any(fallback):
+        result[fallback] = np.log2(f[fallback]) - math.log2(anchor_hz)
+    if not np.all(np.isfinite(result)):
+        raise ValueError("log-frequency anchor distance is not numerically representable")
+    return result
+
+
 def crossover_weighted_log_frequency_weights(
     frequency_hz: np.ndarray,
     crossover_frequencies_hz: tuple[float, ...] | list[float] = (),
@@ -289,7 +311,7 @@ def crossover_weighted_log_frequency_weights(
     else:
         gaussian_sum = np.zeros(f.shape, dtype=np.float64)
         for anchor in anchors:
-            distance = np.log2(f / float(anchor))
+            distance = _log2_frequency_ratio(f, float(anchor))
             gaussian_sum += np.exp(
                 -0.5 * np.square(distance / float(sigma_octaves))
             )
