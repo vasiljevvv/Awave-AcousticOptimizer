@@ -335,3 +335,45 @@ def test_subwoofer_pair_floors_use_each_measured_junction_anchor():
              measurements[pair[1]].response.complex_response), weights
         )
         assert result.baseline_pair_scores[pair] == pytest.approx(expected)
+
+
+
+def test_subwoofer_tie_tolerance_cannot_chain_below_global_maximum(monkeypatch):
+    import awave_acoustic_optimizer.subwoofer_integration as integration
+
+    _, measurements, crossovers, states, _ = sub_fixture()
+    baseline = A10DEmitterState(10.0, 0, 0)
+    states[6] = baseline
+    candidates = (
+        A10DEmitterState(8.0, 0, 0),
+        A10DEmitterState(9.0, 0, 0),
+        A10DEmitterState(9.5, 0, 0),
+        baseline,
+    )
+    scores = iter([
+        0.5,
+        0.8,
+        0.8 - 0.9e-12,
+        0.8 - 1.8e-12,
+        0.5,
+    ])
+    monkeypatch.setattr(
+        integration, "_integration_score", lambda *args, **kwargs: next(scores)
+    )
+    monkeypatch.setattr(integration, "_pair_score", lambda *args, **kwargs: 0.5)
+    monkeypatch.setattr(
+        integration, "delay_phase_transfer",
+        lambda frequency, delay: np.ones(len(frequency), dtype=complex),
+    )
+
+    result = optimize_subwoofer_integration(
+        measurements=measurements,
+        baseline_states=states,
+        candidate_states=candidates,
+        crossovers=crossovers,
+    )
+
+    # The 9.5 ms candidate is only 1.8e-12 below the true maximum,
+    # despite being within 0.9e-12 of the previously selected 9 ms candidate.
+    assert result.proposed_states[6] == candidates[1]
+    assert result.proposed_integration_score == pytest.approx(0.8 - 0.9e-12)
