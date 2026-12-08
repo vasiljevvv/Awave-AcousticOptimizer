@@ -481,7 +481,7 @@ def optimize_pair(
             or np.any(np.diff(delays) <= 0.0)):
         raise ValueError("delay candidates must be finite and strictly increasing")
     if not np.any(delays == 0.0):
-        raise ValueError("delay candidate grid must contain an exact zero baseline")
+        raise ValueError("delay candidate grid must include an exact zero baseline")
     if crossover_priority_hz is not None:
         try:
             crossover_priority_hz = finite_real_float(
