@@ -561,6 +561,12 @@ class MainWindow(QMainWindow):
         self.rotation_timing_reference.setPlaceholderText("Одинаковый ID для всех пяти измерений")
         timing_row.addWidget(self.rotation_timing_reference, 1)
         layout.addLayout(timing_row)
+        tolerance_row = QHBoxLayout()
+        tolerance_row.addWidget(QLabel("Допуск изменения magnitude RMS, dB:"))
+        self.rotation_magnitude_tolerance = QLineEdit()
+        self.rotation_magnitude_tolerance.setPlaceholderText("Введите допустимый уровень")
+        tolerance_row.addWidget(self.rotation_magnitude_tolerance)
+        layout.addLayout(tolerance_row)
 
         self.rotation_table = QTableWidget(5, 3)
         self.rotation_table.setHorizontalHeaderLabels([
@@ -898,35 +904,42 @@ class MainWindow(QMainWindow):
                 "Подтвердите, что между измерениями менялась только Phase Rotation.",
             )
             return
-        sample_rates = {
-            sample_rate for _, sample_rate, _ in self.rotation_drafts.values()
-            if sample_rate is not None
-        }
-        if len(sample_rates) > 1:
+        sample_rates = [
+            sample_rate for _, sample_rate, _ in
+            (self.rotation_drafts[angle] for angle in required_angles)
+        ]
+        if any(sample_rate is None for sample_rate in sample_rates) or len(set(sample_rates)) != 1:
             QMessageBox.warning(
                 self, "Несовпадение sample rate",
-                "Пять измерений должны иметь одинаковую частоту дискретизации.",
+                "REW должен предоставить одинаковую частоту дискретизации для всех пяти измерений.",
             )
             return
         try:
-            measurements = [
-                RotationMeasurement(
-                    angle_deg=angle,
-                    frequency_hz=self.rotation_drafts[angle][0].frequency_hz,
-                    magnitude_db=self.rotation_drafts[angle][0].magnitude_db,
-                    phase_deg=self.rotation_drafts[angle][0].phase_deg,
-                    timing_reference_id=timing_id,
-                )
-                for angle in required_angles
-            ]
-            if any(item.phase_deg is None for item in (self.rotation_drafts[a][0] for a in required_angles)):
+            tolerance = float(self.rotation_magnitude_tolerance.text().replace(",", "."))
+            if not np.isfinite(tolerance) or tolerance < 0:
+                raise ValueError("Допуск magnitude RMS должен быть конечным и неотрицательным.")
+            responses = [self.rotation_drafts[angle][0] for angle in required_angles]
+            if any(response.phase_deg is None for response in responses):
                 raise ValueError("Все пять измерений должны содержать фазу.")
-            if len(measurements[0].frequency_hz) > 5000:
+            if len(responses[0].frequency_hz) > 5000:
                 raise ValueError(
                     "Частотная сетка содержит более 5000 точек. "
                     "Экспортируйте из REW несглаженные данные с меньшей плотностью PPO."
                 )
-            report = identify_phase_rotation(measurements)
+            measurements = [
+                RotationMeasurement(
+                    angle_deg=angle,
+                    frequency_hz=response.frequency_hz,
+                    magnitude_db=response.magnitude_db,
+                    phase_deg=response.phase_deg,
+                    timing_reference_id=timing_id,
+                )
+                for angle, response in zip(required_angles, responses)
+            ]
+            report = identify_phase_rotation(
+                measurements,
+                maximum_magnitude_deviation_rms_db=tolerance,
+            )
         except (TypeError, ValueError, OverflowError) as exc:
             QMessageBox.warning(self, "Идентификация Phase Rotation", str(exc))
             return
