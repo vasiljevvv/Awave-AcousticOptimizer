@@ -297,6 +297,7 @@ def optimize_front_joint(
             best_score = _group_score(
                 current_responses, frequency, junctions, float(crossover_multiplier)
             )
+            maximum_score = best_score
             for candidate in candidate_states[emitter_index]:
                 trial_responses = dict(current_responses)
                 trial_responses[emitter_index] = adjusted_response(emitter_index, candidate)
@@ -321,9 +322,13 @@ def optimize_front_joint(
                 best_preference = _state_change_preference(
                     best_state, baseline_states[emitter_index]
                 )
-                if (score > best_score + 1e-12
-                        or (abs(score - best_score) <= 1e-12
-                            and candidate_preference < best_preference)):
+                if score > maximum_score:
+                    maximum_score = score
+                # Tie eligibility is measured against the true maximum for
+                # this coordinate search, never against a moving selected score.
+                if (maximum_score - score <= 1e-12
+                        and (maximum_score - best_score > 1e-12
+                             or candidate_preference < best_preference)):
                     best_score = score
                     best_state = candidate
             if best_state != current_states[emitter_index]:
