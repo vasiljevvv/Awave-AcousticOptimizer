@@ -3,6 +3,7 @@ import pytest
 
 from awave_acoustic_optimizer.alignment import (
     PhaseRotationTransferModel,
+    apply_phase_rotation_transfer,
     _delay_frequency_diagnostics,
     _frequency_support_diagnostics,
     optimize_pair,
@@ -608,3 +609,32 @@ def test_delay_phase_transfer_rejects_overflow_and_lost_fractional_cycles(
 
     with pytest.raises(ValueError, match="unresolvable float64 phase advance"):
         delay_phase_transfer(frequency, delay_ms)
+
+
+@pytest.mark.parametrize(
+    "source_level, rotation_level",
+    [(1e308, 1e308), (1e-308, 1e-308)],
+)
+def test_phase_rotation_application_rejects_overflow_and_underflow(
+    source_level, rotation_level
+):
+    frequency = np.array([100.0, 200.0, 400.0])
+    angles = (0, 6)
+    transfer = np.ones((2, 3), dtype=complex)
+    transfer[1] = rotation_level
+    model = PhaseRotationTransferModel(frequency, angles, transfer)
+    source = np.full(3, source_level, dtype=complex)
+    with pytest.raises(ValueError, match="Phase Rotation application is not numerically representable"):
+        apply_phase_rotation_transfer(source, model, 6)
+
+
+def test_phase_rotation_application_preserves_complex_response():
+    frequency = np.array([100.0, 200.0, 400.0])
+    angles = (0, 6)
+    rotation = np.exp(1j * np.deg2rad([10.0, 20.0, 30.0]))
+    model = PhaseRotationTransferModel(
+        frequency, angles, np.vstack([np.ones(3), rotation])
+    )
+    source = np.array([1.0 + 1j, 2.0 - 1j, -0.5 + 0.25j])
+    result = apply_phase_rotation_transfer(source, model, 6)
+    np.testing.assert_allclose(result, source * rotation)
