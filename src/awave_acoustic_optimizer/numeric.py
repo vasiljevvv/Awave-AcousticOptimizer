@@ -76,3 +76,23 @@ def complex_float_array(values: object, label: str) -> np.ndarray:
             return raw.astype(np.complex128, copy=True)
     except (OverflowError, TypeError, ValueError) as exc:
         raise ValueError(f"{label} cannot be represented as complex128") from exc
+
+
+def require_below_nyquist(
+    frequency_hz: np.ndarray, sample_rate_hz: float, label: str = "frequency grid"
+) -> None:
+    """Reject frequency samples materially above the acquisition Nyquist limit."""
+    frequency = np.asarray(frequency_hz, dtype=np.float64)
+    nyquist_hz = float(sample_rate_hz) * 0.5
+    # A tiny relative allowance accommodates decimal serialization/rounding at
+    # an exact Nyquist endpoint; it is not permission to extend the measured band.
+    maximum_hz = nyquist_hz * (1.0 + 1e-9)
+    if frequency.ndim != 1 or len(frequency) == 0:
+        raise ValueError(f"{label} must be a non-empty one-dimensional array")
+    if not math.isfinite(nyquist_hz) or not math.isfinite(maximum_hz):
+        raise ValueError("sample-rate Nyquist limit is not representable")
+    if float(frequency[-1]) > maximum_hz:
+        raise ValueError(
+            f"{label} upper frequency {frequency[-1]:g} Hz exceeds "
+            f"the Nyquist limit {nyquist_hz:g} Hz for {sample_rate_hz:g} Hz sampling"
+        )
