@@ -527,3 +527,20 @@ def test_validation_report_cannot_qualify_without_common_bins_and_timing_referen
 def test_comparable_session_report_requires_at_least_one_common_emitter():
     with pytest.raises(ValueError, match="at least one common emitter"):
         SessionComparisonReport(True, (), ())
+
+
+
+def test_session_comparison_blocks_when_both_sessions_are_magnitude_only():
+    reference = {0: evidence(0, phase=False)}
+    candidate = {
+        0: MeasurementEvidence(
+            emitter_index=0,
+            measurement_id="session-b-0",
+            response=evidence(0, phase=False).response,
+            timing_reference_id="ref-A",
+            sample_rate_hz=48000,
+        )
+    }
+    report = compare_measurement_sessions(reference, candidate)
+    assert not report.comparable
+    assert "session_phase_missing" in {issue.code for issue in report.errors}
