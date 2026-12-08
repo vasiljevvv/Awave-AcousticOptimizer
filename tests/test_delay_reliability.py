@@ -730,7 +730,10 @@ def test_fine_delay_grid_accepts_distinct_exact_nonlocal_alternative():
         delay_resolution_ms=1e-11, delay_alias_period_ms=None,
         delay_local_peak_count=1, frequency_span_octaves=6.0,
         median_frequency_step_hz=20.0, maximum_frequency_gap_hz=20.0,
-        maximum_gap_to_median_ratio=1.0, bins_per_octave=80.0,
+        maximum_gap_to_median_ratio=1.0,
+        median_log_frequency_step_octaves=6.0 / 500.0,
+        maximum_log_frequency_gap_octaves=6.0 / 500.0,
+        bins_per_octave=80.0,
     )
     band = DelayBandSensitivity(
         0.75, 0.75, 0.75, 0.75, 0.0, (300.0, 1500.0)
