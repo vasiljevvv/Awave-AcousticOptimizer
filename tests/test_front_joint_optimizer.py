@@ -3,8 +3,6 @@ import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
 
-
-
 from awave_acoustic_optimizer.front_joint_optimizer import _group_score, _pair_score, optimize_front_joint
 from awave_acoustic_optimizer.models import (
     A10DAcousticCrossoverSet,
