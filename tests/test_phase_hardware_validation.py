@@ -1,0 +1,113 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+from awave_acoustic_optimizer.phase_hardware_validation import (
+    REQUIRED_ANGLES,
+    PhaseRotationValidationRun,
+    validate_phase_rotation_hardware,
+)
+from awave_acoustic_optimizer.phase_identification import RotationMeasurement
+
+
+def _run(run_id, timing_reference_id, *, perturb_angle=None, perturb_phase_deg=0.0):
+    frequency = np.geomspace(40.0, 16000.0, 24)
+    measurements = []
+    for angle in REQUIRED_ANGLES:
+        phase = angle * frequency / (frequency + 1000.0)
+        if angle == perturb_angle:
+            phase = phase + perturb_phase_deg
+        measurements.append(RotationMeasurement(
+            angle_deg=angle,
+            frequency_hz=frequency,
+            magnitude_db=np.zeros(len(frequency)),
+            phase_deg=phase,
+            timing_reference_id=timing_reference_id,
+        ))
+    return PhaseRotationValidationRun(
+        run_id=run_id,
+        emitter_index=2,
+        reference_emitter_index=1,
+        reference_unchanged=True,
+        conditions_confirmed_by_user=True,
+        measurements=tuple(measurements),
+    )
+
+
+def test_two_complete_independent_runs_create_validated_model():
+    first = _run("run-A", "timing-A")
+    repeat = _run("run-B", "timing-B")
+    model = validate_phase_rotation_hardware(first, repeat)
+
+    assert model.validated
+    assert model.validation_evidence is not None
+    assert model.angles_deg == REQUIRED_ANGLES
+    assert model.validation_evidence.run_ids == ("run-A", "run-B")
+    assert model.validation_evidence.emitter_index == 2
+    assert model.validation_evidence.reference_emitter_index == 1
+    assert model.validation_evidence.max_complex_nrmse == pytest.approx(0.0)
+    assert model.relative_response(0) == pytest.approx(np.ones(24, dtype=complex))
+
+
+def test_repeat_run_is_independent_holdout_and_bad_repeatability_is_rejected():
+    first = _run("run-A", "timing-A")
+    repeat = _run("run-B", "timing-B", perturb_angle=180, perturb_phase_deg=35.0)
+    with pytest.raises(ValueError, match="repeatability"):
+        validate_phase_rotation_hardware(first, repeat)
+
+
+def test_validation_rejects_same_run_id_or_same_timing_reference():
+    first = _run("run-A", "timing-A")
+    with pytest.raises(ValueError, match="distinct acquisition runs"):
+        validate_phase_rotation_hardware(first, _run("run-A", "timing-B"))
+    with pytest.raises(ValueError, match="independent timing-reference"):
+        validate_phase_rotation_hardware(first, _run("run-B", "timing-A"))
+
+
+def test_validation_rejects_missing_angles_and_wrong_fixed_reference():
+    first = _run("run-A", "timing-A")
+    incomplete = PhaseRotationValidationRun(
+        run_id="run-B",
+        emitter_index=2,
+        reference_emitter_index=1,
+        reference_unchanged=True,
+        conditions_confirmed_by_user=True,
+        measurements=first.measurements[:-1],
+    )
+    with pytest.raises(ValueError, match="exactly 61"):
+        validate_phase_rotation_hardware(first, incomplete)
+
+    with pytest.raises(ValueError, match="fixed reference"):
+        PhaseRotationValidationRun(
+            run_id="bad-reference",
+            emitter_index=2,
+            reference_emitter_index=0,
+            reference_unchanged=True,
+            conditions_confirmed_by_user=True,
+            measurements=first.measurements,
+        )
+
+
+def test_validation_requires_explicit_reference_and_conditions_confirmation():
+    first = _run("run-A", "timing-A")
+    with pytest.raises(ValueError, match="confirmed unchanged"):
+        PhaseRotationValidationRun(
+            run_id="bad-confirmation",
+            emitter_index=2,
+            reference_emitter_index=1,
+            reference_unchanged=False,
+            conditions_confirmed_by_user=True,
+            measurements=first.measurements,
+        )
+
+
+def test_direct_validated_model_cannot_use_provenance_string_as_evidence():
+    frequency = np.geomspace(40.0, 16000.0, 24)
+    with pytest.raises(ValueError, match="structured repeatability evidence"):
+        PhaseRotationTransferModel(
+            frequency_hz=frequency,
+            angles_deg=REQUIRED_ANGLES,
+            transfer=np.ones((61, len(frequency)), dtype=complex),
+            validated=True,
+            provenance="operator says it was tested",
+        )
