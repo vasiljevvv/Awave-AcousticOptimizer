@@ -6,6 +6,7 @@ import pytest
 from awave_acoustic_optimizer.models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
+    AcousticFilterEdge,
     EmitterAcousticCrossover,
     FrequencyResponse,
 )
@@ -233,7 +234,7 @@ def test_project_rejects_nonzero_initial_rotation_and_tampered_fixed_state():
 
 def test_project_crossovers_can_be_updated_only_before_measurement_starts():
     engine = make_engine()
-    edge = __import__("awave_acoustic_optimizer.models", fromlist=["AcousticFilterEdge"]).AcousticFilterEdge(400.0, 24.0)
+    edge = AcousticFilterEdge(400.0, 24.0)
     configured = A10DAcousticCrossoverSet(tuple(
         EmitterAcousticCrossover(
             index,
