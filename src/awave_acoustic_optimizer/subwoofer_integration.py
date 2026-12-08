@@ -212,6 +212,7 @@ def optimize_subwoofer_integration(
 
     best_state = baseline_sub_state
     best_score = baseline_score
+    maximum_score = baseline_score
     best_pair_scores = dict(baseline_pair_scores)
     adjusted_cache: dict[A10DEmitterState, np.ndarray] = {baseline_sub_state: baseline_sub}
 
@@ -243,9 +244,13 @@ def optimize_subwoofer_integration(
         )
         candidate_preference = _state_change_preference(state, baseline_sub_state)
         best_preference = _state_change_preference(best_state, baseline_sub_state)
-        if (score > best_score + 1e-12
-                or (abs(score - best_score) <= 1e-12
-                    and candidate_preference < best_preference)):
+        if score > maximum_score:
+            maximum_score = score
+        # Compare tie candidates with the global maximum, avoiding chained
+        # sub-tolerance losses as candidate enumeration proceeds.
+        if (maximum_score - score <= 1e-12
+                and (maximum_score - best_score > 1e-12
+                     or candidate_preference < best_preference)):
             best_state = state
             best_score = score
             best_pair_scores = pair_scores
