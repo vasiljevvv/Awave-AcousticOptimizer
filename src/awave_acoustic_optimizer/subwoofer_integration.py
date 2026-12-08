@@ -145,6 +145,8 @@ def optimize_subwoofer_integration(
         raise ValueError(
             "objective thresholds and crossover multiplier must be finite non-negative real numbers"
         ) from exc
+    if pair_floor_tolerance > 1.0:
+        raise ValueError("pair_floor_tolerance must not exceed the score range [0, 1]")
 
     validation = validate_measurement_set(
         measurements, required_emitters=SUB_FRONT_EMITTERS, policy=validation_policy
@@ -236,7 +238,7 @@ def optimize_subwoofer_integration(
             for pair in SUB_PROTECTED_PAIRS
         }
         if any(
-            pair_scores[pair] + pair_floor_tolerance < baseline_pair_scores[pair]
+            baseline_pair_scores[pair] - pair_scores[pair] > pair_floor_tolerance
             for pair in SUB_PROTECTED_PAIRS
         ):
             continue
@@ -288,7 +290,7 @@ def optimize_subwoofer_integration(
                 )
                 for pair in SUB_PROTECTED_PAIRS
             }
-            if any(pair_scores[pair] + pair_floor_tolerance < baseline_pair_scores[pair]
+            if any(baseline_pair_scores[pair] - pair_scores[pair] > pair_floor_tolerance
                    for pair in SUB_PROTECTED_PAIRS):
                 continue
             score = _integration_score(
