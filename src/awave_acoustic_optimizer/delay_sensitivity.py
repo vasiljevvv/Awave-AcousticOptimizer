@@ -108,12 +108,24 @@ def _log_frequency_band_slices(
     second = int(np.searchsorted(log_f, edges[1], side="right"))
     if first < 3 or second - first < 3 or len(f) - second < 3:
         raise ValueError("each log-frequency band must contain at least three bins")
-    log_start = float(np.log(f[0]))
-    hz_edges = tuple(
-        float(np.exp(log_start + edge * np.log(2.0))) for edge in edges
+    # Report the actual discrete split locations. Reconstructing an absolute
+    # frequency with exp(log(f[0]) + delta) loses adjacent float64 bins when
+    # log(f[0]) is large and the measured span is narrower than one log ULP.
+    def geometric_midpoint(left: float, right: float) -> float:
+        relative = (right - left) / left
+        if np.isfinite(relative):
+            midpoint = left * float(np.exp(0.5 * np.log1p(relative)))
+        else:
+            midpoint = float(np.exp(0.5 * (np.log(left) + np.log(right))))
+        if not np.isfinite(midpoint) or midpoint <= 0.0:
+            raise ValueError("log-frequency band edges are not numerically representable")
+        return midpoint
+
+    hz_edges = (
+        geometric_midpoint(float(f[first - 1]), float(f[first])),
+        geometric_midpoint(float(f[second - 1]), float(f[second])),
     )
-    if (any(not np.isfinite(value) or value <= 0.0 for value in hz_edges)
-            or not f[0] <= hz_edges[0] < hz_edges[1] <= f[-1]):
+    if not f[0] <= hz_edges[0] < hz_edges[1] <= f[-1]:
         raise ValueError("log-frequency band edges are not numerically representable")
     return (
         (slice(0, first), slice(first, second), slice(second, len(f))),
