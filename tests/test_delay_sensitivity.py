@@ -120,3 +120,28 @@ def test_log_frequency_weights_preserve_narrow_representable_spacing():
     weights = _log_trapezoid_weights(frequency)
     assert np.all(np.isfinite(weights))
     assert np.all(weights > 0.0)
+
+
+def test_log_frequency_bands_are_disjoint_and_assign_boundaries_upward():
+    from awave_acoustic_optimizer.delay_sensitivity import _log_frequency_band_slices
+
+    frequency = np.geomspace(100.0, 6400.0, 9)
+    bands, edges = _log_frequency_band_slices(frequency)
+    indices = [list(range(band.start, band.stop)) for band in bands]
+    assert [len(item) for item in indices] == [3, 3, 3]
+    assert indices == [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
+    assert edges == pytest.approx((400.0, 1600.0))
+
+
+def test_log_frequency_band_edges_remain_finite_near_float_max():
+    from awave_acoustic_optimizer.delay_sensitivity import _log_frequency_band_slices
+
+    frequency = np.geomspace(1.0e308, 1.7e308,  nine :=  nine_count())
+    bands, edges = _log_frequency_band_slices(frequency)
+    assert [band.stop - band.start for band in bands] == [3, 3, 3]
+    assert all(np.isfinite(edge) for edge in edges)
+    assert frequency[0] < edges[0] < edges[1] < frequency[-1]
+
+
+def nine_count():
+    return 9
