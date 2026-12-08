@@ -28,6 +28,17 @@ def real_float_array(values: object, label: str) -> np.ndarray:
         raise TypeError(f"{label} must be a real numeric array") from exc
     if raw.dtype.kind not in "iuf":
         raise TypeError(f"{label} must be a real numeric array")
+    # Inspect original scalar elements before NumPy's common-dtype promotion:
+    # e.g. [True, 1.0] otherwise becomes float64 and loses the boolean type.
+    try:
+        original_values = np.asarray(values, dtype=object)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"{label} must be a real numeric array") from exc
+    if any(
+        isinstance(value, (bool, np.bool_)) or not isinstance(value, Real)
+        for value in original_values.flat
+    ):
+        raise TypeError(f"{label} must be a real numeric array")
     try:
         return raw.astype(np.float64, copy=True)
     except (OverflowError, TypeError, ValueError) as exc:
