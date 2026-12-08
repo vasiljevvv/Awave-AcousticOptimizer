@@ -1267,7 +1267,7 @@ class MainWindow(QMainWindow):
             f"- Регулируемый: **{EMITTER_NAMES[target_index]}**\n"
             f"- Delay: **{snapshot.current_states[target_index].delay_ms:.3f} → {proposed.delay_ms:.3f} ms**\n"
             f"- Polarity: **{snapshot.current_states[target_index].polarity_deg}° → {proposed.polarity_deg}°**\n"
-            f"- Phase Rotation: **{proposed.phase_rotation_deg}°**\n"
+            f"- Phase Rotation: **{proposed.phase_rotation_deg}°** (" + ("опция включена" if self.phase_rotation_toggle.isChecked() else "не оптимизировался") + ")\n"
             + (
                 f"- Экспериментальный All-Pass: **{decision.exploratory_all_pass_setting}** "
                 f"(оценка {decision.exploratory_all_pass_score:.4f}; не готов к применению)\n"
