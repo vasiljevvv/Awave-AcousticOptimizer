@@ -73,4 +73,6 @@ def test_impulses_compare_with_same_reference_even_at_different_sample_rates():
     assert impulse_responses_share_timing(ir(reference=" Acoustic timing   reference "),
                                           ir(reference="acoustic timing reference", rate=96000))
     assert not impulse_responses_share_timing(ir(), ir(reference=""))
+    assert not impulse_responses_share_timing(ir(reference="None"), ir(reference="none"))
+    assert not impulse_responses_share_timing(ir(reference="Off"), ir(reference="off"))
     assert not impulse_responses_share_timing(ir(), ir(reference="other"))
