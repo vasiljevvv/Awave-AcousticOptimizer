@@ -358,3 +358,41 @@ def test_project_json_load_rejects_nonstandard_nan_constant():
     data["initial_states"][0]["delay_ms"] = float("nan")
     with pytest.raises(ValueError, match="not valid JSON"):
         ProjectEngine.from_json(json.dumps(data))
+
+
+
+@pytest.mark.parametrize("mutate,label", [
+    (lambda data: data.update({"unexpected": 1}), "project root"),
+    (lambda data: data["initial_states"][0].update({"unexpected": 1}), "emitter state"),
+    (lambda data: data["crossovers"][0].update({"unexpected": 1}), "acoustic crossover"),
+    (lambda data: data["crossovers"][0].update({"high_pass": {"frequency_hz": 80, "slope_db_per_octave": 24, "extra": 1}}), "high-pass edge"),
+    (lambda data: data["measurement_sets"][0]["measurements"][0].update({"unexpected": 1}), "measurement evidence"),
+    (lambda data: data["measurement_sets"][0]["validation_policy"].update({"unexpected": 1}), "validation policy"),
+    (lambda data: data["measurement_sets"][0].update({"unexpected": 1}), "stage measurement set"),
+    (lambda data: data["stage_records"][0].update({"unexpected": 1}), "stage acceptance"),
+])
+def test_project_json_load_rejects_unknown_schema_fields(mutate, label):
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        user_confirmed=True, result_summary="accepted",
+    )
+    data = json.loads(engine.to_json())
+    mutate(data)
+    with pytest.raises(ValueError, match=f"{label} contains unknown fields"):
+        ProjectEngine.from_json(json.dumps(data))
+
+
+@pytest.mark.parametrize("mutate,label", [
+    (lambda data: data.pop("project_name"), "project root is missing"),
+    (lambda data: data["initial_states"][0].pop("delay_ms"), "emitter state is missing"),
+    (lambda data: data["measurement_sets"][0]["measurements"][0].pop("frequency_hz"), "measurement evidence is missing"),
+])
+def test_project_json_load_rejects_missing_required_schema_fields(mutate, label):
+    engine = make_engine()
+    attach_cdt(engine)
+    data = json.loads(engine.to_json())
+    mutate(data)
+    with pytest.raises(ValueError, match=label):
+        ProjectEngine.from_json(json.dumps(data))
