@@ -336,6 +336,7 @@ def coherent_energy_ratio(
     if (w.ndim != 1 or len(w) < 1 or not np.all(np.isfinite(w))
             or np.any(w < 0.0) or not np.any(w > 0.0)):
         raise ValueError("energy weights must be finite, non-negative and non-zero")
+    w = w / float(np.max(w))
     if any(item.ndim != 1 or item.shape != w.shape for item in items):
         raise ValueError("all complex responses must match the energy weight grid")
     if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
