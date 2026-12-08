@@ -179,6 +179,22 @@ def test_phase_candidate_fit_remains_finite_for_extreme_finite_transfer_magnitud
             assert np.isfinite(fit.magnitude_rmse_db)
 
 
+
+@pytest.mark.parametrize("angle", [90, 360])
+def test_identification_rejects_relative_frf_underflow_to_zero(angle):
+    frequency = np.geomspace(40.0, 16000.0, 8)
+    baseline = RotationMeasurement(
+        0, frequency, np.full(8, 6000.0), np.zeros(8), "independent-ref"
+    )
+    ordinary = _measurement(180, frequency, np.ones(8, dtype=complex))
+    tiny = RotationMeasurement(
+        angle, frequency, np.full(8, -6400.0), np.zeros(8), "independent-ref"
+    )
+    measurements = [baseline, ordinary, tiny]
+    with pytest.raises(ValueError, match="underflowed non-zero complex FRF bins to zero"):
+        identify_phase_rotation(measurements)
+
+
 def test_phase_identification_rejects_boolean_and_text_tolerance():
     frequency = np.geomspace(40.0, 16000.0, 8)
     measurements = [
