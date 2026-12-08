@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from awave_acoustic_optimizer.models import (
@@ -143,3 +144,53 @@ def test_acoustic_filter_edge_rejects_non_finite_or_overflowing_real_values():
         AcousticFilterEdge(float("inf"), 24.0)
     with pytest.raises(ValueError, match="must be finite"):
         AcousticFilterEdge(10 ** 10000, 24.0)
+
+
+
+@pytest.mark.parametrize("invalid", [
+    np.array([True, False, True]),
+    np.array([1 + 0j, 2 + 0j, 3 + 0j]),
+    np.array(["1", "2", "3"]),
+])
+@pytest.mark.parametrize("field", ["frequency", "magnitude", "phase"])
+def test_frequency_response_rejects_non_real_numeric_array_dtypes(invalid, field):
+    from awave_acoustic_optimizer.models import FrequencyResponse
+
+    frequency = np.array([20.0, 40.0, 80.0])
+    magnitude = np.array([70.0, 72.0, 74.0])
+    phase = np.array([0.0, -90.0, -180.0])
+    if field == "frequency":
+        frequency = invalid
+    elif field == "magnitude":
+        magnitude = invalid
+    else:
+        phase = invalid
+    with pytest.raises(TypeError, match="real numeric array"):
+        FrequencyResponse(frequency, magnitude, phase)
+
+
+@pytest.mark.parametrize("invalid", [
+    np.array([True, False, True]),
+    np.array([1 + 0j, 2 + 0j, 3 + 0j]),
+    np.array(["0.1", "0.2", "0.3"]),
+])
+def test_impulse_response_rejects_non_real_numeric_amplitude_arrays(invalid):
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    with pytest.raises(TypeError, match="real numeric array"):
+        ImpulseResponse(0.0, 1 / 48000, 48000, invalid)
+
+
+def test_response_models_accept_integer_arrays_and_store_float64():
+    from awave_acoustic_optimizer.models import FrequencyResponse, ImpulseResponse
+
+    response = FrequencyResponse(
+        np.array([20, 40, 80], dtype=np.int64),
+        np.array([70, 72, 74], dtype=np.int16),
+        np.array([0, -90, -180], dtype=np.int32),
+    )
+    impulse = ImpulseResponse(0.0, 1 / 48000, 48000, np.array([0, 1, -1]))
+    assert response.frequency_hz.dtype == np.float64
+    assert response.magnitude_db.dtype == np.float64
+    assert response.phase_deg.dtype == np.float64
+    assert impulse.amplitude.dtype == np.float64
