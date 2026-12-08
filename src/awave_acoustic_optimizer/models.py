@@ -85,6 +85,44 @@ class FrequencyResponse:
 
 
 @dataclass(frozen=True)
+class ImpulseResponse:
+    """Raw REW impulse response samples with their original time base."""
+
+    start_time_s: float
+    sample_interval_s: float
+    sample_rate_hz: float
+    amplitude: np.ndarray
+    timing_reference: str = ""
+    source_name: str = ""
+
+    def __post_init__(self) -> None:
+        values = np.asarray(self.amplitude, dtype=np.float64).copy()
+        if values.ndim != 1 or len(values) < 3 or not np.all(np.isfinite(values)):
+            raise ValueError("impulse response must contain at least three finite 1D samples")
+        for label, value in (
+            ("start_time_s", self.start_time_s),
+            ("sample_interval_s", self.sample_interval_s),
+            ("sample_rate_hz", self.sample_rate_hz),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError(f"{label} must be finite")
+        if self.sample_interval_s <= 0 or self.sample_rate_hz <= 0:
+            raise ValueError("impulse response sample interval and sample rate must be positive")
+        if not math.isclose(
+            self.sample_interval_s * self.sample_rate_hz, 1.0, rel_tol=2e-3, abs_tol=2e-3
+        ):
+            raise ValueError("impulse response sample interval conflicts with sample rate")
+        values.setflags(write=False)
+        object.__setattr__(self, "amplitude", values)
+
+    @property
+    def time_ms(self) -> np.ndarray:
+        values = (self.start_time_s + np.arange(len(self.amplitude)) * self.sample_interval_s) * 1000.0
+        values.setflags(write=False)
+        return values
+
+
+@dataclass(frozen=True)
 class EmitterAssignment:
     physical_index: int
     name: str
