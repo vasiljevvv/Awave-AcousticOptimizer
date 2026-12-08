@@ -188,9 +188,8 @@ def find_measured_acoustic_junction(
         raise ValueError("junction hint and search width must be finite and positive")
 
     f = low_band.frequency_hz
-    lo = hint_frequency_hz / (2.0 ** search_half_width_octaves)
-    hi = hint_frequency_hz * (2.0 ** search_half_width_octaves)
-    mask = (f >= lo) & (f <= hi)
+    log_distance = np.abs(np.log2(f) - math.log2(hint_frequency_hz))
+    mask = log_distance <= search_half_width_octaves
     indices = np.flatnonzero(mask)
     if len(indices) < 2:
         return None
@@ -203,10 +202,16 @@ def find_measured_acoustic_junction(
             fraction = 0.0
         elif y1 == 0.0:
             fraction = 1.0
-        elif y0 * y1 > 0.0:
-            continue
+        elif (y0 < 0.0 < y1) or (y1 < 0.0 < y0):
+            # Avoid y0*y1: tiny same-sign differences can underflow to zero
+            # and be misclassified as a crossing. Normalize magnitudes before
+            # interpolation so opposite extreme finite values remain stable.
+            scale = max(abs(float(y0)), abs(float(y1)))
+            left = abs(float(y0)) / scale
+            right = abs(float(y1)) / scale
+            fraction = left / (left + right)
         else:
-            fraction = -y0 / (y1 - y0)
+            continue
         x0, x1 = np.log(f[left]), np.log(f[right])
         crossing_hz = float(np.exp(x0 + fraction * (x1 - x0)))
         low_level = float(
