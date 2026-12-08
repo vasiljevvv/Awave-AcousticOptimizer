@@ -10,17 +10,22 @@ from awave_acoustic_optimizer.phase_hardware_validation import (
 from awave_acoustic_optimizer.phase_identification import RotationMeasurement
 
 
-def _run(run_id, timing_reference_id, *, perturb_angle=None, perturb_phase_deg=0.0):
-    frequency = np.geomspace(40.0, 16000.0, 24)
+def _run(run_id, timing_reference_id, *, perturb_angle=None, perturb_phase_deg=0.0, magnitude_db=0.0, baseline_notch_db=None, extreme_angle=None, extreme_magnitude_db=None, frequency=None):
+    frequency = np.geomspace(40.0, 16000.0, 24) if frequency is None else np.asarray(frequency, dtype=float)
     measurements = []
     for angle in REQUIRED_ANGLES:
         phase = angle * frequency / (frequency + 1000.0)
         if angle == perturb_angle:
             phase = phase + perturb_phase_deg
+        magnitude = np.full(len(frequency), magnitude_db, dtype=float)
+        if angle == 0 and baseline_notch_db is not None:
+            magnitude[len(magnitude) // 2] = baseline_notch_db
+        if angle == extreme_angle:
+            magnitude[:] = extreme_magnitude_db
         measurements.append(RotationMeasurement(
             angle_deg=angle,
             frequency_hz=frequency,
-            magnitude_db=np.zeros(len(frequency)),
+            magnitude_db=magnitude,
             phase_deg=phase,
             timing_reference_id=timing_reference_id,
             measurement_id=f"{run_id}-measurement-{angle}",
@@ -255,3 +260,46 @@ def test_validation_run_rejects_rotation_measurements_without_rew_ids():
             measurements=tuple(missing),
         )
 
+
+
+@pytest.mark.parametrize("magnitude_db", [-320.0, 320.0])
+def test_hardware_validation_is_invariant_to_absolute_frf_scale(magnitude_db):
+    first = _run("run-A", "fixed-right-cdt-ref", magnitude_db=magnitude_db)
+    repeat = _run("run-B", "fixed-right-cdt-ref", magnitude_db=magnitude_db)
+    model = validate_phase_rotation_hardware(first, repeat)
+    assert model.validated
+    assert model.validation_evidence.max_complex_nrmse == pytest.approx(0.0)
+
+
+def test_hardware_validation_rejects_baseline_bins_near_zero_relative_to_peak():
+    first = _run(
+        "run-A", "fixed-right-cdt-ref", baseline_notch_db=-300.0
+    )
+    repeat = _run(
+        "run-B", "fixed-right-cdt-ref", baseline_notch_db=-300.0
+    )
+    with pytest.raises(ValueError, match="near-zero bins relative to its peak"):
+        validate_phase_rotation_hardware(first, repeat)
+
+
+def test_hardware_validation_rejects_relative_frf_underflow_to_zero():
+    first = _run(
+        "run-A", "fixed-right-cdt-ref",
+        magnitude_db=3000.0, extreme_angle=6, extreme_magnitude_db=-5000.0,
+    )
+    repeat = _run(
+        "run-B", "fixed-right-cdt-ref",
+        magnitude_db=3000.0, extreme_angle=6, extreme_magnitude_db=-5000.0,
+    )
+    with pytest.raises(ValueError, match="underflowed non-zero bins to zero"):
+        validate_phase_rotation_hardware(first, repeat)
+
+
+def test_hardware_validation_uses_precision_safe_weights_for_adjacent_float_bins():
+    frequency = np.array([100.0])
+    for _ in range(23):
+        frequency = np.append(frequency, np.nextafter(frequency[-1], np.inf))
+    first = _run("run-A", "fixed-right-cdt-ref", frequency=frequency)
+    repeat = _run("run-B", "fixed-right-cdt-ref", frequency=frequency)
+    model = validate_phase_rotation_hardware(first, repeat)
+    assert model.validated
