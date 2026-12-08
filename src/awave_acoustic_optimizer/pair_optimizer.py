@@ -204,15 +204,7 @@ def optimize_a10d_pair(
     if enable_phase_rotation and phase_rotation_model is not None:
         if not np.array_equal(original_grid, phase_rotation_model.frequency_hz):
             raise ValueError("Phase Rotation model must match the original measurement frequency grid")
-        effective_phase_model = PhaseRotationTransferModel(
-            frequency_hz=reference.frequency_hz,
-            angles_deg=phase_rotation_model.angles_deg,
-            transfer=phase_rotation_model.transfer[:, common_mask],
-            validated=phase_rotation_model.validated,
-            provenance=phase_rotation_model.provenance,
-            validation_evidence=phase_rotation_model.validation_evidence,
-            source_model_sha256=phase_rotation_model.source_model_sha256,
-        )
+        effective_phase_model = phase_rotation_model.restrict_frequency(common_mask)
 
     try:
         corrections = real_float_array(delay_corrections_ms, "delay corrections")
