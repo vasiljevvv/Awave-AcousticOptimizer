@@ -384,7 +384,10 @@ def _frequency_support_diagnostics(
     frequency_hz: np.ndarray,
 ) -> tuple[float, float, float, float, float]:
     """Describe actual contiguous frequency support without bridging gaps."""
-    f = np.asarray(frequency_hz, dtype=np.float64)
+    try:
+        f = real_float_array(frequency_hz, "frequency support grid")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("frequency support grid must contain real numeric values") from exc
     if (f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f))
             or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
         raise ValueError("frequency support must be finite, positive and increasing")
@@ -486,7 +489,10 @@ def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
     log2 values. Fall back to log differences only when the relative ratio
     itself is outside float64 range.
     """
-    f = np.asarray(frequency_hz, dtype=np.float64)
+    try:
+        f = real_float_array(frequency_hz, "log-frequency grid")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("log-frequency grid must contain real numeric values") from exc
     if (f.ndim != 1 or len(f) < 2 or not np.all(np.isfinite(f))
             or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
         raise ValueError("log-frequency grid must be finite, positive and increasing")
@@ -515,7 +521,10 @@ def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
 
 def _log2_frequency_ratio(frequency_hz: np.ndarray, anchor_hz: float) -> np.ndarray:
     """Compute log2(frequency / anchor) without ratio overflow or close-bin cancellation."""
-    f = np.asarray(frequency_hz, dtype=np.float64)
+    try:
+        f = real_float_array(frequency_hz, "log-frequency ratio grid")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("log-frequency ratio grid must contain real numeric values") from exc
     result = np.empty_like(f)
     above = f >= anchor_hz
     relative = np.empty_like(f)
