@@ -243,3 +243,15 @@ def test_log_frequency_band_edges_preserve_adjacent_float64_bins_near_large_anch
     assert frequency[0] <= edges[0] < edges[1] <= frequency[-1]
     assert edges[0] in frequency[1:4]
     assert edges[1] in frequency[4:7]
+
+
+@pytest.mark.parametrize("frequency", [
+    [100.0, True, 200.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0],
+    [100.0, "125", 200.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0],
+    np.asarray([100.0, 125.0, 200.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0], dtype=complex) * (1.0 + 1.0j),
+])
+def test_log_frequency_band_slices_reject_non_real_numeric_grids(frequency):
+    from awave_acoustic_optimizer.delay_sensitivity import _log_frequency_band_slices
+
+    with pytest.raises(ValueError, match="real numeric"):
+        _log_frequency_band_slices(frequency)
