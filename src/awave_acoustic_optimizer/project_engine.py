@@ -379,6 +379,15 @@ class ProjectEngine:
             raise ValueError(f"stage {stage_id!r} is blocked by incomplete dependencies")
         if stage_id in self._snapshot.progress.completed_stage_ids:
             raise ValueError(f"stage {stage_id!r} has already been accepted")
+        if not isinstance(measurements, Mapping):
+            raise TypeError("measurements must be a mapping of physical emitter indices to evidence")
+        expected_emitters = set(stage.required_emitters)
+        supplied_emitters = set(measurements)
+        if supplied_emitters != expected_emitters:
+            raise ValueError(
+                f"stage {stage_id!r} requires exactly measurements for emitters "
+                f"{tuple(sorted(expected_emitters))}; received {tuple(sorted(supplied_emitters, key=str))}"
+            )
         report = validate_measurement_set(
             measurements,
             required_emitters=stage.required_emitters,
