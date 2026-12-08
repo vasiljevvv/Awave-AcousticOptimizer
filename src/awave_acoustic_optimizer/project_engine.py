@@ -38,11 +38,21 @@ def _measurement_fingerprint(item: MeasurementEvidence) -> tuple[int, str]:
     """Stable identity for one emitter's imported FRF, independent of stage labels."""
     digest = hashlib.sha256()
     response = item.response
-    for values in (response.frequency_hz, response.magnitude_db, response.phase_deg):
+    for label, values in (
+        (b"frequency_hz", response.frequency_hz),
+        (b"magnitude_db", response.magnitude_db),
+        (b"phase_deg", response.phase_deg),
+    ):
+        digest.update(len(label).to_bytes(4, "big"))
+        digest.update(label)
         if values is None:
-            digest.update(b"phase:none")
-        else:
-            digest.update(np.asarray(values, dtype="<f8").tobytes(order="C"))
+            digest.update(b"N")
+            continue
+        array = np.ascontiguousarray(values, dtype="<f8")
+        digest.update(b"A")
+        digest.update(len(array.shape).to_bytes(4, "big"))
+        digest.update(np.asarray(array.shape, dtype="<u8").tobytes())
+        digest.update(array.tobytes(order="C"))
     return item.emitter_index, digest.hexdigest()
 
 
