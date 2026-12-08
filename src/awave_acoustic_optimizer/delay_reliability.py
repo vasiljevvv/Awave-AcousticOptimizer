@@ -193,8 +193,8 @@ def assess_delay_reliability(
             and (peak_margin_value is None or (
                 math.isfinite(peak_margin_value) and peak_margin_value >= 0.0
             ))
-            and (margin_value is None or margin_value <= spread + 1e-9)
-            and (peak_margin_value is None or peak_margin_value <= spread + 1e-9)
+            and (margin_value is None or margin_value <= spread)
+            and (peak_margin_value is None or peak_margin_value <= spread)
             and math.isfinite(float(pair_result.crossover_priority_multiplier))
             and float(pair_result.crossover_priority_multiplier) >= 0.0
             and (pair_result.crossover_priority_hz is None or (
