@@ -211,6 +211,7 @@ def optimize_a10d_pair(
             validated=phase_rotation_model.validated,
             provenance=phase_rotation_model.provenance,
             validation_evidence=phase_rotation_model.validation_evidence,
+            source_model_sha256=phase_rotation_model.source_model_sha256,
         )
 
     try:
