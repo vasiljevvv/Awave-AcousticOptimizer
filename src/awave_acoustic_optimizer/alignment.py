@@ -1,13 +1,36 @@
 """Pairwise complex-FRF alignment search; no audio I/O or DSP writes."""
 from __future__ import annotations
 
+import hashlib
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from .models import DSPProfile, FrequencyResponse, GENERIC_DSP_PROFILE
 from .numeric import complex_float_array, finite_real_float, real_float_array
+
+
+_PHASE_ROTATION_VALIDATION_ISSUER = object()
+
+
+def _phase_rotation_model_fingerprint(
+    frequency_hz: np.ndarray,
+    angles_deg: tuple[int, ...],
+    transfer: np.ndarray,
+) -> str:
+    """Stable digest binding validation evidence to the measured transfer matrix."""
+    digest = hashlib.sha256()
+    for label, values, dtype in (
+        (b"frequency_hz", frequency_hz, np.float64),
+        (b"angles_deg", angles_deg, np.int64),
+        (b"transfer", transfer, np.complex128),
+    ):
+        array = np.ascontiguousarray(values, dtype=dtype)
+        digest.update(label)
+        digest.update(np.asarray(array.shape, dtype=np.int64).tobytes())
+        digest.update(array.tobytes())
+    return digest.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -25,13 +48,18 @@ class PhaseRotationValidationEvidence:
     frequency_bin_count: int
     sample_rate_hz: float
     measurement_ids: tuple[str, ...]
+    source_model_sha256: str
     max_complex_nrmse: float
     max_magnitude_delta_rms_db: float
     max_phase_delta_rms_deg: float
     conditions_confirmed_by_user: bool
     protocol: str = "awave-a10d-phase-rotation-repeatability-v1"
+    _issuer_token: object = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if self._issuer_token is not _PHASE_ROTATION_VALIDATION_ISSUER:
+            raise ValueError("validation evidence can only be issued by the hardware repeatability validator")
+        object.__setattr__(self, "_issuer_token", None)
         run_ids = tuple(self.run_ids)
         if (len(run_ids) != 2 or any(
             not isinstance(value, str) or not value.strip() for value in run_ids
@@ -59,6 +87,10 @@ class PhaseRotationValidationEvidence:
             raise ValueError("validation evidence requires 122 unique REW measurement IDs")
         object.__setattr__(self, "measurement_ids", measurement_ids)
         object.__setattr__(self, "sample_rate_hz", float(self.sample_rate_hz))
+        if (not isinstance(self.source_model_sha256, str)
+                or len(self.source_model_sha256) != 64
+                or any(char not in "0123456789abcdef" for char in self.source_model_sha256)):
+            raise ValueError("validation evidence requires a lowercase SHA-256 model fingerprint")
         metrics = (
             self.max_complex_nrmse,
             self.max_magnitude_delta_rms_db,
@@ -95,6 +127,7 @@ class PhaseRotationTransferModel:
     validated: bool = False
     provenance: str = ""
     validation_evidence: PhaseRotationValidationEvidence | None = None
+    source_model_sha256: str | None = None
 
     def __post_init__(self) -> None:
         try:
@@ -141,6 +174,15 @@ class PhaseRotationTransferModel:
             raise ValueError("Phase Rotation transfer values must be finite")
         if np.any(np.abs(h) <= 0.0):
             raise ValueError("Phase Rotation transfer values must be non-zero")
+        if self.validated:
+            fingerprint = _phase_rotation_model_fingerprint(f, angles, h)
+            source_fingerprint = self.source_model_sha256 or fingerprint
+            if (not isinstance(source_fingerprint, str)
+                    or source_fingerprint != self.validation_evidence.source_model_sha256):
+                raise ValueError("Phase Rotation transfer matrix does not match its validation evidence fingerprint")
+            object.__setattr__(self, "source_model_sha256", source_fingerprint)
+        elif self.source_model_sha256 is not None:
+            raise ValueError("unvalidated Phase Rotation models cannot carry a validated source fingerprint")
         f.setflags(write=False)
         h.setflags(write=False)
         object.__setattr__(self, "frequency_hz", f)
