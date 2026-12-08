@@ -7,18 +7,21 @@ from typing import Mapping
 
 import numpy as np
 
-from .alignment import PairAlignmentResult, PhaseRotationTransferModel, _log_frequency_weights, optimize_pair
-from .models import (
-    A10DEmitterState,
-    AWAVE_A10D_PROFILE,
-    FrequencyResponse,
+from .alignment import (
+    PairAlignmentResult,
+    PhaseRotationTransferModel,
+    _log_frequency_weights,
+    optimize_pair,
 )
+from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
+from .models import A10DEmitterState, AWAVE_A10D_PROFILE, FrequencyResponse
 from .validation import (
     MeasurementEvidence,
     MeasurementValidationReport,
     ValidationPolicy,
     validate_measurement_set,
 )
+
 
 @dataclass(frozen=True)
 class A10DPairOptimizationDecision:
@@ -35,6 +38,21 @@ class A10DPairOptimizationDecision:
     recommendation_ready: bool
     validation: MeasurementValidationReport
     explanation: str
+    exploratory_all_pass_setting: A10DAllPassSetting | None = None
+    exploratory_all_pass_score: float | None = None
+    all_pass_search_performed: bool = False
+
+
+def _pair_score(
+    reference: np.ndarray,
+    adjusted_target: np.ndarray,
+    weights: np.ndarray,
+    denominator: float,
+) -> float:
+    score = float(
+        np.sum(weights * np.square(np.abs(reference + adjusted_target))) / denominator
+    )
+    return min(1.0, max(0.0, score))
 
 
 def _unadjusted_pair_score(
@@ -44,7 +62,7 @@ def _unadjusted_pair_score(
     crossover_priority_hz: float | None,
     crossover_priority_multiplier: float,
 ) -> float:
-    """Score the exact measured baseline with no delay, polarity, or rotation change."""
+    """Score the exact measured baseline with no DSP changes."""
     f = reference.frequency_hz
     a = reference.complex_response
     b = target.complex_response
@@ -56,19 +74,15 @@ def _unadjusted_pair_score(
     indices = np.flatnonzero(usable)
     if len(indices) < 3 or np.any(np.diff(indices) != 1):
         raise ValueError("pair baseline needs at least three contiguous non-zero complex FRF bins")
-    f = f[usable]
-    a = a[usable]
-    b = b[usable]
+    f, a, b = f[usable], a[usable], b[usable]
     weights = _log_frequency_weights(f)
     if crossover_priority_hz is not None:
         distance = np.log2(f / crossover_priority_hz)
-        emphasis = np.exp(-0.5 * np.square(distance / 0.5))
-        weights = weights * (1.0 + crossover_priority_multiplier * emphasis)
+        weights *= 1.0 + crossover_priority_multiplier * np.exp(-0.5 * np.square(distance / 0.5))
     denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
     if not math.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("pair baseline has no usable energy")
-    score = float(np.sum(weights * np.square(np.abs(a + b))) / denominator)
-    return min(1.0, max(0.0, score))
+    return _pair_score(a, b, weights, denominator)
 
 
 def optimize_a10d_pair(
@@ -80,21 +94,22 @@ def optimize_a10d_pair(
     target_state: A10DEmitterState,
     delay_corrections_ms: np.ndarray,
     phase_rotation_model: PhaseRotationTransferModel | None = None,
+    enable_phase_rotation: bool = False,
+    enable_all_pass: bool = False,
+    all_pass_candidates: tuple[A10DAllPassSetting, ...] | list[A10DAllPassSetting] = (),
     validation_policy: ValidationPolicy = ValidationPolicy(),
     minimum_score_improvement: float = 0.005,
     crossover_priority_hz: float | None = None,
     crossover_priority_multiplier: float = 8.0,
 ) -> A10DPairOptimizationDecision:
-    """Optimize one adjustable A10D emitter against a fixed reference emitter.
+    """Optimize one emitter against a fixed reference, with optional AP fallback.
 
-    delay_corrections_ms are signed *increments* to the target's current DSP
-    delay. They are filtered against the physical 0..15 ms setting range;
-    the current target delay is never silently treated as zero. The reference
-    state is immutable during this operation.
-
-    Polarity is interpreted as a toggle relative to the measured baseline.
-    Phase Rotation is searched only with a fully validated, frequency-dependent
-    complex transfer model. Without that model it remains at the baseline 0°.
+    Delay/polarity are the primary controls. Phase Rotation is independently
+    opt-in and requires a validated measured transfer model. All-Pass is a
+    separate opt-in, last-resort exploratory search: it is evaluated only if
+    the primary controls fail the minimum improvement threshold. Only one AP
+    section is evaluated at a time. Since A10D AP firmware behavior and control
+    limits are not yet validated, an AP candidate is never recommendation-ready.
     """
     for label, index in (
         ("reference_emitter_index", reference_emitter_index),
@@ -108,8 +123,23 @@ def optimize_a10d_pair(
         raise TypeError("reference_state and target_state must be A10DEmitterState instances")
     if reference_state.phase_rotation_deg != 0 or target_state.phase_rotation_deg != 0:
         raise ValueError("pair optimization requires a 0-degree Phase Rotation measurement baseline")
+    if type(enable_phase_rotation) is not bool or type(enable_all_pass) is not bool:
+        raise TypeError("feature enable flags must be boolean")
+    if enable_phase_rotation and phase_rotation_model is None:
+        raise ValueError("Phase Rotation is enabled but no validated transfer model was supplied")
+    if not enable_phase_rotation and phase_rotation_model is not None:
+        raise ValueError("Phase Rotation model supplied while its optimization option is disabled")
     if phase_rotation_model is not None and not phase_rotation_model.validated:
         raise ValueError("Phase Rotation model must be validated before it can drive a DSP recommendation")
+    ap_items = tuple(all_pass_candidates)
+    if not enable_all_pass and ap_items:
+        raise ValueError("All-Pass candidates supplied while All-Pass optimization is disabled")
+    if enable_all_pass and not ap_items:
+        raise ValueError("All-Pass is enabled but no explicit candidate settings were supplied")
+    if any(not isinstance(item, A10DAllPassSetting) for item in ap_items):
+        raise TypeError("all_pass_candidates must contain A10DAllPassSetting instances")
+    if len(set(ap_items)) != len(ap_items):
+        raise ValueError("All-Pass candidate settings must be unique")
     if (isinstance(minimum_score_improvement, bool)
             or not isinstance(minimum_score_improvement, (int, float))
             or not math.isfinite(minimum_score_improvement)
@@ -151,11 +181,11 @@ def optimize_a10d_pair(
             source_name=response.source_name,
         )
 
+    original_grid = measurements[reference_emitter_index].response.frequency_hz
     reference = trim_response(measurements[reference_emitter_index].response)
     target = trim_response(measurements[target_emitter_index].response)
     effective_phase_model = None
-    if phase_rotation_model is not None:
-        original_grid = measurements[reference_emitter_index].response.frequency_hz
+    if enable_phase_rotation and phase_rotation_model is not None:
         if not np.array_equal(original_grid, phase_rotation_model.frequency_hz):
             raise ValueError("Phase Rotation model must match the original measurement frequency grid")
         effective_phase_model = PhaseRotationTransferModel(
@@ -184,14 +214,12 @@ def optimize_a10d_pair(
         raise ValueError("no feasible delay correction remains within the A10D 0..15 ms range")
 
     baseline_score = _unadjusted_pair_score(
-        reference,
-        target,
+        reference, target,
         crossover_priority_hz=crossover_priority_hz,
         crossover_priority_multiplier=float(crossover_priority_multiplier),
     )
     alignment = optimize_pair(
-        reference,
-        target,
+        reference, target,
         delay_candidates_ms=feasible,
         dsp_profile=AWAVE_A10D_PROFILE,
         phase_rotation_model=effective_phase_model,
@@ -206,8 +234,7 @@ def optimize_a10d_pair(
         else 180 - target_state.polarity_deg
     )
     proposed_rotation = (
-        alignment.phase_rotation_deg
-        if phase_rotation_model is not None
+        alignment.phase_rotation_deg if enable_phase_rotation
         else target_state.phase_rotation_deg
     )
     proposed_state = A10DEmitterState(
@@ -217,18 +244,61 @@ def optimize_a10d_pair(
     )
     improvement = alignment.score - baseline_score
     recommendation_ready = improvement >= minimum_score_improvement
-    if recommendation_ready:
-        explanation = (
-            f"Predicted pair score improves by {improvement:.4f}; "
-            "the reference emitter remains unchanged."
+    explanation = (
+        f"Predicted pair score improves by {improvement:.4f}; the reference emitter remains unchanged."
+        if recommendation_ready else
+        f"Predicted improvement {improvement:.4f} is below the required "
+        f"{minimum_score_improvement:.4f}; retain the current DSP settings."
+    )
+    if not enable_phase_rotation:
+        explanation += " Phase Rotation optimization is disabled."
+    elif effective_phase_model is not None:
+        explanation += " Phase Rotation used a validated frequency-dependent transfer model."
+
+    ap_setting = None
+    ap_score = None
+    ap_search_performed = False
+    if enable_all_pass and not recommendation_ready:
+        ap_search_performed = True
+        f = reference.frequency_hz
+        a = reference.complex_response
+        b = target.complex_response
+        weights = _log_frequency_weights(f)
+        if crossover_priority_hz is not None:
+            distance = np.log2(f / crossover_priority_hz)
+            weights *= 1.0 + float(crossover_priority_multiplier) * np.exp(
+                -0.5 * np.square(distance / 0.5)
+            )
+        denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
+        delayed = b * np.exp(-2j * np.pi * f * alignment.delay_correction_ms / 1000.0)
+        polarity_factor = -1.0 if alignment.polarity_deg == 180 else 1.0
+        rotation_factor = (
+            effective_phase_model.relative_response(int(alignment.phase_rotation_deg))
+            if effective_phase_model is not None and alignment.phase_rotation_deg is not None
+            else np.ones_like(f, dtype=np.complex128)
         )
-    else:
-        explanation = (
-            f"Predicted improvement {improvement:.4f} is below the required "
-            f"{minimum_score_improvement:.4f}; retain the current DSP settings."
-        )
-    if phase_rotation_model is None:
-        explanation += " Phase Rotation remains at 0° because no validated transfer model was supplied."
+        pre_ap = delayed * polarity_factor * rotation_factor
+        best_ap_score = alignment.score
+        for candidate in ap_items:
+            transfer = evaluate_a10d_all_pass(f, candidate)
+            score = _pair_score(a, pre_ap * transfer, weights, denominator)
+            if score > best_ap_score + 1e-12:
+                best_ap_score = score
+                ap_setting = candidate
+        if ap_setting is not None:
+            ap_score = best_ap_score
+            explanation += (
+                f" An exploratory All-Pass candidate (order {ap_setting.order}, "
+                f"{ap_setting.frequency_hz:g} Hz"
+                + (f", Q {ap_setting.q:g}" if ap_setting.q is not None else "")
+                + (", Invert" if ap_setting.invert else "")
+                + f") raises the mathematical score to {ap_score:.4f}. "
+                "It is not a hardware recommendation: A10D All-Pass transfer behavior and limits "
+                "are not validated. This is a last-resort candidate only."
+            )
+            recommendation_ready = False
+        else:
+            explanation += " All-Pass fallback was evaluated; no candidate improved the primary result."
 
     return A10DPairOptimizationDecision(
         reference_emitter_index=reference_emitter_index,
@@ -242,4 +312,7 @@ def optimize_a10d_pair(
         recommendation_ready=recommendation_ready,
         validation=validation,
         explanation=explanation,
+        exploratory_all_pass_setting=ap_setting,
+        exploratory_all_pass_score=ap_score,
+        all_pass_search_performed=ap_search_performed,
     )
