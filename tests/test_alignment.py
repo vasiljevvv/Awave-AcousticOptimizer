@@ -3,6 +3,7 @@ import pytest
 
 from awave_acoustic_optimizer.alignment import (
     PhaseRotationTransferModel,
+    _delay_frequency_diagnostics,
     optimize_pair,
 )
 from awave_acoustic_optimizer.models import (
