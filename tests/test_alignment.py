@@ -317,20 +317,20 @@ def test_pair_optimizer_recovers_known_positive_delay_with_small_phase_noise():
     assert result.score > 0.999
 
 
-def test_pair_optimizer_uses_positive_delay_to_cancel_negative_phase_slope():
+def test_pair_optimizer_uses_negative_delay_to_cancel_positive_phase_slope():
     frequency = np.geomspace(100.0, 10000.0, 401)
     physical_delay_ms = 1.25
     reference = response(frequency, np.zeros(len(frequency)))
     target = response(
         frequency,
-        -360.0 * frequency * physical_delay_ms / 1000.0,
+        360.0 * frequency * physical_delay_ms / 1000.0,
     )
     result = optimize_pair(
         reference,
         target,
-        delay_candidates_ms=np.array([-0.25, 0.0, 0.5, 1.0, 1.25, 1.5]),
+        delay_candidates_ms=np.array([-1.5, -1.25, -1.0, -0.5, 0.0, 0.25]),
         dsp_profile=AWAVE_A10D_PROFILE,
     )
-    assert result.delay_correction_ms == pytest.approx(physical_delay_ms)
+    assert result.delay_correction_ms == pytest.approx(-physical_delay_ms)
     assert result.score == pytest.approx(1.0, abs=1e-10)
 
