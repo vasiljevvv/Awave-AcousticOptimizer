@@ -1,7 +1,6 @@
 """Joint four-emitter front-stage optimization with accepted-pair safeguards."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -16,6 +15,7 @@ from .alignment import (
     coherent_energy_ratio,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
+from .numeric import nonnegative_real_float
 from .models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
@@ -148,14 +148,20 @@ def optimize_front_joint(
         raise ValueError("front measurements and baseline states must use Phase Rotation 0°")
     if type(max_iterations) is not int or max_iterations < 1:
         raise ValueError("max_iterations must be a positive integer")
-    for name, value in (
-        ("minimum_score_improvement", minimum_score_improvement),
-        ("pair_floor_tolerance", pair_floor_tolerance),
-        ("crossover_multiplier", crossover_multiplier),
-    ):
-        if (isinstance(value, bool) or not isinstance(value, (int, float))
-                or not math.isfinite(value) or value < 0):
-            raise ValueError(f"{name} must be finite and non-negative")
+    try:
+        minimum_score_improvement = nonnegative_real_float(
+            minimum_score_improvement, "minimum_score_improvement"
+        )
+        pair_floor_tolerance = nonnegative_real_float(
+            pair_floor_tolerance, "pair_floor_tolerance"
+        )
+        crossover_multiplier = nonnegative_real_float(
+            crossover_multiplier, "crossover_multiplier"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "objective thresholds and crossover multiplier must be finite non-negative real numbers"
+        ) from exc
 
     validation = validate_measurement_set(
         measurements, required_emitters=FRONT_EMITTERS, policy=validation_policy
