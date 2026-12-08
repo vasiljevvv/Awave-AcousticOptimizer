@@ -223,6 +223,18 @@ class ProjectEngine:
     def snapshot(self) -> ProjectSnapshot:
         return self._snapshot
 
+    def measurement_fingerprint(self, stage_id: str) -> tuple[tuple[int, str], ...]:
+        """Return the ordered FRF fingerprint token for a stage's active evidence."""
+        if not isinstance(stage_id, str):
+            raise TypeError("stage_id must be a string")
+        measurement_set = next(
+            (item for item in self._snapshot.measurement_sets if item.stage_id == stage_id),
+            None,
+        )
+        if measurement_set is None:
+            raise ValueError(f"stage {stage_id!r} has no validated REW measurement set")
+        return tuple(_measurement_fingerprint(item) for item in measurement_set.measurements)
+
     @classmethod
     def create(
         cls,
@@ -290,6 +302,7 @@ class ProjectEngine:
         proposed_adjustable_states: Mapping[int, A10DEmitterState],
         *,
         source_measurement_ids: tuple[str, ...],
+        source_measurement_fingerprints: tuple[tuple[int, str], ...],
         user_confirmed: bool,
         result_summary: str,
     ) -> ProjectSnapshot:
@@ -327,6 +340,38 @@ class ProjectEngine:
         if source_ids != active_ids:
             raise ValueError(
                 "optimization result is stale: source measurement IDs do not match the active REW set; recalculate"
+            )
+        try:
+            source_fingerprints = tuple(
+                (emitter_index, digest)
+                for emitter_index, digest in source_measurement_fingerprints
+            )
+        except (TypeError, ValueError) as exc:
+            raise TypeError(
+                "source_measurement_fingerprints must be an iterable of (emitter_index, SHA-256) pairs"
+            ) from exc
+        if (
+            not source_fingerprints
+            or any(
+                type(emitter_index) is not int
+                or not 0 <= emitter_index < 7
+                or not isinstance(digest, str)
+                or len(digest) != 64
+                or any(character not in "0123456789abcdef" for character in digest)
+                for emitter_index, digest in source_fingerprints
+            )
+            or len({emitter_index for emitter_index, _ in source_fingerprints})
+            != len(source_fingerprints)
+        ):
+            raise ValueError(
+                "source_measurement_fingerprints must contain unique physical emitters and SHA-256 digests"
+            )
+        active_fingerprints = tuple(
+            _measurement_fingerprint(item) for item in measurement_set.measurements
+        )
+        if source_fingerprints != active_fingerprints:
+            raise ValueError(
+                "optimization result is stale: source FRF fingerprints do not match the active REW set; recalculate"
             )
         measurement_map = {item.emitter_index: item for item in measurement_set.measurements}
         validate_measurement_set(
