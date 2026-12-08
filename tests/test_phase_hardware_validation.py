@@ -90,20 +90,19 @@ def test_validation_rejects_same_run_id_or_same_timing_reference():
 
 def test_validation_rejects_missing_angles_and_wrong_fixed_reference():
     first = _run("run-A", "timing-A")
-    incomplete = PhaseRotationValidationRun(
-        run_id="run-B",
-        emitter_index=2,
-        reference_emitter_index=1,
-        sample_rate_hz=48000,
-        measurement_ids=tuple(f"incomplete-measurement-{angle}" for angle in REQUIRED_ANGLES),
-        reference_unchanged=True,
-        conditions_confirmed_by_user=True,
-        measurements=first.measurements[:-1],
-    )
     with pytest.raises(ValueError, match="exactly 61"):
-        validate_phase_rotation_hardware(first, incomplete)
+        PhaseRotationValidationRun(
+            run_id="run-B",
+            emitter_index=2,
+            reference_emitter_index=1,
+            sample_rate_hz=48000,
+            measurement_ids=tuple(f"incomplete-measurement-{angle}" for angle in REQUIRED_ANGLES),
+            reference_unchanged=True,
+            conditions_confirmed_by_user=True,
+            measurements=first.measurements[:-1],
+        )
 
-    with pytest.raises(ValueError, match="fixed reference"):
+    with pytest.raises(ValueError, match="right CDT emitter 1 must remain the fixed reference"):
         PhaseRotationValidationRun(
             run_id="bad-reference",
             emitter_index=2,

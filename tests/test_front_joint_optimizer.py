@@ -166,9 +166,12 @@ def test_front_joint_optimizer_does_not_degrade_accepted_pair_score():
     phases = {index: np.zeros(len(f)) for index in range(4)}
     phases[0] = np.full(len(f), 180.0)
     phases[1] = np.full(len(f), 180.0)
+    base_magnitudes = {
+        index: measurements[index].response.magnitude_db for index in range(4)
+    }
     measurements = {
         index: MeasurementEvidence(
-            index, f"m-{index}", FrequencyResponse(f, np.zeros(len(f)), phases[index]),
+            index, f"m-{index}", FrequencyResponse(f, base_magnitudes[index], phases[index]),
             "ref", 48000, clipped=False, reference_drift_ms=0.0,
         )
         for index in range(4)

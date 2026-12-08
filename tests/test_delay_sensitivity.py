@@ -207,7 +207,7 @@ def test_log_frequency_bands_are_disjoint_and_assign_boundaries_upward():
     indices = [list(range(band.start, band.stop)) for band in bands]
     assert [len(item) for item in indices] == [3, 3, 3]
     assert indices == [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
-    assert edges == pytest.approx((400.0, 1600.0))
+    assert edges == pytest.approx((np.sqrt(frequency[2] * frequency[3]), np.sqrt(frequency[5] * frequency[6])))
 
 
 def test_log_frequency_band_edges_remain_finite_near_float_max():

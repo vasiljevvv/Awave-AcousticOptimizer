@@ -254,7 +254,8 @@ def test_gui_can_import_from_running_rew_without_direct_mdat_parsing():
 
 def test_rew_api_import_is_read_only_and_rejects_non_loopback_hosts():
     source = (ROOT / "src" / "awave_acoustic_optimizer" / "rew_api.py").read_text(encoding="utf-8")
-    assert "urlopen(request_url" in source
+    assert "_opener.open(request_url" in source
+    assert "class _RejectRedirectHandler" in source
     assert 'host not in {"127.0.0.1", "localhost"}' in source
     assert 'urlencode({"smoothing": no_smoothing})' in source
     assert "frequency_response_from_api(payload" in source
@@ -267,7 +268,7 @@ def test_gui_phase_rotation_identification_requires_all_five_measured_angles():
     assert "required_angles = (0, 90, 180, 270, 360)" in source
     assert "self.rotation_emitter_selector.currentData()" in source
     assert "len(set(measurement_uuids)) != len(required_angles)" in source
-    assert "Polarity = 0°" in source
+    assert "Polarity проверяемого излучателя = 0°" in source
     assert "self.rew_api_client.fetch_frequency_response(summary.uuid)" in source
     assert "self.rotation_timing_reference.text().strip()" in source
     assert "self.rotation_confirm.isChecked()" in source
