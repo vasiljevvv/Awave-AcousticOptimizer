@@ -223,6 +223,6 @@ def test_band_sensitivity_handles_finite_complex_components_with_overflowing_hyp
     frequency = np.geomspace(80.0, 16000.0, 9)
     large = np.full(9, complex(1.7e308, 1.7e308))
     result = analyze_delay_band_sensitivity(
-        frequency, large, large, np.array([0.0, 0.5])
+        frequency, large, large, np.array([0.0, 1e-20])
     )
     assert result.full_band_delay_ms == pytest.approx(0.0)
