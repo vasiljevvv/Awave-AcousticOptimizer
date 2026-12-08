@@ -152,6 +152,8 @@ class StageAcceptance:
         if not isinstance(self.stage_id, str):
             raise TypeError("stage_id must be a string")
         get_stage(self.stage_id)
+        if isinstance(self.measurement_ids, (str, bytes)):
+            raise TypeError("measurement_ids must be an iterable of measurement ID strings, not text")
         try:
             before_states = tuple(self.before_states)
             after_states = tuple(self.after_states)
@@ -814,11 +816,13 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
             label="stage measurement set",
         )
     for item in data.get("stage_records", []):
-        _require_object_keys(
+        item = _require_object_keys(
             item,
             required=_stage_acceptance_required_keys(version),
             label="stage acceptance",
         )
+        if not isinstance(item["measurement_ids"], list):
+            raise ValueError("stage acceptance measurement_ids must be a JSON array")
     measurement_sets = tuple(
         StageMeasurementSet(
             stage_id=_require_object_keys(
