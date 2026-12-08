@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 
 import numpy as np
 
@@ -96,6 +97,16 @@ def _best_delay(
     return best_delay
 
 
+
+def _noise_level_rng(seed: int, level_deg: float) -> np.random.Generator:
+    """Create an order-independent deterministic RNG stream for one noise level."""
+    payload = f"{seed}:{float(level_deg).hex()}".encode("ascii")
+    digest = hashlib.blake2b(payload, digest_size=16).digest()
+    words = np.frombuffer(digest, dtype="<u4").astype(np.uint64).tolist()
+    return np.random.default_rng(np.random.SeedSequence([seed, *words]))
+
+
+
 def analyze_delay_robustness(
     frequency_hz: np.ndarray,
     reference_complex: np.ndarray,
@@ -137,9 +148,9 @@ def analyze_delay_robustness(
     baseline = _best_delay(f, a, b, delays)
     refined = np.sort(np.concatenate((delays, 0.5 * (delays[:-1] + delays[1:]))))
     refined_delay = _best_delay(f, a, b, refined)
-    rng = np.random.default_rng(seed)
     results = []
     for level in levels:
+        rng = _noise_level_rng(seed, float(level))
         estimates = np.empty(trials_per_level, dtype=np.float64)
         sigma_rad = np.deg2rad(float(level))
         for trial in range(trials_per_level):
