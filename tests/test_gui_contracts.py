@@ -43,13 +43,28 @@ def test_gui_imports_rew_text_and_does_not_claim_to_control_dsp():
 def test_gui_theme_has_accessible_graphite_palette_and_clear_navigation_states():
     theme = (GUI / "theme.py").read_text(encoding="utf-8")
     window = (GUI / "main_window.py").read_text(encoding="utf-8")
-    for token in ("#11151c", "#171a21", "#48c6d9", "#55c5d5", "#18352f"):
+    for token in ("#0e141c", "#141a22", "#53c7d7", "#55c5d5", "#18352f"):
         assert token in theme
     assert 'QPushButton#Navigation:checked' in theme
+    assert 'QLabel#BrandMark' in theme
+    assert 'QLabel#PageSubtitle' in theme
+    assert 'QLabel#LocalStatus' in theme
+    assert 'QFrame#FrequencyPlot' in theme
+    assert 'self.page_subtitle.setText(subtitles[index])' in window
     assert 'QPushButton#Primary' in theme
     assert 'button.setObjectName("Navigation")' in window
     assert 'self.project_label.setObjectName("ProjectBadge")' in window
     assert 'self.magnitude_plot = pg.PlotWidget(background="#101720")' in window
+
+
+def test_gui_plot_styling_uses_antialiasing_and_high_contrast_axes():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    app = (GUI / "app.py").read_text(encoding="utf-8")
+    assert 'setObjectName("FrequencyPlot")' in source
+    assert 'plot.getAxis("left").setPen("#435367")' in source
+    assert 'plot.getAxis("bottom").setTextPen("#aebfd0")' in source
+    assert "antialias=True" in app
+    assert 'background="#101720"' in app
 
 
 def test_gui_pair_optimizer_uses_validated_engine_evidence_and_explicit_acceptance():
