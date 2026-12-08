@@ -206,6 +206,7 @@ def optimize_a10d_pair(
             transfer=phase_rotation_model.transfer[:, common_mask],
             validated=phase_rotation_model.validated,
             provenance=phase_rotation_model.provenance,
+            validation_evidence=phase_rotation_model.validation_evidence,
         )
 
     try:
