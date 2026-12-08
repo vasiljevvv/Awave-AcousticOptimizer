@@ -39,7 +39,6 @@ def test_multiple_crossover_weights_add_instead_of_multiplying():
 
 def test_duplicate_crossover_anchor_adds_one_declared_emphasis_each():
     f = np.geomspace(50.0, 1000.0, 101)
-    once = crossover_weighted_log_frequency_weights(f, (250.0,))
     twice = crossover_weighted_log_frequency_weights(f, (250.0, 250.0))
     gaussian = np.exp(-0.5 * np.square(np.log2(f / 250.0) / 0.5))
     expected_twice = _log_frequency_weights(f) * (1.0 + 16.0 * gaussian)
