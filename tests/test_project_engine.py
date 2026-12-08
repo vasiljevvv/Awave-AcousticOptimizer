@@ -81,12 +81,14 @@ def test_stage_cannot_be_accepted_without_measurements_or_confirmation():
     with pytest.raises(ValueError, match="no validated REW measurement set"):
         engine.accept_stage(
             "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids=("measurement-0", "measurement-1"),
             user_confirmed=True, result_summary="test",
         )
     attach_cdt(engine)
     with pytest.raises(ValueError, match="explicit user confirmation"):
         engine.accept_stage(
             "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids=("measurement-0", "measurement-1"),
             user_confirmed=False, result_summary="test",
         )
 
@@ -98,7 +100,8 @@ def test_stage_acceptance_updates_only_adjustable_emitter_and_history():
     after = engine.accept_stage(
         "cdt_pair",
         {0: A10DEmitterState(1.25, 180, 0)},
-        user_confirmed=True,
+        source_measurement_ids=("measurement-0", "measurement-1"),
+            user_confirmed=True,
         result_summary="Pair score improved from 0.62 to 0.91.",
     )
     assert after.current_states[0] == A10DEmitterState(1.25, 180, 0)
@@ -118,12 +121,14 @@ def test_workflow_blocks_skipping_and_accepts_stages_in_dependency_order():
     attach_cdt(engine)
     engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
-        user_confirmed=True, result_summary="CDT pair accepted.",
+        source_measurement_ids=("measurement-0", "measurement-1"),
+            user_confirmed=True, result_summary="CDT pair accepted.",
     )
     engine.attach_measurements("r6_pair", {2: make_measurement(2), 3: make_measurement(3)})
     engine.accept_stage(
         "r6_pair", {3: A10DEmitterState(2.0, 180, 0)},
-        user_confirmed=True, result_summary="R6 pair accepted.",
+        source_measurement_ids=("measurement-2", "measurement-3"),
+            user_confirmed=True, result_summary="R6 pair accepted.",
     )
     assert engine.snapshot.progress.can_start("front_joint")
     assert engine.snapshot.current_states[0].delay_ms == 1.0
@@ -150,15 +155,18 @@ def test_acceptance_rejects_wrong_adjustable_set_and_duplicate_stage():
     with pytest.raises(ValueError, match="adjustable emitters"):
         engine.accept_stage(
             "cdt_pair", {1: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids=("measurement-0", "measurement-1"),
             user_confirmed=True, result_summary="invalid",
         )
     engine.accept_stage(
         "cdt_pair", {0: make_states()[0]},
-        user_confirmed=True, result_summary="accepted",
+        source_measurement_ids=("measurement-0", "measurement-1"),
+            user_confirmed=True, result_summary="accepted",
     )
     with pytest.raises(ValueError, match="already been accepted"):
         engine.accept_stage(
             "cdt_pair", {0: make_states()[0]},
+            source_measurement_ids=("measurement-0", "measurement-1"),
             user_confirmed=True, result_summary="duplicate",
         )
 
@@ -168,7 +176,8 @@ def test_json_round_trip_preserves_measurements_states_and_progress():
     attach_cdt(engine)
     engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.5, 180, 0)},
-        user_confirmed=True, result_summary="Accepted after listening confirmation.",
+        source_measurement_ids=("measurement-0", "measurement-1"),
+            user_confirmed=True, result_summary="Accepted after listening confirmation.",
     )
     engine.attach_measurements("r6_pair", {2: make_measurement(2), 3: make_measurement(3)})
     payload = engine.to_json()
@@ -211,7 +220,8 @@ def test_project_rejects_nonzero_initial_rotation_and_tampered_fixed_state():
     attach_cdt(engine)
     accepted = engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
-        user_confirmed=True, result_summary="accepted",
+        source_measurement_ids=("measurement-0", "measurement-1"),
+            user_confirmed=True, result_summary="accepted",
     )
     record = accepted.stage_records[0]
     tampered_after = list(record.after_states)
@@ -376,7 +386,8 @@ def test_project_json_load_rejects_unknown_schema_fields(mutate, label):
     attach_cdt(engine)
     engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
-        user_confirmed=True, result_summary="accepted",
+        source_measurement_ids=("measurement-0", "measurement-1"),
+            user_confirmed=True, result_summary="accepted",
     )
     data = json.loads(engine.to_json())
     mutate(data)
