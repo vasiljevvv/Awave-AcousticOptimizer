@@ -318,3 +318,43 @@ def test_project_snapshot_rejects_wrong_record_collection_members():
         replace(engine.snapshot, measurement_sets=(object(),))
     with pytest.raises(TypeError, match="stage_records must contain"):
         replace(engine.snapshot, stage_records=(object(),))
+
+
+
+@pytest.mark.parametrize("field,invalid", [
+    ("frequency_hz", True),
+    ("frequency_hz", "100"),
+    ("magnitude_db", False),
+    ("magnitude_db", "70"),
+    ("phase_deg", True),
+])
+def test_project_json_load_rejects_coerced_measurement_array_values(field, invalid):
+    engine = make_engine()
+    attach_cdt(engine)
+    data = json.loads(engine.to_json())
+    data["measurement_sets"][0]["measurements"][0][field][0] = invalid
+    with pytest.raises(TypeError, match="real numeric array"):
+        ProjectEngine.from_json(json.dumps(data))
+
+
+@pytest.mark.parametrize("field,invalid", [
+    ("coherence", [True] * 20),
+    ("coherence", ["0.9"] * 20),
+    ("valid_mask", [0] * 20),
+    ("valid_mask", [1.0] * 20),
+])
+def test_project_json_load_rejects_coerced_quality_array_values(field, invalid):
+    engine = make_engine()
+    attach_cdt(engine)
+    data = json.loads(engine.to_json())
+    data["measurement_sets"][0]["measurements"][0][field] = invalid
+    with pytest.raises(TypeError):
+        ProjectEngine.from_json(json.dumps(data))
+
+
+def test_project_json_load_rejects_nonstandard_nan_constant():
+    engine = make_engine()
+    data = json.loads(engine.to_json())
+    data["initial_states"][0]["delay_ms"] = float("nan")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        ProjectEngine.from_json(json.dumps(data))
