@@ -70,7 +70,8 @@ def _unadjusted_pair_score(
     usable = (
         np.isfinite(a.real) & np.isfinite(a.imag)
         & np.isfinite(b.real) & np.isfinite(b.imag)
-        & (np.abs(a) > 0.0) & (np.abs(b) > 0.0)
+        & ((a.real != 0.0) | (a.imag != 0.0))
+        & ((b.real != 0.0) | (b.imag != 0.0))
     )
     indices = np.flatnonzero(usable)
     if len(indices) < 3 or np.any(np.diff(indices) != 1):
