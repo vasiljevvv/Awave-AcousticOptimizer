@@ -276,3 +276,36 @@ def test_robustness_handles_finite_complex_components_with_overflowing_hypot():
         trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
     )
     assert result.baseline_delay_ms == pytest.approx(0.0)
+
+
+def test_zero_phase_noise_produces_a_degenerate_delay_distribution():
+    result = analyze_delay_robustness(
+        *_fixture(), trials_per_level=40, seed=12,
+        phase_noise_rms_levels_deg=(0.0,),
+    )
+    noise = result.noise_results[0]
+
+    assert noise.median_delay_ms == result.baseline_delay_ms
+    assert noise.percentile_05_delay_ms == result.baseline_delay_ms
+    assert noise.percentile_95_delay_ms == result.baseline_delay_ms
+    assert noise.unique_delay_fraction == pytest.approx(1.0 / 40.0)
+
+
+def test_degenerate_noise_distribution_can_retain_a_delay_grid_boundary(monkeypatch):
+    import awave_acoustic_optimizer.delay_robustness as robustness
+
+    def select_upper_boundary(frequency, reference, target, delays, **kwargs):
+        return float(delays[-1])
+
+    monkeypatch.setattr(robustness, "_best_delay", select_upper_boundary)
+    result = analyze_delay_robustness(
+        *_fixture(), trials_per_level=10, seed=3,
+        phase_noise_rms_levels_deg=(0.0, 1e-300),
+    )
+
+    assert result.baseline_delay_ms == pytest.approx(1.5)
+    for noise in result.noise_results:
+        assert noise.median_delay_ms == pytest.approx(1.5)
+        assert noise.percentile_05_delay_ms == pytest.approx(1.5)
+        assert noise.percentile_95_delay_ms == pytest.approx(1.5)
+        assert noise.unique_delay_fraction == pytest.approx(0.1)
