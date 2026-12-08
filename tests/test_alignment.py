@@ -560,3 +560,19 @@ def test_pair_optimizer_score_is_finite_at_extreme_valid_frF_levels(magnitude_db
     assert np.isfinite(result.score)
     assert result.score == pytest.approx(1.0)
     assert result.delay_correction_ms == 0.0
+
+
+@pytest.mark.parametrize("frequency_hz, delay_ms", [
+    (1e6, 1e308),
+    (1e6, 1e10),
+])
+def test_pair_optimizer_rejects_unresolvable_delay_phase_advance(frequency_hz, delay_ms):
+    frequency = np.array([frequency_hz, frequency_hz * 1.1, frequency_hz * 1.2])
+    reference = FrequencyResponse(frequency, np.zeros(3), np.zeros(3))
+    target = FrequencyResponse(frequency, np.zeros(3), np.zeros(3))
+    with pytest.raises(ValueError, match="unresolvable float64 phase advance"):
+        optimize_pair(
+            reference, target,
+            delay_candidates_ms=np.array([-delay_ms, 0.0, delay_ms]),
+            dsp_profile=AWAVE_A10D_PROFILE,
+        )
