@@ -96,11 +96,29 @@ def _rear_fill_metrics(
     responses: Mapping[int, np.ndarray],
     frequency_hz: np.ndarray,
 ) -> RearFillMetrics:
-    front_energy = float(np.mean(sum(np.square(np.abs(responses[index])) for index in FIXED_FRONT_AND_SUB)))
-    rear_energy = float(np.mean(sum(np.square(np.abs(responses[index])) for index in REAR_EMITTERS)))
-    if front_energy <= 0.0 or rear_energy <= 0.0:
-        raise ValueError("front and rear energy must be positive to calculate a rear/front level ratio")
-    level_ratio_db = 10.0 * math.log10(rear_energy / front_energy)
+    def scaled_group_energy(indices: tuple[int, ...]) -> tuple[float, float]:
+        amplitudes = tuple(np.abs(responses[index]) for index in indices)
+        scale = max(float(np.max(values)) for values in amplitudes)
+        if not math.isfinite(scale) or scale <= 0.0:
+            raise ValueError(
+                "front and rear energy must be positive to calculate a rear/front level ratio"
+            )
+        normalized = tuple(values / scale for values in amplitudes)
+        energy = float(np.mean(np.sum(np.stack([
+            np.square(values) for values in normalized
+        ]), axis=0)))
+        if not math.isfinite(energy) or energy <= 0.0:
+            raise ValueError("group energy is not numerically representable")
+        return scale, energy
+
+    front_scale, front_energy = scaled_group_energy(FIXED_FRONT_AND_SUB)
+    rear_scale, rear_energy = scaled_group_energy(REAR_EMITTERS)
+    # Work in log space: rear_energy / front_energy can overflow or underflow
+    # even when the resulting dB level difference is perfectly representable.
+    level_ratio_db = (
+        20.0 * (math.log10(rear_scale) - math.log10(front_scale))
+        + 10.0 * (math.log10(rear_energy) - math.log10(front_energy))
+    )
     front_score = _coherent_score(responses, FIXED_FRONT_AND_SUB, frequency_hz)
     combined_score = _coherent_score(responses, ALL_SYSTEM_EMITTERS, frequency_hz)
     degradation = front_score - combined_score
