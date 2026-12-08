@@ -113,5 +113,5 @@ def test_report_files_save_atomically_and_reject_unknown_extensions(tmp_path):
     assert md_path.exists() and json_path.exists()
     assert not (md_path.parent / "summary.md.tmp").exists()
     assert json.loads(json_path.read_text(encoding="utf-8"))["project_id"] == report.project_id
-    with pytest.raises(ValueError, match="\.md or \.json"):
+    with pytest.raises(ValueError, match=r"\.md or \.json"):
         save_report(report, tmp_path / "summary.txt")
