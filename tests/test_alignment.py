@@ -4,6 +4,7 @@ import pytest
 from awave_acoustic_optimizer.alignment import (
     PhaseRotationTransferModel,
     _delay_frequency_diagnostics,
+    _frequency_support_diagnostics,
     optimize_pair,
 )
 from awave_acoustic_optimizer.models import (
@@ -427,3 +428,23 @@ def test_delay_search_counts_competing_interior_alias_peaks():
     assert result.delay_boundary_peak is False
     assert result.delay_local_peak_count >= 3
     assert result.competing_local_peak_margin == pytest.approx(0.0, abs=1e-12)
+
+
+def test_frequency_support_diagnostics_reports_sparse_and_gapped_grid():
+    frequency = np.array([100.0, 110.0, 120.0, 500.0, 510.0, 520.0])
+    span, median_step, maximum_gap, gap_ratio, bins_per_octave = (
+        _frequency_support_diagnostics(frequency)
+    )
+    assert span == pytest.approx(np.log2(5.2))
+    assert median_step == pytest.approx(10.0)
+    assert maximum_gap == pytest.approx(380.0)
+    assert gap_ratio == pytest.approx(38.0)
+    assert bins_per_octave == pytest.approx(5.0 / span)
+
+
+def test_frequency_support_diagnostics_identifies_narrow_band():
+    frequency = np.geomspace(500.0, 700.0, 101)
+    span, _, _, gap_ratio, bins_per_octave = _frequency_support_diagnostics(frequency)
+    assert span == pytest.approx(np.log2(1.4))
+    assert gap_ratio < 1.1
+    assert bins_per_octave > 300.0
