@@ -299,3 +299,30 @@ def test_invalid_alias_period_metadata_fails_closed_without_raising():
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
     assert any("alias period is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("changes", [
+    {"frequency_span_octaves": float("nan")},
+    {"bins_per_octave": "invalid"},
+    {"maximum_gap_to_median_ratio": float("inf")},
+    {"median_frequency_step_hz": None},
+    {"maximum_frequency_gap_hz": "invalid"},
+])
+def test_malformed_frequency_support_is_reported_without_raising(changes):
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{**pair.__dict__, **changes})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert result.frequency_span_octaves is None
+    assert result.bins_per_octave is None
+    assert result.maximum_gap_to_median_ratio is None
+
+
+def test_invalid_alias_period_is_not_reemitted_in_assessment():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_alias_period_ms": float("nan"),
+    })
+    result = _assess((pair, band, robust))
+    assert result.delay_alias_period_ms is None
+    assert result.search_span_alias_fraction is None
