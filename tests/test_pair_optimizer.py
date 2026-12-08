@@ -3,8 +3,6 @@ import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
 
-
-
 from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
 from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
 from awave_acoustic_optimizer.pair_optimizer import _pair_score, optimize_a10d_pair
