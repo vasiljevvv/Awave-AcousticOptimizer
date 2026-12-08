@@ -770,3 +770,18 @@ def test_stage_attachment_rejects_measurements_for_non_required_emitters(extra_i
     }
     with pytest.raises(ValueError, match="requires exactly measurements"):
         engine.attach_measurements("cdt_pair", measurements)
+
+
+@pytest.mark.parametrize("emitter_key", [False, np.int64(0)])
+def test_stage_acceptance_rejects_non_python_integer_emitter_keys(emitter_key):
+    engine = make_engine()
+    attach_cdt(engine)
+    with pytest.raises(TypeError, match="Python integers"):
+        engine.accept_stage(
+            "cdt_pair",
+            {emitter_key: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+            user_confirmed=True,
+            result_summary="invalid emitter key type",
+        )
