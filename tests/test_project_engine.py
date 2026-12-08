@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from awave_acoustic_optimizer.project_engine import (
     ProjectEngine,
     ProjectSnapshot,
     StageAcceptance,
+    StageMeasurementSet,
     PROJECT_SCHEMA_VERSION,
 )
 from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
@@ -248,3 +250,71 @@ def test_project_crossovers_can_be_updated_only_before_measurement_starts():
     attach_cdt(engine)
     with pytest.raises(ValueError, match="locked"):
         engine.update_crossovers(make_crossovers())
+
+
+
+def test_project_records_normalize_mutable_sequences_to_tuples():
+    source_measurements = [make_measurement(0), make_measurement(1)]
+    measurement_set = StageMeasurementSet(
+        "cdt_pair", source_measurements, ValidationPolicy()
+    )
+    source_measurements.clear()
+    assert isinstance(measurement_set.measurements, tuple)
+    assert len(measurement_set.measurements) == 2
+
+    before = list(make_states())
+    after = list(make_states())
+    ids = ["cdt-left", "cdt-right"]
+    acceptance = StageAcceptance(
+        "cdt_pair", before, after, ids, "accepted", user_confirmed=True
+    )
+    before.clear()
+    after.clear()
+    ids.clear()
+    assert isinstance(acceptance.before_states, tuple)
+    assert isinstance(acceptance.after_states, tuple)
+    assert isinstance(acceptance.measurement_ids, tuple)
+    assert len(acceptance.before_states) == 7
+    assert acceptance.measurement_ids == ("cdt-left", "cdt-right")
+
+
+def test_project_snapshot_normalizes_mutable_history_sequences():
+    engine = make_engine()
+    attach_cdt(engine)
+    original = engine.snapshot
+    snapshot = replace(
+        original,
+        initial_states=list(original.initial_states),
+        current_states=list(original.current_states),
+        measurement_sets=list(original.measurement_sets),
+        stage_records=list(original.stage_records),
+    )
+    assert isinstance(snapshot.initial_states, tuple)
+    assert isinstance(snapshot.current_states, tuple)
+    assert isinstance(snapshot.measurement_sets, tuple)
+    assert isinstance(snapshot.stage_records, tuple)
+
+
+@pytest.mark.parametrize("ids", [
+    ["valid", ""],
+    ["duplicate", "duplicate"],
+    ["valid", 123],
+])
+def test_stage_acceptance_rejects_invalid_measurement_id_provenance(ids):
+    with pytest.raises(ValueError, match="unique non-empty source measurement IDs"):
+        StageAcceptance(
+            "cdt_pair",
+            make_states(),
+            make_states(),
+            ids,
+            "accepted",
+            user_confirmed=True,
+        )
+
+
+def test_project_snapshot_rejects_wrong_record_collection_members():
+    engine = make_engine()
+    with pytest.raises(TypeError, match="measurement_sets must contain"):
+        replace(engine.snapshot, measurement_sets=(object(),))
+    with pytest.raises(TypeError, match="stage_records must contain"):
+        replace(engine.snapshot, stage_records=(object(),))
