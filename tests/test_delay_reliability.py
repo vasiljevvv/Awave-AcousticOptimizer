@@ -387,3 +387,65 @@ def test_band_sensitivity_must_match_delay_grid_and_reported_spread(changes):
 def test_band_sensitivity_accepts_consistent_grid_optima():
     result = _assess(_evidence())
     assert result.status == "supported"
+
+
+
+@pytest.mark.parametrize("field", [
+    "delay_correction_ms", "delay_resolution_ms", "score",
+    "delay_score_spread", "overlap_bins", "evaluated_candidates",
+    "polarity_deg", "delay_local_peak_count",
+    "nonlocal_delay_margin", "alternative_delay_ms",
+    "competing_local_peak_margin",
+])
+def test_boolean_pair_metadata_is_not_accepted_as_numeric_evidence(field):
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{**pair.__dict__, field: True})
+    if field in ("delay_correction_ms", "delay_resolution_ms"):
+        with pytest.raises(ValueError):
+            _assess((pair, band, robust))
+    else:
+        result = _assess((pair, band, robust))
+        assert result.status == "insufficient_evidence"
+
+
+@pytest.mark.parametrize("field", [
+    "full_band_delay_ms", "low_band_delay_ms", "middle_band_delay_ms",
+    "high_band_delay_ms", "spread_ms", "band_edges_hz",
+])
+def test_boolean_band_sensitivity_metadata_fails_closed(field):
+    pair, band, robust = _evidence()
+    value = (True, 1500.0) if field == "band_edges_hz" else True
+    band = DelayBandSensitivity(**{**band.__dict__, field: value})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("sensitivity result is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("field", [
+    "baseline_delay_ms", "refined_grid_delay_ms",
+    "grid_refinement_delta_ms", "trials_per_noise_level", "seed",
+])
+def test_boolean_robustness_metadata_fails_closed(field):
+    pair, band, robust = _evidence()
+    robust = DelayRobustnessResult(**{**robust.__dict__, field: True})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("robustness result is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("field", [
+    "phase_noise_rms_deg", "median_delay_ms",
+    "percentile_05_delay_ms", "percentile_95_delay_ms",
+    "unique_delay_fraction",
+])
+def test_boolean_phase_noise_metadata_fails_closed(field):
+    pair, band, robust = _evidence()
+    trial = DelayNoiseLevelResult(**{
+        **robust.noise_results[0].__dict__, field: True,
+    })
+    robust = DelayRobustnessResult(**{
+        **robust.__dict__, "noise_results": (trial,),
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("robustness result is invalid" in reason for reason in result.reasons)
