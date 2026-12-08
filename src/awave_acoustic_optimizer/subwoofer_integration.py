@@ -180,15 +180,7 @@ def optimize_subwoofer_integration(
             raise ValueError("subwoofer Phase Rotation model must validate all 61 A10D settings")
         if not np.array_equal(original_frequency, phase_rotation_model.frequency_hz):
             raise ValueError("subwoofer Phase Rotation model must match the original measurement grid")
-        effective_model = PhaseRotationTransferModel(
-            frequency_hz=frequency,
-            angles_deg=phase_rotation_model.angles_deg,
-            transfer=phase_rotation_model.transfer[:, common_mask],
-            validated=True,
-            provenance=phase_rotation_model.provenance,
-            validation_evidence=phase_rotation_model.validation_evidence,
-            source_model_sha256=phase_rotation_model.source_model_sha256,
-        )
+        effective_model = phase_rotation_model.restrict_frequency(common_mask)
     else:
         effective_model = None
     if any(state.phase_rotation_deg != 0 for state in candidate_states) and effective_model is None:
