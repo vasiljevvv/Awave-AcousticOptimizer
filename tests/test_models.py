@@ -96,3 +96,50 @@ def test_a10d_baseline_freezes_states_and_requires_boolean_confirmation():
 def test_a10d_baseline_rejects_invalid_collection_entry():
     with pytest.raises(TypeError, match="baseline entries"):
         A10DBaseline((None, None, None, None, None, None, object()))  # type: ignore[arg-type]
+
+
+
+@pytest.mark.parametrize("invalid", [True, False])
+def test_a10d_emitter_state_rejects_boolean_delay(invalid):
+    with pytest.raises(TypeError, match="delay must be a real number"):
+        A10DEmitterState(invalid, 0, 0)
+
+
+def test_a10d_emitter_state_rejects_numpy_boolean_delay():
+    import numpy as np
+
+    with pytest.raises(TypeError, match="delay must be a real number"):
+        A10DEmitterState(np.bool_(True), 0, 0)
+
+
+def test_a10d_emitter_state_normalizes_real_scalar_to_float():
+    import numpy as np
+
+    state = A10DEmitterState(np.float64(2.5), 180, 6)
+    assert state.delay_ms == 2.5
+    assert type(state.delay_ms) is float
+
+
+@pytest.mark.parametrize("invalid", [True, False])
+def test_acoustic_filter_edge_rejects_boolean_frequency_and_slope(invalid):
+    with pytest.raises(TypeError, match="real number"):
+        AcousticFilterEdge(invalid, 24.0)
+    with pytest.raises(TypeError, match="real number"):
+        AcousticFilterEdge(100.0, invalid)
+
+
+def test_acoustic_filter_edge_normalizes_numpy_real_scalars():
+    import numpy as np
+
+    edge = AcousticFilterEdge(np.int64(400), np.float64(24.0))
+    assert edge.frequency_hz == 400.0
+    assert edge.slope_db_per_octave == 24.0
+    assert type(edge.frequency_hz) is float
+    assert type(edge.slope_db_per_octave) is float
+
+
+def test_acoustic_filter_edge_rejects_non_finite_or_overflowing_real_values():
+    with pytest.raises(ValueError, match="must be finite"):
+        AcousticFilterEdge(float("inf"), 24.0)
+    with pytest.raises(ValueError, match="must be finite"):
+        AcousticFilterEdge(10 ** 10000, 24.0)
