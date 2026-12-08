@@ -299,6 +299,5 @@ def test_candidate_fit_metrics_handle_finite_components_with_overflowing_complex
     ))
     metrics = _candidate_metrics(np.ones(100, dtype=complex), measured, weights, measured_rms)
     assert all(np.isfinite(value) for value in metrics)
-    fits = _fit_candidates(frequency, measured, 90)
-    assert all(np.isfinite((item.complex_nrmse, item.phase_rmse_deg, item.magnitude_rmse_db)).all()
-               for item in fits)
+    with pytest.raises(ValueError, match="loses a non-zero component"):
+        _fit_candidates(frequency, measured, 90)
