@@ -352,7 +352,9 @@ def _frequency_support_diagnostics(
     steps = np.diff(f)
     median_step = float(np.median(steps))
     maximum_gap = float(np.max(steps))
-    span_octaves = float(np.log2(f[-1] / f[0]))
+    # Subtract logarithms instead of dividing endpoints: f[-1] / f[0] can overflow
+    # even when both frequencies are finite and their octave span is representable.
+    span_octaves = float(np.log2(f[-1]) - np.log2(f[0]))
     bins_per_octave = float((len(f) - 1) / span_octaves)
     gap_ratio = maximum_gap / median_step
     return span_octaves, median_step, maximum_gap, gap_ratio, bins_per_octave
