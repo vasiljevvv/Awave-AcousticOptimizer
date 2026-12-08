@@ -130,7 +130,7 @@ def assess_delay_reliability(
     if not math.isfinite(resolution) or resolution <= 0.0:
         raise ValueError("pair result must contain a positive delay resolution")
     step = float(np.min(np.diff(delays)))
-    if not math.isfinite(candidate) or not np.any(np.isclose(delays, candidate, atol=1e-9, rtol=0.0)):
+    if not math.isfinite(candidate) or not np.any(delays == candidate):
         raise ValueError("pair result Delay must be present in the supplied candidate grid")
     reasons: list[str] = []
     blockers: list[str] = []
@@ -187,7 +187,7 @@ def assess_delay_reliability(
             ))
             and (alternative_value is None or (
                 math.isfinite(alternative_value)
-                and np.any(np.isclose(delays, alternative_value, atol=1e-9, rtol=0.0))
+                and np.any(delays == alternative_value)
                 and not math.isclose(alternative_value, candidate, abs_tol=1e-9)
             ))
             and (peak_margin_value is None or (
@@ -322,9 +322,7 @@ def assess_delay_reliability(
             measured_band_spread = max(band_optima) - min(band_optima)
             band_valid = (
                 all(math.isfinite(value) for value in band_numeric)
-                and all(np.any(np.isclose(
-                    delays, optimum, atol=1e-9, rtol=0.0
-                )) for optimum in band_optima)
+                and all(np.any(delays == optimum) for optimum in band_optima)
                 and band_numeric[4] >= 0.0
                 and math.isclose(
                     band_numeric[4], measured_band_spread,
@@ -370,8 +368,8 @@ def assess_delay_reliability(
             robustness_valid = (
                 math.isfinite(baseline) and math.isfinite(refined_delay)
                 and math.isfinite(refinement_raw)
-                and np.any(np.isclose(delays, baseline, atol=1e-9, rtol=0.0))
-                and np.any(np.isclose(refined_candidates, refined_delay, atol=1e-9, rtol=0.0))
+                and np.any(delays == baseline)
+                and np.any(refined_candidates == refined_delay)
                 and type(robustness.trials_per_noise_level) is int
                 and robustness.trials_per_noise_level >= 10
                 and type(robustness.seed) is int and robustness.seed >= 0
@@ -393,7 +391,7 @@ def assess_delay_reliability(
                     all(math.isfinite(v) for v in (level, median, p05, p95, unique))
                     and level >= 0.0 and level not in seen_noise_levels
                     and p05 <= median <= p95
-                    and delays[0] - 1e-9 <= p05 <= p95 <= delays[-1] + 1e-9
+                    and delays[0] <= p05 <= p95 <= delays[-1]
                     and 0.0 <= unique <= 1.0
                 ):
                     robustness_valid = False
