@@ -284,7 +284,6 @@ def test_rear_front_level_metric_is_invariant_to_frequency_bin_density():
     )
 
     weights = _log_frequency_weights(dense)
-    responses = responses_for(dense)
     expected_front = np.dot(weights, 5.0 * (0.5 + 2.0 * (
         np.log2(dense / dense[0]) / np.log2(dense[-1] / dense[0])
     ))) / np.sum(weights)
