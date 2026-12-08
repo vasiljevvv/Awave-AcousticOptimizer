@@ -17,7 +17,11 @@ from .alignment import (
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
-from .numeric import nonnegative_real_float, require_python_int_mapping_keys
+from .numeric import (
+    nonnegative_real_float,
+    require_python_int_mapping_keys,
+    snapshot_nonempty_sequence,
+)
 from .models import A10DAcousticCrossoverSet, A10DEmitterState, FrequencyResponse
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
 from .workflow import CrossoverJunction, CrossoverPair, stage_crossover_junctions
@@ -117,8 +121,9 @@ def optimize_subwoofer_integration(
         raise ValueError("baseline_states must contain exactly emitters 0, 1, 2, 3, and 6")
     if any(not isinstance(state, A10DEmitterState) for state in baseline_states.values()):
         raise TypeError("all baseline states must be A10DEmitterState instances")
-    if not candidate_states or any(not isinstance(item, A10DEmitterState) for item in candidate_states):
-        raise ValueError("candidate_states must be a non-empty sequence of A10DEmitterState")
+    candidate_states = snapshot_nonempty_sequence(candidate_states, "candidate_states")
+    if any(not isinstance(item, A10DEmitterState) for item in candidate_states):
+        raise ValueError("candidate_states must contain only A10DEmitterState instances")
     if baseline_states[SUBWOOFER_EMITTER] not in candidate_states:
         raise ValueError("subwoofer candidate states must include the current baseline state")
     if len(set(candidate_states)) != len(candidate_states):
