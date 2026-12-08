@@ -81,10 +81,18 @@ def analyze_delay_band_sensitivity(
     caller must provide one contiguous, already-qualified common frequency
     band; this function never interpolates or bridges gaps.
     """
-    f = np.asarray(frequency_hz, dtype=np.float64)
-    a = np.asarray(reference_complex, dtype=np.complex128)
-    b = np.asarray(target_complex, dtype=np.complex128)
-    delays = np.asarray(delay_candidates_ms, dtype=np.float64)
+    raw_f = np.asarray(frequency_hz)
+    raw_a = np.asarray(reference_complex)
+    raw_b = np.asarray(target_complex)
+    raw_delays = np.asarray(delay_candidates_ms)
+    if raw_f.dtype.kind not in "iuf" or raw_delays.dtype.kind not in "iuf":
+        raise ValueError("frequency and Delay grids must contain real numeric values")
+    if raw_a.dtype.kind not in "iufc" or raw_b.dtype.kind not in "iufc":
+        raise ValueError("complex FRFs must contain numeric values")
+    f = np.asarray(raw_f, dtype=np.float64)
+    a = np.asarray(raw_a, dtype=np.complex128)
+    b = np.asarray(raw_b, dtype=np.complex128)
+    delays = np.asarray(raw_delays, dtype=np.float64)
     if (f.ndim != 1 or len(f) < 9 or not np.all(np.isfinite(f))
             or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
         raise ValueError("frequency grid must be finite, increasing and contain at least 9 bins")
