@@ -574,12 +574,14 @@ class MainWindow(QMainWindow):
         timing_row.addWidget(QLabel("ID независимой временной опоры:"))
         self.rotation_timing_reference = QLineEdit()
         self.rotation_timing_reference.setPlaceholderText("Одинаковый ID для всех пяти измерений")
+        self.rotation_timing_reference.textChanged.connect(self._invalidate_phase_rotation_report)
         timing_row.addWidget(self.rotation_timing_reference, 1)
         layout.addLayout(timing_row)
         tolerance_row = QHBoxLayout()
         tolerance_row.addWidget(QLabel("Допуск изменения magnitude RMS, dB:"))
         self.rotation_magnitude_tolerance = QLineEdit()
         self.rotation_magnitude_tolerance.setPlaceholderText("Введите допустимый уровень")
+        self.rotation_magnitude_tolerance.textChanged.connect(self._invalidate_phase_rotation_report)
         tolerance_row.addWidget(self.rotation_magnitude_tolerance)
         layout.addLayout(tolerance_row)
 
@@ -608,6 +610,10 @@ class MainWindow(QMainWindow):
         self.rotation_confirm = QCheckBox(
             "Подтверждаю: указанные углы соответствуют фактическим настройкам DSP; "
             "между измерениями менялась только Phase Rotation."
+        )
+        self.rotation_confirm.toggled.connect(self._invalidate_phase_rotation_report)
+        self.rotation_emitter_selector.currentIndexChanged.connect(
+            self._invalidate_phase_rotation_report
         )
         layout.addWidget(self.rotation_confirm)
         self.rotation_run_button = QPushButton("Идентифицировать Phase Rotation")
@@ -879,6 +885,19 @@ class MainWindow(QMainWindow):
             f"Импортировано из REW: {summary.title}{rate_text}{version_text}", 7000
         )
 
+    def _invalidate_phase_rotation_report(self, *_args) -> None:
+        if self.rotation_report_payload is None:
+            return
+        self.rotation_report = None
+        self.rotation_report_payload = None
+        if hasattr(self, "rotation_export_json_button"):
+            self.rotation_export_json_button.setEnabled(False)
+            self.rotation_export_markdown_button.setEnabled(False)
+        if hasattr(self, "rotation_result_view"):
+            self.rotation_result_view.setMarkdown(
+                "Условия эксперимента изменены. Повторно запустите идентификацию перед экспортом."
+            )
+
     def _import_rotation_measurement(self, angle_deg: int) -> None:
         """Assign a selected REW measurement to one declared hardware angle."""
         try:
@@ -908,10 +927,7 @@ class MainWindow(QMainWindow):
         self.rotation_table.setItem(row, 1, _readonly_item(
             f"{summary.title} [{summary.uuid}]"
         ))
-        self.rotation_report = None
-        self.rotation_report_payload = None
-        self.rotation_export_json_button.setEnabled(False)
-        self.rotation_export_markdown_button.setEnabled(False)
+        self._invalidate_phase_rotation_report()
         self.rotation_result_view.setMarkdown(
             f"Измерение {angle_deg}° импортировано: **{summary.title}**. "
             "После загрузки всех пяти углов запустите идентификацию."
