@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
-from awave_acoustic_optimizer.front_joint_optimizer import optimize_front_joint
+from awave_acoustic_optimizer.front_joint_optimizer import _group_score, _pair_score, optimize_front_joint
 from awave_acoustic_optimizer.models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
@@ -260,3 +260,14 @@ def test_front_joint_equal_score_candidates_use_baseline_nearest_state_not_input
         ))
     assert results[0].proposed_states[0] == nearer
     assert results[1].proposed_states[0] == nearer
+
+
+@pytest.mark.parametrize("scale", [1e300, 1e-300])
+def test_front_pair_and_group_scores_survive_extreme_common_scale(scale):
+    frequency = np.geomspace(80.0, 1200.0, 121)
+    base = np.exp(1j * np.linspace(0.0, 2.0, len(frequency)))
+    responses = {index: base * np.exp(1j * index * 0.3) * scale for index in range(4)}
+    pair = _pair_score(responses[0], responses[1], frequency)
+    group = _group_score(responses, frequency, {}, 8.0)
+    assert np.isfinite(pair) and 0.0 <= pair <= 1.0
+    assert np.isfinite(group) and 0.0 <= group <= 1.0
