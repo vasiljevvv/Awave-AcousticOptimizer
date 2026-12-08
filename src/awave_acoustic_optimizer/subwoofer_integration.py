@@ -23,6 +23,7 @@ from .numeric import (
     nonnegative_real_float,
     require_python_int_mapping_keys,
     snapshot_nonempty_sequence,
+    score_drop_exceeds_tolerance,
 )
 from .models import A10DAcousticCrossoverSet, A10DEmitterState, FrequencyResponse
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
@@ -240,7 +241,7 @@ def optimize_subwoofer_integration(
             for pair in SUB_PROTECTED_PAIRS
         }
         if any(
-            baseline_pair_scores[pair] - pair_scores[pair] > pair_floor_tolerance
+            score_drop_exceeds_tolerance(baseline_pair_scores[pair], pair_scores[pair], pair_floor_tolerance)
             for pair in SUB_PROTECTED_PAIRS
         ):
             continue
@@ -293,7 +294,7 @@ def optimize_subwoofer_integration(
                 )
                 for pair in SUB_PROTECTED_PAIRS
             }
-            if any(baseline_pair_scores[pair] - pair_scores[pair] > pair_floor_tolerance
+            if any(score_drop_exceeds_tolerance(baseline_pair_scores[pair], pair_scores[pair], pair_floor_tolerance)
                    for pair in SUB_PROTECTED_PAIRS):
                 continue
             score = _integration_score(
