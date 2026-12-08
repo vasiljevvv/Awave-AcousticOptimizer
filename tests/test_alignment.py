@@ -4,6 +4,7 @@ import pytest
 from awave_acoustic_optimizer.alignment import (
     PhaseRotationTransferModel,
     apply_phase_rotation_transfer,
+    coherent_energy_ratio,
     _delay_frequency_diagnostics,
     _frequency_support_diagnostics,
     optimize_pair,
@@ -638,3 +639,35 @@ def test_phase_rotation_application_preserves_complex_response():
     source = np.array([1.0 + 1j, 2.0 - 1j, -0.5 + 0.25j])
     result = apply_phase_rotation_transfer(source, model, 6)
     np.testing.assert_allclose(result, source * rotation)
+
+
+@pytest.mark.parametrize("scale", [1e300, 1e-300])
+def test_coherent_energy_ratio_is_invariant_to_extreme_common_scale(scale):
+    frequency = np.geomspace(80.0, 16000.0, 101)
+    weights = np.full(len(frequency), 1.0 / len(frequency))
+    first = np.exp(1j * np.linspace(0.0, 1.0, len(frequency)))
+    second = np.exp(1j * (np.linspace(0.0, 1.0, len(frequency)) + 0.7))
+    expected = coherent_energy_ratio((first, second), weights)
+    actual = coherent_energy_ratio((first * scale, second * scale), weights)
+    assert actual == pytest.approx(expected, abs=1e-14)
+
+
+def test_coherent_energy_ratio_handles_exact_cancellation():
+    weights = np.array([0.25, 0.5, 0.25])
+    first = np.array([1.0, 2.0j, -3.0], dtype=complex)
+    second = -first
+    assert coherent_energy_ratio((first, second), weights) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(
+    "responses,weights",
+    [
+        ((), np.ones(3)),
+        ((np.ones(3, dtype=complex),), np.array([1.0, -1.0, 1.0])),
+        ((np.ones(2, dtype=complex),), np.ones(3)),
+        ((np.array([1.0, np.inf, 1.0], dtype=complex),), np.ones(3)),
+    ],
+)
+def test_coherent_energy_ratio_rejects_invalid_inputs(responses, weights):
+    with pytest.raises(ValueError):
+        coherent_energy_ratio(responses, weights)
