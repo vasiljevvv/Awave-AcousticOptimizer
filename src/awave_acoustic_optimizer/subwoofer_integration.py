@@ -102,7 +102,8 @@ def optimize_subwoofer_integration(
     Front emitters 0..3 are fixed. Candidate states are absolute A10D settings
     for physical emitter 6 (outputs 7+8 as one subwoofer). Both measured
     sub-to-midbass junctions must exist. Pair scores for sub↔R6-L and
-    sub↔R6-R may not fall below their current baseline values.
+    sub↔R6-R may not fall below their baseline values by more than
+    ``pair_floor_tolerance``.
     """
     if type(enable_all_pass) is not bool:
         raise TypeError("enable_all_pass must be boolean")
