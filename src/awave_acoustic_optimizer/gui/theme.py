@@ -392,3 +392,4 @@ QPushButton#GraphCompare:disabled {
     background: #1a222d;
     border-color: #293645;
 }
+"""
