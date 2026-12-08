@@ -73,6 +73,25 @@ def test_rear_fill_rejects_one_sided_change_that_degrades_accepted_rear_pair():
     assert result.proposed_metrics.rear_pair_score >= result.baseline_metrics.rear_pair_score
 
 
+def test_rear_fill_policy_normalizes_numpy_scalars_and_copies_band():
+    band = [np.float32(200.0), np.float64(8000.0)]
+    policy = RearFillPolicy(band, np.float32(-5.0), np.float64(-3.0), np.float32(0.9))
+    band[0] = 300.0
+    assert policy.evaluation_band_hz == (200.0, 8000.0)
+    assert all(type(value) is float for value in policy.evaluation_band_hz)
+    assert type(policy.minimum_rear_to_front_level_db) is float
+    assert type(policy.maximum_rear_to_front_level_db) is float
+    assert type(policy.maximum_system_score_degradation) is float
+
+
+@pytest.mark.parametrize("band", [
+    (True, 8000.0), (200.0, "8000"), (200.0, 8000.0, 12000.0), "200,8000",
+])
+def test_rear_fill_policy_rejects_invalid_band_types_and_shapes(band):
+    with pytest.raises(ValueError, match="evaluation_band_hz"):
+        RearFillPolicy(band, -5.0, -3.0, 0.9)
+
+
 def test_rear_fill_requires_explicit_user_level_and_degradation_limits():
     with pytest.raises(TypeError):
         RearFillPolicy(evaluation_band_hz=(200.0, 8000.0))
