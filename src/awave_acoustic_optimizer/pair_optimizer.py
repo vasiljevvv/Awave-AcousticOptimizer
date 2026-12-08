@@ -254,7 +254,10 @@ def optimize_a10d_pair(
         phase_rotation_deg=int(proposed_rotation),
     )
     improvement = alignment.score - baseline_score
-    recommendation_ready = improvement >= minimum_score_improvement
+    recommendation_ready = (
+        proposed_state != target_state
+        and improvement >= minimum_score_improvement
+    )
     explanation = (
         f"Predicted pair score improves by {improvement:.4f}; the reference emitter remains unchanged."
         if recommendation_ready else
