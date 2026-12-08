@@ -113,3 +113,13 @@ def test_all_pass_section_normalizes_numpy_real_parameters():
 def test_all_pass_section_rejects_boolean_q():
     with pytest.raises(TypeError, match="real number"):
         AllPassSection(2, 1000.0, True)
+
+@pytest.mark.parametrize("q", [np.nextafter(0.0, 1.0), 1e-300, 1e-12])
+def test_second_order_all_pass_remains_finite_for_extremely_small_positive_q(q):
+    frequency = np.array([500.0, 1000.0, 2000.0])
+    result = second_order_all_pass(frequency, 1000.0, q)
+
+    assert np.all(np.isfinite(result.real))
+    assert np.all(np.isfinite(result.imag))
+    assert np.abs(result) == pytest.approx(np.ones(3), abs=1e-12)
+    assert result[1] == pytest.approx(-1.0 + 0.0j, abs=1e-12)
