@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .numeric import finite_real_float
 from .alignment import (
     _log2_frequency_ratio,
     _log_frequency_weights,
@@ -163,13 +164,21 @@ def analyze_delay_band_sensitivity(
         raise ValueError("Delay candidates must be finite, increasing and include zero")
 
     if crossover_priority_hz is not None:
-        anchor = float(crossover_priority_hz)
-        if not np.isfinite(anchor) or anchor <= 0.0 or not f[0] <= anchor <= f[-1]:
+        try:
+            crossover_priority_hz = finite_real_float(
+                crossover_priority_hz, "crossover priority frequency"
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("crossover priority must be a finite positive real number") from exc
+        if crossover_priority_hz <= 0.0 or not f[0] <= crossover_priority_hz <= f[-1]:
             raise ValueError("crossover priority must lie inside the measured frequency support")
-    if (isinstance(crossover_priority_multiplier, bool)
-            or not isinstance(crossover_priority_multiplier, (int, float))
-            or not np.isfinite(crossover_priority_multiplier)
-            or crossover_priority_multiplier < 0.0):
+    try:
+        crossover_priority_multiplier = finite_real_float(
+            crossover_priority_multiplier, "crossover priority multiplier"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("crossover priority multiplier must be finite and non-negative") from exc
+    if crossover_priority_multiplier < 0.0:
         raise ValueError("crossover priority multiplier must be finite and non-negative")
     band_slices, band_edges_hz = _log_frequency_band_slices(f)
     optima = (
