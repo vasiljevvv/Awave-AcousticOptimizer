@@ -127,6 +127,12 @@ class StageMeasurementSet:
             raise ValueError("stage measurement set must contain unique physical emitters")
         if tuple(sorted(indices)) != indices:
             raise ValueError("stage measurements must be stored in ascending physical-emitter order")
+        expected_indices = tuple(sorted(get_stage(self.stage_id).required_emitters))
+        if indices != expected_indices:
+            raise ValueError(
+                f"stage {self.stage_id!r} measurement set must contain exactly emitters "
+                f"{expected_indices}; received {indices}"
+            )
         if not isinstance(self.validation_policy, ValidationPolicy):
             raise TypeError("validation_policy must be a ValidationPolicy")
 
