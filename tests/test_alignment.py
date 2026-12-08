@@ -1129,3 +1129,17 @@ def test_phase_rotation_objective_normalizes_each_candidate_for_measured_magnitu
 def test_crossover_weighting_rejects_lossy_or_non_numeric_frequency_inputs(frequency):
     with pytest.raises(ValueError, match="real numeric values"):
         crossover_weighted_log_frequency_weights(frequency)
+
+
+@pytest.mark.parametrize("helper", [
+    _frequency_support_diagnostics,
+    _log_frequency_weights,
+])
+@pytest.mark.parametrize("frequency", [
+    np.array([100.0, 200.0 + 1j, 400.0]),
+    [100.0, True, 400.0],
+    ["100", "200", "400"],
+])
+def test_frequency_diagnostics_reject_lossy_frequency_types(helper, frequency):
+    with pytest.raises(ValueError, match="real numeric values"):
+        helper(frequency)
