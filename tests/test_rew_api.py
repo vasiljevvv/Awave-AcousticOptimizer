@@ -56,6 +56,17 @@ def test_rew_api_rejects_magnitude_only_and_mismatched_arrays():
         frequency_response_from_api(payload)
 
 
+def test_rew_api_redirect_handler_refuses_redirect_targets():
+    from urllib.request import Request
+    from awave_acoustic_optimizer.rew_api import _RejectRedirectHandler
+
+    handler = _RejectRedirectHandler()
+    request = Request("http://127.0.0.1:4735/measurements")
+    assert handler.redirect_request(
+        request, None, 302, "Found", {}, "https://example.com/collect"
+    ) is None
+
+
 def test_rew_api_client_is_loopback_only_and_uses_stable_measurement_uuids():
     with pytest.raises(ValueError, match="localhost"):
         RewApiClient(host="192.168.1.10")
