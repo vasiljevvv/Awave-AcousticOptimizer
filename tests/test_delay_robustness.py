@@ -126,3 +126,32 @@ def test_noise_level_results_do_not_depend_on_requested_level_order():
     by_level_forward = {item.phase_noise_rms_deg: item for item in forward.noise_results}
     by_level_reverse = {item.phase_noise_rms_deg: item for item in reverse.noise_results}
     assert by_level_forward == by_level_reverse
+
+
+
+def test_robustness_best_delay_uses_canonical_positive_delay_on_symmetric_tie(monkeypatch):
+    import awave_acoustic_optimizer.delay_robustness as robustness
+
+    frequency = np.array([100.0, 200.0, 300.0])
+    ones = np.ones(3, dtype=complex)
+    monkeypatch.setattr(
+        robustness, "delay_phase_transfer",
+        lambda f, delay: ones if abs(delay) == 1.0 else 1j * ones,
+    )
+    result = robustness._best_delay(
+        frequency, ones, ones, np.array([-1.0, 0.0, 1.0]),
+    )
+    assert result == pytest.approx(1.0)
+
+
+def test_robustness_repeated_identical_runs_are_bitwise_reproducible():
+    args = _fixture()
+    first = analyze_delay_robustness(
+        *args, trials_per_level=40, seed=2026,
+        phase_noise_rms_levels_deg=(0.25, 0.5, 1.0),
+    )
+    second = analyze_delay_robustness(
+        *args, trials_per_level=40, seed=2026,
+        phase_noise_rms_levels_deg=(0.25, 0.5, 1.0),
+    )
+    assert first == second
