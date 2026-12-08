@@ -53,10 +53,14 @@ class PredictedResponse:
         expected_magnitude = 20.0 * np.log10(np.maximum(np.abs(arrays[3]), 1e-15))
         if not np.allclose(arrays[1], expected_magnitude, rtol=0.0, atol=1e-8):
             raise ValueError("predicted magnitude must match the complex response")
-        phase_error = np.angle(
-            np.exp(1j * np.deg2rad(arrays[2] - np.angle(arrays[3], deg=True))),
-            deg=True,
-        )
+        # Compare phase modulo one turn. Reducing the supplied phase first
+        # avoids inaccurate trigonometric argument reduction for large valid
+        # unwrapped phase values.
+        predicted_wrapped = np.remainder(arrays[2], 360.0)
+        complex_phase = np.angle(arrays[3], deg=True)
+        phase_error = np.remainder(
+            predicted_wrapped - complex_phase + 180.0, 360.0
+        ) - 180.0
         if np.any(np.abs(phase_error) > 1e-7):
             raise ValueError("predicted phase must match the complex response")
         for value in arrays:
