@@ -303,3 +303,18 @@ def test_hardware_validation_uses_precision_safe_weights_for_adjacent_float_bins
     repeat = _run("run-B", "fixed-right-cdt-ref", frequency=frequency)
     model = validate_phase_rotation_hardware(first, repeat)
     assert model.validated
+
+
+def test_phase_rotation_validation_rejects_frequency_above_nyquist():
+    frequency = np.geomspace(40.0, 25000.0, 24)
+    with pytest.raises(ValueError, match="exceeds the Nyquist limit"):
+        _run("run-A", "fixed-right-cdt-ref", frequency=frequency)
+
+
+def test_phase_rotation_validation_accepts_frequency_at_nyquist():
+    frequency = np.geomspace(40.0, 24000.0, 24)
+    model = validate_phase_rotation_hardware(
+        _run("run-A", "fixed-right-cdt-ref", frequency=frequency),
+        _run("run-B", "fixed-right-cdt-ref", frequency=frequency),
+    )
+    assert model.validated
