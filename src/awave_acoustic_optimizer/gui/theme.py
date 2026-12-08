@@ -327,4 +327,33 @@ QLabel#CursorReadout {
     font-size: 9pt;
     font-weight: 650;
 }
+
+/* Measurement graph selector — three equally accessible views. */
+QTabWidget#MeasurementGraphTabs::pane {
+    background: #101720;
+    border: 1px solid #2d4052;
+    border-radius: 8px;
+    top: -1px;
+}
+QTabWidget#MeasurementGraphTabs QTabBar::tab {
+    color: #aebfd0;
+    background: #18222d;
+    border: 1px solid #304355;
+    border-bottom: 0;
+    padding: 8px 22px;
+    min-width: 88px;
+    margin-right: 4px;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+}
+QTabWidget#MeasurementGraphTabs QTabBar::tab:selected {
+    color: #f0fbff;
+    background: #213847;
+    border-color: #55c5d5;
+    font-weight: 700;
+}
+QTabWidget#MeasurementGraphTabs QTabBar::tab:hover:!selected {
+    color: #e6edf5;
+    background: #223342;
+}
 """
