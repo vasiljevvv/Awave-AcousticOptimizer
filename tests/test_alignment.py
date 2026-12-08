@@ -836,3 +836,37 @@ def test_alignment_accepts_numpy_real_objective_scalars():
         crossover_priority_multiplier=np.float64(2.0),
     )
     assert result.crossover_priority_hz == pytest.approx(200.0)
+
+
+
+@pytest.mark.parametrize("frequency", [
+    [True, 200.0, 400.0],
+    [100.0, "200", 400.0],
+    [100.0 + 1j, 200.0, 400.0],
+])
+def test_phase_rotation_model_rejects_non_real_frequency_arrays(frequency):
+    transfer = np.ones((2, 3), dtype=complex)
+    with pytest.raises(TypeError, match="real and complex numeric arrays"):
+        PhaseRotationTransferModel(frequency, (0, 6), transfer)
+
+
+@pytest.mark.parametrize("transfer", [
+    np.ones((2, 3), dtype=bool),
+    np.full((2, 3), "1+0j"),
+    np.ones((2, 3), dtype=object),
+    [[True, 1.0 + 0j, 1.0 + 0j], [1.0 + 0j] * 3],
+])
+def test_phase_rotation_model_rejects_non_numeric_transfer_arrays(transfer):
+    frequency = np.array([100.0, 200.0, 400.0])
+    with pytest.raises(TypeError, match="real and complex numeric arrays"):
+        PhaseRotationTransferModel(frequency, (0, 6), transfer)
+
+
+def test_phase_rotation_model_normalizes_numpy_numeric_arrays():
+    frequency = np.array([100, 200, 400], dtype=np.int64)
+    transfer = np.ones((2, 3), dtype=np.complex64)
+    model = PhaseRotationTransferModel(frequency, (0, 6), transfer)
+    assert model.frequency_hz.dtype == np.float64
+    assert model.transfer.dtype == np.complex128
+    assert not model.frequency_hz.flags.writeable
+    assert not model.transfer.flags.writeable
