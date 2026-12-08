@@ -190,3 +190,44 @@ def test_prediction_rejects_overflowing_combined_phase_rotation_transfer():
             proposed_state=A10DEmitterState(0.0, 0, 12),
             phase_rotation_model=model,
         )
+
+
+
+@pytest.mark.parametrize("field,invalid", [
+    ("frequency_hz", [True, 200.0, 400.0]),
+    ("frequency_hz", [100.0 + 1j, 200.0, 400.0]),
+    ("magnitude_db", [0.0, "0", 0.0]),
+    ("phase_deg", [0.0, 1.0 + 0j, 0.0]),
+    ("complex_response", [True, 1.0 + 0j, 1.0 + 0j]),
+    ("complex_response", ["1+0j", "1+0j", "1+0j"]),
+    ("complex_response", np.ones(3, dtype=object)),
+])
+def test_predicted_response_rejects_non_numeric_or_coerced_arrays(field, invalid):
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    values = {
+        "frequency_hz": np.array([100.0, 200.0, 400.0]),
+        "magnitude_db": np.zeros(3),
+        "phase_deg": np.zeros(3),
+        "complex_response": np.ones(3, dtype=complex),
+    }
+    values[field] = invalid
+    with pytest.raises(TypeError, match="real/complex numeric types"):
+        PredictedResponse(**values)
+
+
+def test_predicted_response_rejects_unresolvable_phase_cycle_count():
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    with pytest.raises(ValueError, match="resolvable float64 cycle count"):
+        PredictedResponse(
+            frequency_hz=np.array([100.0, 200.0, 400.0]),
+            magnitude_db=np.zeros(3),
+            phase_deg=np.array([0.0, 360.0 * (2.0 ** 52), 0.0]),
+            complex_response=np.ones(3, dtype=complex),
+        )
+
+
+def test_coherent_sum_requires_a_mapping():
+    with pytest.raises(TypeError, match="responses must be a mapping"):
+        sum_predicted_responses([object()])
