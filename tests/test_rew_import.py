@@ -77,7 +77,7 @@ def test_import_rew_numeric_columns_with_supported_separators(separator):
 
 def test_import_linear_pressure_magnitude_with_explicit_unit():
     response = parse_rew_text(
-        "20 1 0\\n40 0.1 -90\\n80 0.01 180",
+        "20 1 0\n40 0.1 -90\n80 0.01 180",
         magnitude_unit="linear",
     )
     assert response.magnitude_db.tolist() == pytest.approx([0.0, -20.0, -40.0])
@@ -87,11 +87,11 @@ def test_import_linear_pressure_magnitude_with_explicit_unit():
 def test_import_rejects_non_positive_linear_pressure_magnitude():
     with pytest.raises(REWImportError, match="strictly positive pressure ratios"):
         parse_rew_text(
-            "20 1 0\\n40 0 -90\\n80 0.01 180",
+            "20 1 0\n40 0 -90\n80 0.01 180",
             magnitude_unit="linear",
         )
 
 
 def test_import_magnitude_unit_must_be_explicitly_supported():
     with pytest.raises(REWImportError, match="magnitude_unit"):
-        parse_rew_text("20 1\\n40 2\\n80 3", magnitude_unit="power")
+        parse_rew_text("20 1\n40 2\n80 3", magnitude_unit="power")
