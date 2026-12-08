@@ -378,3 +378,34 @@ def test_pair_optimizer_rejects_non_real_objective_parameters(parameter, invalid
     kwargs[parameter] = invalid
     with pytest.raises(ValueError):
         optimize_a10d_pair(**kwargs)
+
+
+
+@pytest.mark.parametrize("corrections", [
+    np.array([1e-13, 2e-13, 3e-13]),
+    np.array([-3e-13, -2e-13, -1e-13]),
+])
+def test_pair_optimizer_requires_exact_zero_correction_baseline(corrections):
+    _, measurements = pair_evidence(np.zeros(81), np.zeros(81))
+    with pytest.raises(ValueError, match="exact zero baseline"):
+        optimize_a10d_pair(
+            reference_emitter_index=1,
+            target_emitter_index=0,
+            measurements=measurements,
+            reference_state=A10DEmitterState(2.0, 0, 0),
+            target_state=A10DEmitterState(3.0, 0, 0),
+            delay_corrections_ms=corrections,
+        )
+
+
+def test_pair_optimizer_accepts_tiny_grid_only_when_zero_is_exact():
+    _, measurements = pair_evidence(np.zeros(81), np.zeros(81))
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([-1e-13, 0.0, 1e-13]),
+    )
+    assert decision.alignment.delay_correction_ms == 0.0
