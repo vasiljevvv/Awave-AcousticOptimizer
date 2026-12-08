@@ -33,6 +33,8 @@ class PhaseRotationTransferModel:
             raise TypeError("validated must be a boolean")
         if not isinstance(self.provenance, str):
             raise TypeError("provenance must be a string")
+        if self.validated and not self.provenance.strip():
+            raise ValueError("a validated Phase Rotation model requires non-empty provenance")
         if f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f)):
             raise ValueError("Phase Rotation model needs a finite frequency grid")
         if np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0):
