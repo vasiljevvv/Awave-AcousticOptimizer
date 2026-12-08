@@ -108,6 +108,24 @@ def test_pair_optimizer_filters_corrections_outside_a10d_delay_limits():
     assert decision.proposed_target_state.delay_ms == 15.0
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("invalid_model", [object(), {"validated": True}, "model"])
+def test_pair_optimizer_rejects_wrong_phase_rotation_model_type(enabled, invalid_model):
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    with pytest.raises(TypeError, match="PhaseRotationTransferModel or None"):
+        optimize_a10d_pair(
+            reference_emitter_index=1,
+            target_emitter_index=0,
+            measurements=measurements,
+            reference_state=A10DEmitterState(2.0, 0, 0),
+            target_state=A10DEmitterState(3.0, 0, 0),
+            delay_corrections_ms=np.array([0.0]),
+            phase_rotation_model=invalid_model,
+            enable_phase_rotation=enabled,
+        )
+
+
 def test_pair_optimizer_rejects_unvalidated_phase_rotation_model():
     f = np.geomspace(100.0, 1000.0, 81)
     _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
