@@ -1063,6 +1063,9 @@ class MainWindow(QMainWindow):
         self.graph_plot.clear()
         self._plot_response_data = None
         self._plot_impulse_data = None
+        self._plot_emitter_index = None
+        self.graph_compare_button.setChecked(False)
+        self.graph_compare_button.setEnabled(False)
         self.plot_cursor_readout.setText(
             "Выберите строку загруженного измерения, чтобы отобразить его график"
         )
@@ -1081,6 +1084,9 @@ class MainWindow(QMainWindow):
             self.graph_plot.clear()
             self._plot_response_data = None
             self._plot_impulse_data = None
+            self._plot_emitter_index = emitter_index
+            self.graph_compare_button.setChecked(False)
+            self.graph_compare_button.setEnabled(False)
             self.plot_cursor_readout.setText(
                 f"Для {EMITTER_NAMES[emitter_index]} измерение ещё не загружено"
             )
@@ -1401,10 +1407,12 @@ class MainWindow(QMainWindow):
 
     def _update_comparison_control(self, stage_id: str, emitter_index: int) -> None:
         paired = self._paired_emitter_index(emitter_index)
+        paired_response = self.drafts.get(stage_id, {}).get(paired) if paired is not None else None
+        selected_graph = self.graph_selector.currentData()
         available = (
-            paired is not None
-            and paired in self.drafts.get(stage_id, {})
-            and self.graph_selector.currentData() != "impulse"
+            paired_response is not None
+            and selected_graph != "impulse"
+            and (selected_graph != "phase" or paired_response.phase_deg is not None)
         )
         if not available and self.graph_compare_button.isChecked():
             self.graph_compare_button.setChecked(False)
