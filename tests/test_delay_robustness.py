@@ -89,6 +89,15 @@ def test_robustness_requires_zero_not_merely_near_zero_candidate():
     (np.array([100+1j, 200+1j, 300+1j]), np.array([0.0, 1.0])),
     (np.array([100.0, 200.0, 300.0]), np.array([0.0+1j, 1.0+1j])),
 ])
+def test_robustness_rejects_sub_picosecond_nonzero_baseline_candidate():
+    frequency, reference, target, _ = _fixture()
+    with pytest.raises(ValueError, match="include zero"):
+        analyze_delay_robustness(
+            frequency, reference, target, np.array([1e-13, 0.25]),
+            trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+        )
+
+
 def test_robustness_rejects_non_real_frequency_or_delay_arrays(frequency, delays):
     _, reference, target, _ = _fixture()
     reference = np.ones(len(frequency), dtype=complex)
