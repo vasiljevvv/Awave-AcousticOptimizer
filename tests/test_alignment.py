@@ -22,21 +22,36 @@ from awave_acoustic_optimizer.models import (
 )
 
 
-def _synthetic_validation_evidence(emitter_index=2):
-    from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
+def _synthetic_validation_evidence(emitter_index=2, *, frequency_hz=None, transfer=None):
+    from awave_acoustic_optimizer.alignment import (
+        PhaseRotationValidationEvidence,
+        _PHASE_ROTATION_VALIDATION_ISSUER,
+        _phase_rotation_model_fingerprint,
+    )
 
+    angles = tuple(range(0, 361, 6))
+    frequency = (
+        np.geomspace(80.0, 8000.0, 121)
+        if frequency_hz is None else np.asarray(frequency_hz, dtype=float)
+    )
+    matrix = (
+        np.ones((len(angles), len(frequency)), dtype=complex)
+        if transfer is None else np.asarray(transfer, dtype=complex)
+    )
     return PhaseRotationValidationEvidence(
         run_ids=("synthetic-validation-run-1", "synthetic-validation-run-2"),
         emitter_index=emitter_index,
         reference_emitter_index=1,
-        measured_angles_deg=tuple(range(0, 361, 6)),
-        frequency_bin_count=121,
+        measured_angles_deg=angles,
+        frequency_bin_count=len(frequency),
         sample_rate_hz=48000,
         measurement_ids=tuple(f"synthetic-rew-{i}" for i in range(122)),
+        source_model_sha256=_phase_rotation_model_fingerprint(frequency, angles, matrix),
         max_complex_nrmse=0.0,
         max_magnitude_delta_rms_db=0.0,
         max_phase_delta_rms_deg=0.0,
         conditions_confirmed_by_user=True,
+        _issuer_token=_PHASE_ROTATION_VALIDATION_ISSUER,
     )
 
 def response(freq, phase):
@@ -140,7 +155,7 @@ def test_a10d_uses_validated_frequency_dependent_phase_rotation_model():
         transfer=transfer,
         validated=True,
         provenance="validated unit-test fixture",
-        validation_evidence=_synthetic_validation_evidence(),
+        validation_evidence=_synthetic_validation_evidence(frequency_hz=f, transfer=transfer),
     )
     ref = response(f, np.zeros(len(f)))
     target = response(f, -phase_curve)
@@ -329,7 +344,7 @@ def test_pair_optimizer_equal_score_tie_prefers_zero_rotation_and_polarity():
     transfer = np.ones((len(angles), len(f)), dtype=complex)
     model = PhaseRotationTransferModel(
         f, angles, transfer, validated=True, provenance="flat synthetic test model",
-        validation_evidence=_synthetic_validation_evidence(),
+        validation_evidence=_synthetic_validation_evidence(frequency_hz=f, transfer=transfer),
     )
     a = response(f, np.zeros(len(f)))
     result = optimize_pair(
@@ -813,7 +828,7 @@ def test_validated_phase_rotation_model_requires_nonempty_provenance():
         with pytest.raises(ValueError, match="non-empty provenance"):
             PhaseRotationTransferModel(
                 f, angles, transfer, validated=True, provenance=provenance,
-                validation_evidence=_synthetic_validation_evidence(),
+                validation_evidence=_synthetic_validation_evidence(frequency_hz=f, transfer=transfer),
             )
 
 
