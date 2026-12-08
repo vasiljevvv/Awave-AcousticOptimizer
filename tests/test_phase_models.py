@@ -57,7 +57,7 @@ def test_invalid_all_pass_section_is_rejected(section):
     (first_order_all_pass, (np.array([1e-308]), 1e308), 1.0 + 0.0j),
     (first_order_all_pass, (np.array([1e308]), 1e-308), -1.0 + 0.0j),
     (second_order_all_pass, (np.array([1e-308]), 1e308, 0.707), 1.0 + 0.0j),
-    (second_order_all_pass, (np.array([1e308]), 1e-308, 0.707), -1.0 + 0.0j),
+    (second_order_all_pass, (np.array([1e308]), 1e-308, 0.707), 1.0 + 0.0j),
 ])
 def test_all_pass_models_remain_finite_at_extreme_frequency_ratios(function, args, expected):
     result = function(*args)
