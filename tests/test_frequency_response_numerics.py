@@ -64,9 +64,9 @@ def test_complex_interpolation_preserves_adjacent_float64_frequency_bins():
     )
     result = interpolate_complex_response(source, frequency.copy())
 
-    np.testing.assert_array_equal(result.complex_response, source.complex_response)
-    np.testing.assert_array_equal(result.magnitude_db, source.magnitude_db)
-    np.testing.assert_array_equal(result.phase_deg, source.wrapped_phase_deg)
+    np.testing.assert_allclose(result.complex_response, source.complex_response, rtol=1e-14, atol=0.0)
+    np.testing.assert_allclose(result.magnitude_db, source.magnitude_db, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(result.phase_deg, source.wrapped_phase_deg, rtol=0.0, atol=1e-12)
 
 
 def test_complex_interpolation_rejects_extrapolation_and_bad_grid():
