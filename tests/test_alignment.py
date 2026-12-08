@@ -518,6 +518,15 @@ def test_pair_result_exposes_frequency_limited_delay_resolution():
 
 
 
+def test_delay_peak_topology_accepts_single_feasible_baseline_candidate():
+    boundary, peak_count, competing_margin = _delay_peak_topology(
+        np.array([0.0]), np.array([1.0])
+    )
+    assert boundary is True
+    assert peak_count == 0
+    assert competing_margin is None
+
+
 def test_delay_peak_topology_boundary_tolerance_is_ulp_exact():
     tolerance = 1e-12
     exact_boundary = np.nextafter(1.0 - tolerance, np.inf)

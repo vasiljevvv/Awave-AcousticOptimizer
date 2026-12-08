@@ -467,9 +467,15 @@ def _delay_peak_topology(
     except (TypeError, ValueError) as exc:
         raise ValueError("delay candidates and scores must be real numeric arrays") from exc
     if (delays.ndim != 1 or values.ndim != 1 or delays.shape != values.shape
-            or len(delays) < 2 or not np.all(np.isfinite(delays))
+            or len(delays) == 0 or not np.all(np.isfinite(delays))
             or not np.all(np.isfinite(values)) or np.any(np.diff(delays) <= 0.0)):
         raise ValueError("delay candidates and scores must be finite matching vectors with increasing delays")
+    # A one-point search is valid when the caller's feasible A10D interval
+    # collapses to the unchanged baseline (for example, at a 0 or 15 ms
+    # hardware limit). It cannot establish an interior peak or alternatives,
+    # but it must not invalidate an otherwise valid baseline evaluation.
+    if len(delays) == 1:
+        return True, 0, None
     peak_value = float(np.max(values))
     boundary_peak = bool(
         not score_drop_exceeds_tolerance(peak_value, float(values[0]), 1e-12)
