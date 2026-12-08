@@ -80,8 +80,25 @@ def test_coherent_sum_cancels_opposite_equal_responses():
         proposed_state=A10DEmitterState(0, 180, 0),
     )
     summed = sum_predicted_responses({2: positive, 6: negative})
-    assert np.all(summed.magnitude_db < -250.0)
+    floor_db = 20.0 * np.log10(np.nextafter(0.0, 1.0))
+    np.testing.assert_allclose(summed.magnitude_db, floor_db, rtol=0.0, atol=1e-10)
 
+
+
+
+def test_coherent_sum_preserves_deep_finite_attenuation_below_minus_300_db():
+    f = np.geomspace(30.0, 300.0, 24)
+    quiet_response = FrequencyResponse(
+        f, np.full(len(f), -400.0), np.zeros(len(f))
+    )
+    quiet = predict_emitter_response(
+        quiet_response,
+        baseline_state=A10DEmitterState(0, 0, 0),
+        proposed_state=A10DEmitterState(0, 0, 0),
+    )
+    summed = sum_predicted_responses({2: quiet, 6: quiet})
+    expected_db = -400.0 + 20.0 * np.log10(2.0)
+    np.testing.assert_allclose(summed.magnitude_db, expected_db, atol=1e-10)
 
 def test_coherent_sum_rejects_mismatched_frequency_grids():
     a = predict_emitter_response(
