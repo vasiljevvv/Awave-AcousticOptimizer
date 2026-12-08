@@ -186,6 +186,8 @@ def optimize_front_joint(
         raise ValueError(
             "objective thresholds and crossover multiplier must be finite non-negative real numbers"
         ) from exc
+    if pair_floor_tolerance > 1.0:
+        raise ValueError("pair_floor_tolerance must not exceed the score range [0, 1]")
 
     validation = validate_measurement_set(
         measurements, required_emitters=FRONT_EMITTERS, policy=validation_policy
@@ -309,7 +311,7 @@ def optimize_front_joint(
                     for pair in PROTECTED_PAIR_IDS
                 }
                 if any(
-                    pair_scores[pair] + pair_floor_tolerance < pair_floors[pair]
+                    pair_floors[pair] - pair_scores[pair] > pair_floor_tolerance
                     for pair in PROTECTED_PAIR_IDS
                 ):
                     continue
@@ -395,7 +397,7 @@ def optimize_front_joint(
                     )
                     for pair in PROTECTED_PAIR_IDS
                 }
-                if any(pair_scores[pair] + pair_floor_tolerance < pair_floors[pair]
+                if any(pair_floors[pair] - pair_scores[pair] > pair_floor_tolerance
                        for pair in PROTECTED_PAIR_IDS):
                     continue
                 score = _group_score(trial, frequency, junctions, float(crossover_multiplier))
