@@ -135,3 +135,74 @@ def test_direct_validated_model_cannot_use_provenance_string_as_evidence():
             validated=True,
             provenance="operator says it was tested",
         )
+
+def test_validated_model_rejects_tampered_transfer_even_with_original_digest():
+    first = _run("run-A", "fixed-right-cdt-ref")
+    repeat = _run("run-B", "fixed-right-cdt-ref")
+    model = validate_phase_rotation_hardware(first, repeat)
+    tampered = model.transfer.copy()
+    tampered[1, 3] *= 1.25
+
+    with pytest.raises(ValueError, match="fingerprint"):
+        PhaseRotationTransferModel(
+            frequency_hz=model.frequency_hz,
+            angles_deg=model.angles_deg,
+            transfer=tampered,
+            validated=True,
+            provenance=model.provenance,
+            validation_evidence=model.validation_evidence,
+            source_model_sha256=model.source_model_sha256,
+        )
+
+
+def test_validated_model_frequency_subset_preserves_source_lineage():
+    model = validate_phase_rotation_hardware(
+        _run("run-A", "fixed-right-cdt-ref"),
+        _run("run-B", "fixed-right-cdt-ref"),
+    )
+    mask = np.ones(len(model.frequency_hz), dtype=bool)
+    mask[[0, -1]] = False
+    subset = model.restrict_frequency(mask)
+
+    assert subset.validated
+    assert subset.source_model_sha256 == model.source_model_sha256
+    np.testing.assert_array_equal(subset.frequency_hz, model.frequency_hz[mask])
+    np.testing.assert_array_equal(subset.transfer, model.transfer[:, mask])
+    assert subset.validation_evidence == model.validation_evidence
+
+
+def test_validated_model_frequency_subset_rejects_tampering():
+    model = validate_phase_rotation_hardware(
+        _run("run-A", "fixed-right-cdt-ref"),
+        _run("run-B", "fixed-right-cdt-ref"),
+    )
+    mask = np.ones(len(model.frequency_hz), dtype=bool)
+    mask[[0, -1]] = False
+    subset = model.restrict_frequency(mask)
+    tampered = subset.transfer.copy()
+    tampered[2, 4] *= 0.75
+
+    with pytest.raises(ValueError, match="derived Phase Rotation transfer"):
+        PhaseRotationTransferModel(
+            frequency_hz=subset.frequency_hz,
+            angles_deg=subset.angles_deg,
+            transfer=tampered,
+            validated=True,
+            provenance=subset.provenance,
+            validation_evidence=subset.validation_evidence,
+            source_model_sha256=subset.source_model_sha256,
+            _validation_source_model=model,
+            _source_frequency_indices=subset._source_frequency_indices,
+        )
+
+
+def test_validated_model_frequency_subset_rejects_noncontiguous_mask():
+    model = validate_phase_rotation_hardware(
+        _run("run-A", "fixed-right-cdt-ref"),
+        _run("run-B", "fixed-right-cdt-ref"),
+    )
+    mask = np.ones(len(model.frequency_hz), dtype=bool)
+    mask[5] = False
+    with pytest.raises(ValueError, match="contiguous bins"):
+        model.restrict_frequency(mask)
+
