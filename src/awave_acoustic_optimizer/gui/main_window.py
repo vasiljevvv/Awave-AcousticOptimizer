@@ -183,7 +183,6 @@ class MainWindow(QMainWindow):
         sidebar_layout.addStretch(1)
         footer = QLabel("AWAVE A10D\nWINDOWS DESKTOP")
         footer.setObjectName("Muted")
-        footer.setObjectName("Muted")
         sidebar_layout.addWidget(footer)
 
         content = QWidget()
