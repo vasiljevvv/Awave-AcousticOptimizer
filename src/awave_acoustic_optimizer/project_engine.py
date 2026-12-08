@@ -25,7 +25,7 @@ from .validation import (
     ValidationPolicy,
     validate_measurement_set,
 )
-from .workflow import AlignmentProgress, STAGED_ALIGNMENT_PLAN, get_stage
+from .workflow import AlignmentProgress, get_stage
 
 
 PROJECT_SCHEMA_VERSION = 1
@@ -40,6 +40,8 @@ class StageMeasurementSet:
 
     def __post_init__(self) -> None:
         get_stage(self.stage_id)
+        if any(not isinstance(item, MeasurementEvidence) for item in self.measurements):
+            raise TypeError("stage measurements must be MeasurementEvidence instances")
         indices = tuple(item.emitter_index for item in self.measurements)
         if not self.measurements or len(set(indices)) != len(indices):
             raise ValueError("stage measurement set must contain unique physical emitters")
@@ -92,12 +94,15 @@ class ProjectSnapshot:
             raise ValueError("project_name must not be empty")
         if self.dsp_profile_id != SUPPORTED_DSP_PROFILE:
             raise ValueError(f"unsupported DSP profile: {self.dsp_profile_id!r}")
-        if self.schema_version != PROJECT_SCHEMA_VERSION:
+        if (type(self.schema_version) is not int
+                or self.schema_version != PROJECT_SCHEMA_VERSION):
             raise ValueError(f"unsupported project schema version: {self.schema_version}")
         if (len(self.initial_states) != 7 or len(self.current_states) != 7
                 or any(not isinstance(state, A10DEmitterState)
                        for state in (*self.initial_states, *self.current_states))):
             raise ValueError("project must contain seven valid initial and current emitter states")
+        if any(state.phase_rotation_deg != 0 for state in self.initial_states):
+            raise ValueError("initial project baseline must use Phase Rotation 0° on all emitters")
         if not isinstance(self.crossovers, A10DAcousticCrossoverSet):
             raise TypeError("project requires a complete A10DAcousticCrossoverSet")
         if not isinstance(self.progress, AlignmentProgress):
@@ -114,6 +119,16 @@ class ProjectSnapshot:
         replay_progress = AlignmentProgress()
         replay_states = self.initial_states
         measurement_sets = {item.stage_id: item for item in self.measurement_sets}
+        for measurement_set in self.measurement_sets:
+            stage = get_stage(measurement_set.stage_id)
+            measurement_map = {
+                item.emitter_index: item for item in measurement_set.measurements
+            }
+            validate_measurement_set(
+                measurement_map,
+                required_emitters=stage.required_emitters,
+                policy=measurement_set.validation_policy,
+            ).require_valid()
         for record in self.stage_records:
             stage = get_stage(record.stage_id)
             if not replay_progress.can_start(record.stage_id):
