@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from numbers import Real
+from numbers import Complex, Real
 
 import numpy as np
 
@@ -43,3 +43,28 @@ def real_float_array(values: object, label: str) -> np.ndarray:
         return raw.astype(np.float64, copy=True)
     except (OverflowError, TypeError, ValueError) as exc:
         raise ValueError(f"{label} cannot be represented as float64") from exc
+
+
+
+def complex_float_array(values: object, label: str) -> np.ndarray:
+    """Accept real/complex numeric arrays; reject bool, text and object values."""
+    try:
+        raw = np.asarray(values)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"{label} must be a numeric real/complex array") from exc
+    if raw.dtype.kind not in "iufc":
+        raise TypeError(f"{label} must be a numeric real/complex array")
+    try:
+        original_values = np.asarray(values, dtype=object)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"{label} must be a numeric real/complex array") from exc
+    if any(
+        isinstance(value, (bool, np.bool_)) or not isinstance(value, Complex)
+        for value in original_values.flat
+    ):
+        raise TypeError(f"{label} must be a numeric real/complex array")
+    try:
+        with np.errstate(over="ignore", invalid="ignore"):
+            return raw.astype(np.complex128, copy=True)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"{label} cannot be represented as complex128") from exc
