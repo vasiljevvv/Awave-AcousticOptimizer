@@ -174,6 +174,8 @@ def optimize_subwoofer_integration(
             raise TypeError("phase_rotation_model must be a PhaseRotationTransferModel or None")
         if not phase_rotation_model.validated:
             raise ValueError("subwoofer Phase Rotation model must be validated")
+        if phase_rotation_model.validation_evidence.emitter_index != 6:
+            raise ValueError("subwoofer Phase Rotation validation evidence must belong to physical emitter 6")
         if phase_rotation_model.angles_deg != tuple(range(0, 361, 6)):
             raise ValueError("subwoofer Phase Rotation model must validate all 61 A10D settings")
         if not np.array_equal(original_frequency, phase_rotation_model.frequency_hz):
