@@ -243,6 +243,7 @@ def optimize_rear_fill(
             transfer=model.transfer[:, common_mask][:, band_mask],
             validated=True,
             provenance=model.provenance,
+            validation_evidence=model.validation_evidence,
         )
     for index, candidates in candidate_states.items():
         if any(state.phase_rotation_deg != 0 for state in candidates) and index not in models:
