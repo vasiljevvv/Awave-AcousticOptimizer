@@ -208,7 +208,9 @@ def analyze_delay_band_sensitivity(
             for band in band_slices
         ),
     )
-    spread = max(optima) - min(optima)
+    spread = float(max(optima) - min(optima))
+    if not np.isfinite(spread):
+        raise ValueError("frequency-band Delay spread is not numerically representable")
     return DelayBandSensitivity(
         full_band_delay_ms=optima[0],
         low_band_delay_ms=optima[1],
