@@ -306,8 +306,13 @@ def identify_phase_rotation(
     f = baseline.frequency_hz
     weights = _log_frequency_weights(f)
     h0 = baseline.complex_response
-    if np.any(np.abs(h0) <= 1e-15):
-        raise ValueError("0-degree baseline contains near-zero bins; complex ratios would be ill-conditioned")
+    baseline_peak = float(np.max(np.abs(h0)))
+    if not math.isfinite(baseline_peak) or baseline_peak <= 0.0:
+        raise ValueError("0-degree baseline has no finite non-zero magnitude")
+    # Conditioning is scale invariant: compare each bin with the baseline's
+    # own peak rather than an arbitrary absolute amplitude threshold.
+    if np.any(np.abs(h0) / baseline_peak <= 1e-12):
+        raise ValueError("0-degree baseline contains near-zero bins relative to its peak; complex ratios would be ill-conditioned")
     diagnostics: list[AngleDiagnostics] = []
     warnings = [
         "Only measured hardware angles are characterized; intermediate 6-degree settings are unvalidated.",
