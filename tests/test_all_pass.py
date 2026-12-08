@@ -3,7 +3,7 @@ import pytest
 
 from awave_acoustic_optimizer.all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from awave_acoustic_optimizer.rbj_all_pass import (
-    evaluate_rbj_all_pass, rbj_first_order_all_pass_coefficients,
+    BiquadCoefficients, evaluate_rbj_all_pass, rbj_first_order_all_pass_coefficients,
     rbj_second_order_all_pass_coefficients,
 )
 
