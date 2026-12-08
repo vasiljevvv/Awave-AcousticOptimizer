@@ -15,6 +15,7 @@ import numpy as np
 
 from .alignment import PhaseRotationTransferModel, delay_phase_transfer
 from .models import A10DEmitterState, FrequencyResponse
+from .numeric import complex_float_array, real_float_array
 
 
 @dataclass(frozen=True)
@@ -27,12 +28,15 @@ class PredictedResponse:
     complex_response: np.ndarray
 
     def __post_init__(self) -> None:
-        arrays = (
-            np.asarray(self.frequency_hz, dtype=np.float64).copy(),
-            np.asarray(self.magnitude_db, dtype=np.float64).copy(),
-            np.asarray(self.phase_deg, dtype=np.float64).copy(),
-            np.asarray(self.complex_response, dtype=np.complex128).copy(),
-        )
+        try:
+            arrays = (
+                real_float_array(self.frequency_hz, "predicted frequency"),
+                real_float_array(self.magnitude_db, "predicted magnitude"),
+                real_float_array(self.phase_deg, "predicted phase"),
+                complex_float_array(self.complex_response, "predicted complex response"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise TypeError("predicted response arrays must retain real/complex numeric types") from exc
         if any(value.ndim != 1 for value in arrays):
             raise ValueError("predicted response arrays must be one-dimensional")
         if any(value.shape != arrays[0].shape for value in arrays[1:]):
@@ -44,6 +48,8 @@ class PredictedResponse:
             raise ValueError("predicted response arrays must contain finite values")
         if np.any(arrays[0] <= 0.0) or np.any(np.diff(arrays[0]) <= 0.0):
             raise ValueError("predicted frequency grid must be positive and increasing")
+        if np.any(np.abs(arrays[2] / 360.0) >= 2.0 ** 52):
+            raise ValueError("predicted phase exceeds resolvable float64 cycle count")
         expected_magnitude = 20.0 * np.log10(np.maximum(np.abs(arrays[3]), 1e-15))
         if not np.allclose(arrays[1], expected_magnitude, rtol=0.0, atol=1e-8):
             raise ValueError("predicted magnitude must match the complex response")
@@ -130,6 +136,8 @@ def sum_predicted_responses(
 
     The result is a complex pressure sum, not an SPL arithmetic sum.
     """
+    if not isinstance(responses, Mapping):
+        raise TypeError("responses must be a mapping of physical emitter indices")
     if not responses:
         raise ValueError("at least one predicted emitter response is required")
     if any(type(index) is not int or not 0 <= index < 7 for index in responses):
