@@ -700,7 +700,7 @@ class MainWindow(QMainWindow):
 
     def _store_drift(self, stage_id: str, emitter: int, value: str) -> None:
         self.draft_metadata.setdefault(stage_id, {}).setdefault(
-            emitter, {"drift": "", "clipped": None}
+            emitter, {"drift": "", "clipped": None, "sample_rate": None}
         )["drift"] = value
 
     def _store_clipping(self, stage_id: str, emitter: int, value) -> None:
@@ -721,6 +721,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Ошибка импорта REW", str(exc))
             return
         self.drafts.setdefault(stage_id, {})[emitter_index] = response
+        metadata = self.draft_metadata.setdefault(stage_id, {}).setdefault(
+            emitter_index, {"drift": "", "clipped": None, "sample_rate": None}
+        )
+        metadata["sample_rate"] = None
         self._rebuild_measurement_table()
         self._plot_response(response)
         self.statusBar().showMessage(
