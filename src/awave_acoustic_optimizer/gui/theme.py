@@ -316,4 +316,15 @@ QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSp
 QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background: #29465a; }
 QProgressBar:disabled { color: #718398; background: #151d27; border-color: #293645; }
 QProgressBar::chunk:disabled { background: #394d62; }
+
+QLabel#CursorReadout {
+    color: #c9e6ed;
+    background: #182b36;
+    border: 1px solid #31566a;
+    border-left: 3px solid #55c5d5;
+    border-radius: 7px;
+    padding: 9px 12px;
+    font-size: 9pt;
+    font-weight: 650;
+}
 """
