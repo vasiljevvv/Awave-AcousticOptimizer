@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
     QHeaderView,
     QGridLayout,
+    QProgressBar,
 )
 
 from ..models import (
@@ -368,7 +370,16 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         note.setObjectName("Muted")
         layout.addWidget(note)
+        self.stage_progress = QProgressBar()
+        self.stage_progress.setRange(0, 6)
+        self.stage_progress.setValue(0)
+        self.stage_progress.setFormat("Выполнено этапов: %v / %m")
+        self.stage_progress.setTextVisible(True)
+        self.stage_progress.setMinimumHeight(22)
+        layout.addWidget(self.stage_progress)
         self.stage_table = QTableWidget(6, 5)
+        self.stage_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.stage_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.stage_table.setHorizontalHeaderLabels([
             "Этап", "Статус", "Зависимости", "Требуемые излучатели", "Регулируемые",
         ])
@@ -1199,6 +1210,16 @@ class MainWindow(QMainWindow):
         snapshot = self.engine.snapshot
         measurement_ids = {item.stage_id for item in snapshot.measurement_sets}
         records = {item.stage_id: item for item in snapshot.stage_records}
+        self.stage_progress.setValue(len(snapshot.progress.completed_stage_ids))
+        self.stage_progress.setFormat(
+            f"Выполнено этапов: {len(snapshot.progress.completed_stage_ids)} / 6"
+        )
+        status_colors = {
+            "Принят": ("#173b32", "#91e1c4"),
+            "Данные загружены": ("#183747", "#8bd8ee"),
+            "Ожидает измерения": ("#252e3a", "#b3c0cf"),
+            "Заблокирован": ("#392b20", "#e7b77c"),
+        }
         for row, stage in enumerate(STAGED_ALIGNMENT_PLAN):
             if stage.stage_id in records:
                 status = "Принят"
@@ -1214,7 +1235,15 @@ class MainWindow(QMainWindow):
                 ", ".join(map(str, stage.adjustable_emitters)),
             )
             for column, value in enumerate(values):
-                self.stage_table.setItem(row, column, _readonly_item(value))
+                item = _readonly_item(value)
+                if column == 1:
+                    background, foreground = status_colors[status]
+                    item.setBackground(QColor(background))
+                    item.setForeground(QColor(foreground))
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)
+                self.stage_table.setItem(row, column, item)
 
     def _refresh_report(self) -> None:
         if self.engine is None:
