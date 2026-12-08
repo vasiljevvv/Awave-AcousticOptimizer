@@ -265,10 +265,11 @@ class ProjectEngine:
         stage_id: str,
         proposed_adjustable_states: Mapping[int, A10DEmitterState],
         *,
+        source_measurement_ids: tuple[str, ...],
         user_confirmed: bool,
         result_summary: str,
     ) -> ProjectSnapshot:
-        """Commit a stage to project history only after explicit user confirmation."""
+        """Commit a stage only against the exact REW set used by its optimizer."""
         stage = get_stage(stage_id)
         if user_confirmed is not True:
             raise ValueError("stage acceptance requires explicit user confirmation")
@@ -288,6 +289,21 @@ class ProjectEngine:
         if stage_id not in measurement_sets:
             raise ValueError(f"stage {stage_id!r} has no validated REW measurement set")
         measurement_set = measurement_sets[stage_id]
+        try:
+            source_ids = tuple(source_measurement_ids)
+        except TypeError as exc:
+            raise TypeError("source_measurement_ids must be an iterable of measurement IDs") from exc
+        if (
+            not source_ids
+            or any(not isinstance(item, str) or not item.strip() for item in source_ids)
+            or len(set(source_ids)) != len(source_ids)
+        ):
+            raise ValueError("source_measurement_ids must contain unique non-empty measurement IDs")
+        active_ids = tuple(item.measurement_id for item in measurement_set.measurements)
+        if source_ids != active_ids:
+            raise ValueError(
+                "optimization result is stale: source measurement IDs do not match the active REW set; recalculate"
+            )
         measurement_map = {item.emitter_index: item for item in measurement_set.measurements}
         validate_measurement_set(
             measurement_map,
