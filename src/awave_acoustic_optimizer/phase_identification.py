@@ -143,10 +143,20 @@ def _candidate_metrics(
     if not math.isfinite(scale) or scale <= 0.0:
         raise ValueError("candidate fit has no finite non-zero complex scale")
     residual = candidate / scale - measured / scale
-    complex_error = float(
-        np.sqrt(np.sum(weights * np.square(np.abs(residual))))
-        * (scale / measured_scale)
-    )
+    residual_rms = float(np.sqrt(np.sum(weights * np.square(np.abs(residual)))))
+    if residual_rms == 0.0:
+        complex_error = 0.0
+    else:
+        log_complex_error = (
+            math.log(residual_rms) + math.log(scale) - math.log(measured_scale)
+        )
+        log_min = math.log(float(np.nextafter(0.0, 1.0)))
+        log_max = math.log(float(np.finfo(np.float64).max))
+        if log_complex_error < log_min or log_complex_error > log_max:
+            raise ValueError(
+                "complex NRMSE is outside the representable finite float64 range"
+            )
+        complex_error = math.exp(log_complex_error)
     phase_delta = np.angle(candidate, deg=True) - np.angle(measured, deg=True)
     phase_error = np.remainder(phase_delta + 180.0, 360.0) - 180.0
     magnitude_floor = np.nextafter(0.0, 1.0)
