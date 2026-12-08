@@ -98,3 +98,22 @@ def test_require_below_nyquist_rejects_invalid_frequency_grid(frequency):
 def test_require_below_nyquist_rejects_invalid_sample_rate(sample_rate):
     with pytest.raises(ValueError):
         require_below_nyquist(np.array([20.0, 1000.0]), sample_rate)
+
+
+@pytest.mark.parametrize("mapping", [
+    {False: "zero", 1: "one"},
+    {np.int64(0): "zero", 1: "one"},
+])
+def test_mapping_key_validator_rejects_non_python_integer_keys(mapping):
+    from awave_acoustic_optimizer.numeric import require_python_int_mapping_keys
+
+    with pytest.raises(TypeError, match="Python integers"):
+        require_python_int_mapping_keys(mapping, "emitter mapping")
+
+
+def test_mapping_key_validator_requires_a_mapping_and_accepts_python_ints():
+    from awave_acoustic_optimizer.numeric import require_python_int_mapping_keys
+
+    require_python_int_mapping_keys({0: "left", 1: "right"}, "emitter mapping")
+    with pytest.raises(TypeError, match="must be a mapping"):
+        require_python_int_mapping_keys([(0, "left")], "emitter mapping")
