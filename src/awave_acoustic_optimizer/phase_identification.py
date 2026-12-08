@@ -149,9 +149,10 @@ def _candidate_metrics(
     )
     phase_delta = np.angle(candidate, deg=True) - np.angle(measured, deg=True)
     phase_error = np.remainder(phase_delta + 180.0, 360.0) - 180.0
+    magnitude_floor = np.nextafter(0.0, 1.0)
     magnitude_error = 20.0 * (
-        np.log10(np.maximum(np.abs(candidate), 1e-15))
-        - np.log10(np.maximum(np.abs(measured), 1e-15))
+        np.log10(np.maximum(np.abs(candidate), magnitude_floor))
+        - np.log10(np.maximum(np.abs(measured), magnitude_floor))
     )
     return complex_error, _weighted_rms(phase_error, weights), _weighted_rms(magnitude_error, weights)
 
@@ -313,7 +314,8 @@ def identify_phase_rotation(
         measured = _relative_complex_response(
             by_angle[angle].complex_response, h0, f"{angle}-degree"
         )
-        magnitude_db = 20.0 * np.log10(np.maximum(np.abs(measured), 1e-15))
+        magnitude_floor = np.nextafter(0.0, 1.0)
+        magnitude_db = 20.0 * np.log10(np.maximum(np.abs(measured), magnitude_floor))
         phase_unwrapped = np.rad2deg(np.unwrap(np.angle(measured)))
         candidates = _fit_candidates(f, measured, angle)
         diagnostics.append(AngleDiagnostics(
