@@ -183,3 +183,16 @@ def test_gui_phase_rotation_identification_never_unlocks_hardware_model():
     assert "61 аппаратное положение" in block
     assert "PhaseRotationTransferModel" not in block
     assert "recommendation_allowed" not in block
+
+
+def test_gui_exports_phase_rotation_diagnostics_without_creating_a_hardware_model():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "from ..phase_rotation_reporting import" in source
+    assert "build_phase_rotation_report_payload(" in source
+    assert "self.rotation_export_json_button" in source
+    assert "self.rotation_export_markdown_button" in source
+    assert 'self._export_phase_rotation_report("json")' in source
+    assert 'self._export_phase_rotation_report("markdown")' in source
+    assert "render_phase_rotation_json(self.rotation_report_payload)" in source
+    assert "render_phase_rotation_markdown(self.rotation_report_payload)" in source
+    assert "PhaseRotationTransferModel(" not in source
