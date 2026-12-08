@@ -124,11 +124,16 @@ class AlignmentProgress:
 
     def can_start(self, stage_id: str) -> bool:
         stage = get_stage(stage_id)
-        return set(stage.dependencies).issubset(self.completed_stage_ids)
+        return (
+            stage_id not in self.completed_stage_ids
+            and set(stage.dependencies).issubset(self.completed_stage_ids)
+        )
 
     def mark_completed(self, stage_id: str) -> AlignmentProgress:
+        stage = get_stage(stage_id)
+        if stage_id in self.completed_stage_ids:
+            raise ValueError(f"stage {stage_id!r} has already been completed")
         if not self.can_start(stage_id):
-            stage = get_stage(stage_id)
             missing = sorted(set(stage.dependencies) - self.completed_stage_ids)
             raise ValueError(f"stage {stage_id!r} is blocked by incomplete stages: {missing}")
         return AlignmentProgress(self.completed_stage_ids | {stage_id})
