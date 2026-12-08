@@ -135,6 +135,23 @@ class ValidationIssue:
     message: str
     emitter_indices: tuple[int, ...] = ()
 
+    def __post_init__(self) -> None:
+        if self.severity not in {"error", "warning"}:
+            raise ValueError("validation issue severity must be 'error' or 'warning'")
+        if not isinstance(self.code, str) or not self.code.strip():
+            raise ValueError("validation issue code must not be empty")
+        if not isinstance(self.message, str) or not self.message.strip():
+            raise ValueError("validation issue message must not be empty")
+        try:
+            indices = tuple(self.emitter_indices)
+        except TypeError as exc:
+            raise TypeError("validation issue emitter_indices must be iterable") from exc
+        if any(type(index) is not int or not 0 <= index < 7 for index in indices):
+            raise ValueError("validation issue emitter_indices must be physical indices 0..6")
+        if len(set(indices)) != len(indices):
+            raise ValueError("validation issue emitter_indices must be unique")
+        object.__setattr__(self, "emitter_indices", indices)
+
 
 @dataclass(frozen=True)
 class MeasurementValidationReport:
@@ -148,13 +165,41 @@ class MeasurementValidationReport:
     common_valid_mask: np.ndarray | None = None
 
     def __post_init__(self) -> None:
+        try:
+            required = tuple(self.required_emitters)
+            issues = tuple(self.issues)
+        except TypeError as exc:
+            raise TypeError("report required_emitters and issues must be iterable") from exc
+        if (not required or any(type(index) is not int or not 0 <= index < 7 for index in required)
+                or len(set(required)) != len(required)):
+            raise ValueError("report required_emitters must contain unique physical indices 0..6")
+        if any(not isinstance(issue, ValidationIssue) for issue in issues):
+            raise TypeError("report issues must contain ValidationIssue instances")
+        if type(self.valid) is not bool:
+            raise TypeError("report valid must be boolean")
+        if type(self.common_valid_bin_count) is not int or self.common_valid_bin_count < 0:
+            raise ValueError("common_valid_bin_count must be a non-negative integer")
+        if self.common_timing_reference_id is not None and (
+            not isinstance(self.common_timing_reference_id, str)
+            or not self.common_timing_reference_id.strip()
+        ):
+            raise ValueError("common_timing_reference_id must be a non-empty string when supplied")
+        has_errors = any(issue.severity == "error" for issue in issues)
+        if self.valid == has_errors:
+            raise ValueError("report valid flag must agree with error issue severity")
+        object.__setattr__(self, "required_emitters", required)
+        object.__setattr__(self, "issues", issues)
         if self.common_valid_mask is not None:
             raw_mask = np.asarray(self.common_valid_mask)
             if raw_mask.dtype.kind != "b" or raw_mask.ndim != 1:
                 raise TypeError("common_valid_mask must be a one-dimensional boolean array")
             mask = raw_mask.copy()
+            if int(np.count_nonzero(mask)) != self.common_valid_bin_count:
+                raise ValueError("common_valid_mask count must match common_valid_bin_count")
             mask.setflags(write=False)
             object.__setattr__(self, "common_valid_mask", mask)
+        elif self.common_valid_bin_count != 0:
+            raise ValueError("common_valid_bin_count requires a common_valid_mask")
 
     @property
     def errors(self) -> tuple[ValidationIssue, ...]:
@@ -191,10 +236,17 @@ def validate_measurement_set(
     policy: ValidationPolicy = ValidationPolicy(),
 ) -> MeasurementValidationReport:
     """Validate a stage's REW evidence without modifying the source FRFs."""
-    required = tuple(required_emitters)
+    if not isinstance(measurements, Mapping):
+        raise TypeError("measurements must be a mapping of physical emitter indices to evidence")
+    try:
+        required = tuple(required_emitters)
+    except TypeError as exc:
+        raise TypeError("required_emitters must be an iterable of physical indices") from exc
     if (not required or len(set(required)) != len(required)
             or any(type(index) is not int or not 0 <= index < 7 for index in required)):
         raise ValueError("required_emitters must contain unique physical indices in range 0..6")
+    if any(type(index) is not int or not 0 <= index < 7 for index in measurements):
+        raise ValueError("measurement mapping keys must be physical emitter indices in range 0..6")
     if not isinstance(policy, ValidationPolicy):
         raise TypeError("policy must be a ValidationPolicy")
 
