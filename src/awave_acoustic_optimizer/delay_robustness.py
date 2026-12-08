@@ -6,7 +6,7 @@ import hashlib
 
 import numpy as np
 
-from .alignment import _log_frequency_weights, delay_phase_transfer
+from .alignment import crossover_weighted_log_frequency_weights, delay_phase_transfer
 
 
 @dataclass(frozen=True)
@@ -66,9 +66,14 @@ def _validate_inputs(
 
 
 def _best_delay(
-    f: np.ndarray, a: np.ndarray, b: np.ndarray, delays: np.ndarray
+    f: np.ndarray, a: np.ndarray, b: np.ndarray, delays: np.ndarray,
+    *, crossover_priority_hz: float | None = None,
+    crossover_priority_multiplier: float = 8.0,
 ) -> float:
-    weights = _log_frequency_weights(f)
+    anchors = () if crossover_priority_hz is None else (float(crossover_priority_hz),)
+    weights = crossover_weighted_log_frequency_weights(
+        f, anchors, multiplier=float(crossover_priority_multiplier)
+    )
     scale = float(max(np.max(np.abs(a)), np.max(np.abs(b))))
     if not np.isfinite(scale) or scale <= 0.0:
         raise ValueError("FRFs have no usable energy")
@@ -125,6 +130,8 @@ def analyze_delay_robustness(
     phase_noise_rms_levels_deg: tuple[float, ...] | list[float] = (0.25, 0.5, 1.0, 2.0),
     trials_per_level: int = 100,
     seed: int = 0,
+    crossover_priority_hz: float | None = None,
+    crossover_priority_multiplier: float = 8.0,
 ) -> DelayRobustnessResult:
     """Estimate Delay sensitivity to phase noise and candidate-grid spacing.
 
@@ -154,9 +161,23 @@ def analyze_delay_robustness(
     if len(set(float(level) for level in levels)) != len(levels):
         raise ValueError("phase-noise levels must be unique")
 
-    baseline = _best_delay(f, a, b, delays)
+    if crossover_priority_hz is not None:
+        crossover_priority_hz = float(crossover_priority_hz)
+        if (not np.isfinite(crossover_priority_hz) or crossover_priority_hz <= 0.0
+                or not f[0] <= crossover_priority_hz <= f[-1]):
+            raise ValueError("crossover priority must lie inside the measured frequency support")
+    if (isinstance(crossover_priority_multiplier, bool)
+            or not isinstance(crossover_priority_multiplier, (int, float))
+            or not np.isfinite(crossover_priority_multiplier)
+            or crossover_priority_multiplier < 0.0):
+        raise ValueError("crossover priority multiplier must be finite and non-negative")
+    objective = {
+        "crossover_priority_hz": crossover_priority_hz,
+        "crossover_priority_multiplier": crossover_priority_multiplier,
+    }
+    baseline = _best_delay(f, a, b, delays, **objective)
     refined = np.sort(np.concatenate((delays, 0.5 * (delays[:-1] + delays[1:]))))
-    refined_delay = _best_delay(f, a, b, refined)
+    refined_delay = _best_delay(f, a, b, refined, **objective)
     results = []
     for level in levels:
         rng = _noise_level_rng(seed, float(level))
@@ -165,7 +186,7 @@ def analyze_delay_robustness(
         for trial in range(trials_per_level):
             phase_error = rng.normal(0.0, sigma_rad, size=len(f))
             noisy_target = b * np.exp(1j * phase_error)
-            estimates[trial] = _best_delay(f, a, noisy_target, delays)
+            estimates[trial] = _best_delay(f, a, noisy_target, delays, **objective)
         unique_fraction = len(np.unique(estimates)) / trials_per_level
         p05, median, p95 = np.percentile(estimates, (5.0, 50.0, 95.0))
         results.append(DelayNoiseLevelResult(
