@@ -16,13 +16,13 @@ class REWImportError(ValueError):
 def parse_rew_text(
     text: str, *, source_name: str = "", magnitude_unit: str = "db"
 ) -> FrequencyResponse:
-    """Parse whitespace/comma/semicolon separated REW frequency, dB, phase columns.
+    """Parse REW frequency, magnitude and optional phase columns using explicit units.
 
     Comment/header lines are ignored. Two numeric columns are accepted as
     magnitude-only data; such a response must never enter a phase optimizer.
-    Three or more numeric columns use the first three as Hz, dB, degrees.
+    magnitude_unit is dB by default or linear pressure amplitude when explicitly requested.
     """
-    if magnitude_unit not in ("db", "linear"):
+    if not isinstance(magnitude_unit, str) or magnitude_unit not in ("db", "linear"):
         raise REWImportError("magnitude_unit must be explicitly 'db' or 'linear'")
     if not isinstance(text, str) or not text.strip():
         raise REWImportError("file is empty")
