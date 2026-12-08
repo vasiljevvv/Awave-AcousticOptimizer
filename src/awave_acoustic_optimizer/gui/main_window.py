@@ -1013,19 +1013,24 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Идентификация Phase Rotation", str(exc))
             return
 
-        self.rotation_report = report
         sources = {
             angle: self.rotation_drafts[angle][2]
             for angle in required_angles
         }
-        self.rotation_report_payload = build_phase_rotation_report_payload(
-            report,
-            emitter_index=emitter_index,
-            emitter_name=EMITTER_NAMES[emitter_index],
-            sample_rate_hz=sample_rates[0],
-            magnitude_tolerance_db=tolerance,
-            measurement_sources=sources,
-        )
+        try:
+            payload = build_phase_rotation_report_payload(
+                report,
+                emitter_index=emitter_index,
+                emitter_name=EMITTER_NAMES[emitter_index],
+                sample_rate_hz=sample_rates[0],
+                magnitude_tolerance_db=tolerance,
+                measurement_sources=sources,
+            )
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Формирование отчёта", str(exc))
+            return
+        self.rotation_report = report
+        self.rotation_report_payload = payload
         self.rotation_export_json_button.setEnabled(True)
         self.rotation_export_markdown_button.setEnabled(True)
         lines = [
