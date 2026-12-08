@@ -153,10 +153,16 @@ def assess_delay_reliability(
             and (margin_value is None or (
                 math.isfinite(margin_value) and margin_value >= 0.0
             ))
-            and (alternative_value is None or math.isfinite(alternative_value))
+            and (alternative_value is None or (
+                math.isfinite(alternative_value)
+                and np.any(np.isclose(delays, alternative_value, atol=1e-9, rtol=0.0))
+                and not math.isclose(alternative_value, candidate, abs_tol=1e-9)
+            ))
             and (peak_margin_value is None or (
                 math.isfinite(peak_margin_value) and peak_margin_value >= 0.0
             ))
+            and (margin_value is None or margin_value <= spread + 1e-9)
+            and (peak_margin_value is None or peak_margin_value <= spread + 1e-9)
         )
     except (AttributeError, TypeError, ValueError, OverflowError):
         pair_valid = False
@@ -182,6 +188,10 @@ def assess_delay_reliability(
             all(math.isfinite(value) for value in support_values)
             and all(value > 0.0 for value in support_values)
             and support_values[3] <= support_values[4] + 1e-12
+            and math.isclose(
+                support_values[2], support_values[4] / support_values[3],
+                rel_tol=1e-6, abs_tol=1e-9,
+            )
             and support_values[2] >= 1.0 - 1e-12
         )
     except (TypeError, ValueError, OverflowError):
@@ -200,12 +210,16 @@ def assess_delay_reliability(
     alias_period = pair_result.delay_alias_period_ms
     search_span_alias_fraction = None
     if alias_period is not None:
-        if not math.isfinite(float(alias_period)) or float(alias_period) <= 0.0:
-            blockers.append("Uniform-grid Delay alias period is invalid")
-        else:
-            search_span_alias_fraction = float(delays[-1] - delays[0]) / float(alias_period)
+        try:
+            alias_period = float(alias_period)
+            if not math.isfinite(alias_period) or alias_period <= 0.0:
+                raise ValueError
+            search_span_alias_fraction = float(delays[-1] - delays[0]) / alias_period
             if search_span_alias_fraction > policy.maximum_search_span_alias_fraction:
                 blockers.append("Delay search interval spans more than the permitted fraction of the uniform-grid alias period")
+        except (TypeError, ValueError, OverflowError):
+            alias_period = None
+            blockers.append("Uniform-grid Delay alias period is invalid")
 
     margin_fraction = None
     if boundary_peak:
