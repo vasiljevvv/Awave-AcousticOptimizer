@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .numeric import finite_real_float, real_float_array, scale_complex_arrays
+from .numeric import (finite_real_float, real_float_array, scale_complex_arrays, score_drop_exceeds_tolerance)
 from .alignment import (
     _log2_frequency_ratio,
     _log_frequency_weights,
@@ -47,7 +47,8 @@ def _best_delay(
 ) -> float:
     anchors = () if crossover_priority_hz is None else (float(crossover_priority_hz),)
     weights = crossover_weighted_log_frequency_weights(
-        frequency_hz, anchors, multiplier=float(crossover_priority_multiplier)
+        frequency_hz, anchors, multiplier=float(crossover_priority_multiplier),
+        allow_outside_support=True,
     )
     scale, (a, b) = scale_complex_arrays(
         (reference, target), "Delay sensitivity responses"
@@ -58,6 +59,7 @@ def _best_delay(
     if not np.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("frequency band has no usable complex-FRF energy")
     best_score = -np.inf
+    maximum_score = -np.inf
     best_delay = 0.0
     for delay in delays_ms:
         shifted = b * delay_phase_transfer(frequency_hz, float(delay))
@@ -67,19 +69,13 @@ def _best_delay(
         ) / denominator
         if not np.isfinite(score):
             raise ValueError("Delay sensitivity score is not numerically representable")
+        maximum_score = max(maximum_score, score)
         candidate_delay = float(delay)
-        candidate_preference = (
-            abs(candidate_delay),
-            0 if candidate_delay >= 0.0 else 1,
-        )
-        best_preference = (
-            abs(best_delay),
-            0 if best_delay >= 0.0 else 1,
-        )
-        if score > best_score + 1e-12 or (
-            abs(score - best_score) <= 1e-12
-            and candidate_preference < best_preference
-        ):
+        candidate_preference = (abs(candidate_delay), 0 if candidate_delay >= 0.0 else 1)
+        best_preference = (abs(best_delay), 0 if best_delay >= 0.0 else 1)
+        eligible = not score_drop_exceeds_tolerance(maximum_score, score, 1e-12)
+        selected_outside_tolerance = score_drop_exceeds_tolerance(maximum_score, best_score, 1e-12)
+        if eligible and (selected_outside_tolerance or candidate_preference < best_preference):
             best_score = score
             best_delay = candidate_delay
     return best_delay
@@ -206,12 +202,7 @@ def analyze_delay_band_sensitivity(
         *(
             _best_delay(
                 f[band], a[band], b[band], delays,
-                crossover_priority_hz=(
-                    crossover_priority_hz
-                    if crossover_priority_hz is not None
-                    and f[band][0] <= crossover_priority_hz <= f[band][-1]
-                    else None
-                ),
+                crossover_priority_hz=crossover_priority_hz,
                 crossover_priority_multiplier=crossover_priority_multiplier,
             )
             for band in band_slices
