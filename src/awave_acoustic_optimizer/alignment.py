@@ -287,6 +287,36 @@ def crossover_weighted_log_frequency_weights(
     return weights / total
 
 
+
+def delay_phase_transfer(
+    frequency_hz: np.ndarray,
+    delay_ms: float,
+) -> np.ndarray:
+    """Return exp(-j·2π·f·delay) with guarded float64 phase reduction.
+
+    Rejects invalid grids, non-finite delays, overflow and cycle counts whose
+    fractional part is no longer representable in float64. Shared by search,
+    prediction and all group optimizers so every path uses the same convention.
+    """
+    f = np.asarray(frequency_hz, dtype=np.float64)
+    if (f.ndim != 1 or len(f) < 1 or not np.all(np.isfinite(f))
+            or np.any(f <= 0.0)):
+        raise ValueError("delay phase frequency grid must be finite and positive")
+    if (isinstance(delay_ms, (bool, np.bool_))
+            or not isinstance(delay_ms, (int, float, np.integer, np.floating))
+            or not math.isfinite(float(delay_ms))):
+        raise ValueError("delay must be a finite real number")
+    with np.errstate(over="ignore", invalid="ignore"):
+        cycles = f * (float(delay_ms) / 1000.0)
+    if (not np.all(np.isfinite(cycles))
+            or np.any(np.abs(cycles) > 2.0 ** 52)):
+        raise ValueError(
+            "delay candidate produces an unresolvable float64 phase advance"
+        )
+    phase_cycles = np.remainder(cycles, 1.0)
+    return np.exp(-2j * np.pi * phase_cycles)
+
+
 def optimize_pair(
     reference: FrequencyResponse,
     target: FrequencyResponse,
@@ -401,18 +431,7 @@ def optimize_pair(
     delay_best_scores = np.full(len(delays), -np.inf, dtype=np.float64)
     polarities = (0, 180)
     for delay_index, delay_ms in enumerate(delays):
-        # Delay phase is exp(-j 2π f·t). Once cycle count exceeds the
-        # fractional precision of float64, modulo-one phase is no longer
-        # trustworthy; overflow is likewise not a meaningful phase estimate.
-        with np.errstate(over="ignore", invalid="ignore"):
-            cycles = f * (float(delay_ms) / 1000.0)
-        if (not np.all(np.isfinite(cycles))
-                or np.any(np.abs(cycles) > 2.0 ** 52)):
-            raise ValueError(
-                "delay candidate produces an unresolvable float64 phase advance"
-            )
-        phase_cycles = np.remainder(cycles, 1.0)
-        delayed = b * np.exp(-2j * np.pi * phase_cycles)
+        delayed = b * delay_phase_transfer(f, float(delay_ms))
         for polarity_deg in polarities:
             polarity_factor = -1.0 if polarity_deg == 180 else 1.0
             for rotation_deg in rotation_angles or (None,):
