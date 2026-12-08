@@ -405,16 +405,17 @@ def test_hardware_model_preserves_measured_360_degree_endpoint_separately():
 
 def test_validation_run_rejects_timing_reference_reused_as_emitter_measurement():
     valid = _run("run-A", "fixed-right-cdt-ref")
-    measurements = list(valid.measurements)
-    source = measurements[0]
-    measurements[0] = RotationMeasurement(
-        angle_deg=source.angle_deg,
-        frequency_hz=source.frequency_hz,
-        magnitude_db=source.magnitude_db,
-        phase_deg=source.phase_deg,
-        timing_reference_id=valid.measurement_ids[0],
-        measurement_id=source.measurement_id,
-    )
+    measurements = [
+        RotationMeasurement(
+            angle_deg=item.angle_deg,
+            frequency_hz=item.frequency_hz,
+            magnitude_db=item.magnitude_db,
+            phase_deg=item.phase_deg,
+            timing_reference_id=valid.measurement_ids[0],
+            measurement_id=item.measurement_id,
+        )
+        for item in valid.measurements
+    ]
     with pytest.raises(ValueError, match="timing-reference measurement ID must be distinct"):
         PhaseRotationValidationRun(
             run_id=valid.run_id,
