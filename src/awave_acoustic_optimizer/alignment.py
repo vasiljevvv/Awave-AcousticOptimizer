@@ -13,6 +13,7 @@ from .numeric import (
     finite_real_float,
     real_float_array,
     scale_complex_arrays,
+    score_drop_exceeds_tolerance,
 )
 
 
@@ -913,10 +914,10 @@ def optimize_pair(
                 # participate in canonical tie-breaking. Never compare against
                 # the selected candidate's score: that would permit tolerance
                 # chaining as the candidate grid grows.
-                eligible = maximum_score - score <= 1e-12
+                eligible = not score_drop_exceeds_tolerance(maximum_score, score, 1e-12)
                 if eligible and (
                     best_preference is None or preference < best_preference
-                    or maximum_score - best_score > 1e-12
+                    or score_drop_exceeds_tolerance(maximum_score, best_score, 1e-12)
                 ):
                     best_score = score
                     best_delay = float(delay_ms)
