@@ -471,3 +471,42 @@ def test_pair_result_requires_integer_hardware_polarity(polarity):
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
     assert any("Pair alignment result contains invalid" in reason for reason in result.reasons)
+
+
+
+@pytest.mark.parametrize("field", [
+    "delay_correction_ms", "delay_resolution_ms", "score",
+    "delay_score_spread", "nonlocal_delay_margin",
+    "alternative_delay_ms", "competing_local_peak_margin",
+    "frequency_span_octaves", "median_frequency_step_hz",
+    "maximum_frequency_gap_hz", "maximum_gap_to_median_ratio",
+    "bins_per_octave",
+])
+def test_numeric_pair_evidence_rejects_numeric_looking_text(field):
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{**pair.__dict__, field: "0.75"})
+    with pytest.raises(ValueError):
+        _assess((pair, band, robust))
+
+
+@pytest.mark.parametrize("field", [
+    "full_band_delay_ms", "low_band_delay_ms", "middle_band_delay_ms",
+    "high_band_delay_ms", "spread_ms", "band_edges_hz",
+])
+def test_numeric_band_evidence_rejects_numeric_looking_text(field):
+    pair, band, robust = _evidence()
+    value = ("300.0", "1500.0") if field == "band_edges_hz" else "0.75"
+    band = DelayBandSensitivity(**{**band.__dict__, field: value})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert not result.diagnostics_complete
+
+
+def test_numeric_robustness_evidence_rejects_numeric_looking_text():
+    pair, band, robust = _evidence()
+    robust = DelayRobustnessResult(**{
+        **robust.__dict__, "baseline_delay_ms": "0.75",
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert not result.diagnostics_complete
