@@ -92,5 +92,6 @@ def test_phase_rotation_report_rejects_missing_source_provenance():
             emitter_name="R6 L",
             sample_rate_hz=48000.0,
             magnitude_tolerance_db=0.5,
+            conditions_confirmed_by_user=True,
             measurement_sources={0: RewMeasurementSummary("u0", "m0", 48000.0)},
         )
