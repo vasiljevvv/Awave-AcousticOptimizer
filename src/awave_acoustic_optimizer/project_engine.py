@@ -45,6 +45,50 @@ def _measurement_fingerprint(item: MeasurementEvidence) -> tuple[int, str]:
     return item.emitter_index, digest.hexdigest()
 
 
+def _measurement_evidence_fingerprint(item: MeasurementEvidence) -> tuple[int, str]:
+    """Fingerprint every optimization- and validation-relevant part of REW evidence."""
+    digest = hashlib.sha256()
+    emitter_index, frf_digest = _measurement_fingerprint(item)
+    digest.update(b"frf\0")
+    digest.update(bytes.fromhex(frf_digest))
+
+    def add_field(name: str, marker: bytes, payload: bytes = b"") -> None:
+        encoded_name = name.encode("utf-8")
+        digest.update(len(encoded_name).to_bytes(4, "big"))
+        digest.update(encoded_name)
+        digest.update(marker)
+        digest.update(len(payload).to_bytes(8, "big"))
+        digest.update(payload)
+
+    for name, value in (
+        ("timing_reference_id", item.timing_reference_id),
+        ("sample_rate_hz", item.sample_rate_hz),
+        ("phase_rotation_deg", item.phase_rotation_deg),
+        ("reference_drift_ms", item.reference_drift_ms),
+        ("clipped", item.clipped),
+    ):
+        if value is None:
+            add_field(name, b"N")
+        elif isinstance(value, str):
+            add_field(name, b"S", value.encode("utf-8"))
+        elif isinstance(value, bool):
+            add_field(name, b"B", b"1" if value else b"0")
+        else:
+            add_field(name, b"F", np.asarray([value], dtype="<f8").tobytes())
+
+    for name, values, dtype in (
+        ("coherence", item.coherence, "<f8"),
+        ("valid_mask", item.valid_mask, "u1"),
+    ):
+        if values is None:
+            add_field(name, b"N")
+        else:
+            array = np.asarray(values, dtype=dtype)
+            shape = np.asarray(array.shape, dtype="<u8").tobytes()
+            add_field(name, b"A", shape + array.tobytes(order="C"))
+    return emitter_index, digest.hexdigest()
+
+
 @dataclass(frozen=True)
 class StageMeasurementSet:
     stage_id: str
@@ -224,7 +268,7 @@ class ProjectEngine:
         return self._snapshot
 
     def measurement_fingerprint(self, stage_id: str) -> tuple[tuple[int, str], ...]:
-        """Return the ordered FRF fingerprint token for a stage's active evidence."""
+        """Return the ordered full-evidence fingerprint token for a stage's active evidence."""
         if not isinstance(stage_id, str):
             raise TypeError("stage_id must be a string")
         measurement_set = next(
@@ -233,7 +277,7 @@ class ProjectEngine:
         )
         if measurement_set is None:
             raise ValueError(f"stage {stage_id!r} has no validated REW measurement set")
-        return tuple(_measurement_fingerprint(item) for item in measurement_set.measurements)
+        return tuple(_measurement_evidence_fingerprint(item) for item in measurement_set.measurements)
 
     @classmethod
     def create(
@@ -367,11 +411,11 @@ class ProjectEngine:
                 "source_measurement_fingerprints must contain unique physical emitters and SHA-256 digests"
             )
         active_fingerprints = tuple(
-            _measurement_fingerprint(item) for item in measurement_set.measurements
+            _measurement_evidence_fingerprint(item) for item in measurement_set.measurements
         )
         if source_fingerprints != active_fingerprints:
             raise ValueError(
-                "optimization result is stale: source FRF fingerprints do not match the active REW set; recalculate"
+                "optimization result is stale: source measurement evidence fingerprints do not match the active REW set; recalculate"
             )
         measurement_map = {item.emitter_index: item for item in measurement_set.measurements}
         validate_measurement_set(
