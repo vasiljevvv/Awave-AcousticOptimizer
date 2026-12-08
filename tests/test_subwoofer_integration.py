@@ -2,6 +2,22 @@ import numpy as np
 import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+
+
+def _synthetic_validation_evidence(emitter_index=2):
+    from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
+
+    return PhaseRotationValidationEvidence(
+        run_ids=("synthetic-validation-run-1", "synthetic-validation-run-2"),
+        emitter_index=emitter_index,
+        reference_emitter_index=1,
+        measured_angles_deg=tuple(range(0, 361, 6)),
+        frequency_bin_count=121,
+        max_complex_nrmse=0.0,
+        max_magnitude_delta_rms_db=0.0,
+        max_phase_delta_rms_deg=0.0,
+        conditions_confirmed_by_user=True,
+    )
 from awave_acoustic_optimizer.models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
@@ -245,6 +261,7 @@ def test_subwoofer_equal_score_candidates_use_baseline_nearest_state_not_input_o
     flat_model = PhaseRotationTransferModel(
         f, angles, np.ones((len(angles), len(f)), dtype=complex),
         validated=True, provenance="flat synthetic tie-break fixture",
+        validation_evidence=_synthetic_validation_evidence(6),
     )
     baseline = states[6]
     farther = A10DEmitterState(0.0, 180, 6)
