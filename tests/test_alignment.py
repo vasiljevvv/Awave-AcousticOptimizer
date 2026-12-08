@@ -368,3 +368,32 @@ def test_pair_optimizer_reports_separated_delay_alternative_for_unique_peak():
     assert result.alternative_delay_ms is not None
     assert result.nonlocal_delay_margin is not None
     assert result.nonlocal_delay_margin > 0.01
+
+
+def test_delay_frequency_diagnostics_estimates_uniform_grid_alias_period():
+    frequency = np.arange(100.0, 1101.0, 10.0)
+    resolution, alias_period, relative_deviation = _delay_frequency_diagnostics(frequency)
+    assert resolution == pytest.approx(1.0)
+    assert alias_period == pytest.approx(100.0)
+    assert relative_deviation == pytest.approx(0.0, abs=1e-12)
+
+
+def test_delay_frequency_diagnostics_does_not_infer_alias_for_log_grid():
+    frequency = np.geomspace(80.0, 12000.0, 501)
+    resolution, alias_period, relative_deviation = _delay_frequency_diagnostics(frequency)
+    assert resolution == pytest.approx(1000.0 / (12000.0 - 80.0))
+    assert alias_period is None
+    assert relative_deviation > 1e-6
+
+
+def test_pair_result_exposes_frequency_limited_delay_resolution():
+    frequency = np.geomspace(100.0, 1000.0, 301)
+    flat = response(frequency, np.zeros(len(frequency)))
+    result = optimize_pair(
+        flat, flat,
+        delay_candidates_ms=np.arange(-2.0, 2.01, 0.25),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert result.delay_resolution_ms == pytest.approx(1000.0 / 900.0)
+    assert result.delay_alias_period_ms is None
+    assert result.frequency_step_relative_deviation is not None
