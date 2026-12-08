@@ -333,3 +333,47 @@ def test_positive_phase_noise_with_representable_radian_scale_is_accepted():
     )
 
     assert result.noise_results[0].phase_noise_rms_deg == 1e-300
+
+
+def test_extreme_phase_noise_uses_finite_circular_perturbations(monkeypatch):
+    import awave_acoustic_optimizer.delay_robustness as robustness
+
+    frequency, reference, target, delays = _fixture()
+    captured = []
+
+    def capture_noise(f, a, b, candidates, **kwargs):
+        captured.append(np.array(b, copy=True))
+        return 0.0
+
+    monkeypatch.setattr(robustness, "_best_delay", capture_noise)
+    result = analyze_delay_robustness(
+        frequency, reference, target, delays,
+        phase_noise_rms_levels_deg=(1e308,), trials_per_level=20, seed=77,
+    )
+
+    assert len(captured) == 22  # baseline, refined grid, then 20 trials
+    assert all(np.all(np.isfinite(item.real) & np.isfinite(item.imag)) for item in captured)
+    assert result.noise_results[0].phase_noise_rms_deg == 1e308
+
+
+def test_phase_noise_perturbations_are_independent_across_frequency_bins(monkeypatch):
+    import awave_acoustic_optimizer.delay_robustness as robustness
+
+    frequency, reference, target, delays = _fixture()
+    selected_bins = np.array([0, len(frequency) // 2, len(frequency) - 1])
+    captured = []
+
+    def capture_noise(f, a, noisy_target, candidates, **kwargs):
+        captured.append(np.angle(noisy_target[selected_bins] / target[selected_bins]))
+        return 0.0
+
+    monkeypatch.setattr(robustness, "_best_delay", capture_noise)
+    analyze_delay_robustness(
+        frequency, reference, target, delays,
+        phase_noise_rms_levels_deg=(30.0,), trials_per_level=2000, seed=812,
+    )
+    samples = np.asarray(captured[2:])
+    correlations = np.corrcoef(samples, rowvar=False)
+
+    assert samples.shape == (2000, 3)
+    assert np.max(np.abs(correlations - np.eye(3))) < 0.08
