@@ -1297,3 +1297,23 @@ def test_remaining_alignment_helpers_reject_boolean_real_inputs(helper, args):
         corrupted[0] = [100.0, True, 400.0]
     with pytest.raises(ValueError):
         helper(*corrupted)
+
+
+
+@pytest.mark.parametrize("angle", [6.0, 6.5, True, np.bool_(False)])
+def test_phase_rotation_relative_response_rejects_non_integer_dsp_angle(angle):
+    frequency = np.array([100.0, 200.0, 400.0])
+    model = PhaseRotationTransferModel(
+        frequency, (0, 6), np.ones((2, 3), dtype=complex)
+    )
+    with pytest.raises(TypeError, match="angle must be an integer DSP setting"):
+        model.relative_response(angle)
+
+
+def test_phase_rotation_relative_response_accepts_numpy_integer_setting():
+    frequency = np.array([100.0, 200.0, 400.0])
+    rotation = np.exp(1j * np.deg2rad([10.0, 20.0, 30.0]))
+    model = PhaseRotationTransferModel(
+        frequency, (0, 6), np.vstack([np.ones(3), rotation])
+    )
+    np.testing.assert_allclose(model.relative_response(np.int64(6)), rotation)
