@@ -150,7 +150,7 @@ def assess_delay_reliability(
             not any(isinstance(value, (bool, np.bool_)) for value in (
                 pair_result.score, pair_result.delay_score_spread,
                 pair_result.overlap_bins, pair_result.evaluated_candidates,
-                pair_result.polarity_deg, pair_result.delay_boundary_peak,
+                pair_result.polarity_deg,
                 pair_result.delay_local_peak_count, pair_result.nonlocal_delay_margin,
                 pair_result.alternative_delay_ms,
                 pair_result.competing_local_peak_margin,
