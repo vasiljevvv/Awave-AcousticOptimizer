@@ -830,3 +830,26 @@ def test_project_json_load_rejects_textual_measurement_ids_field():
     data["stage_records"][0]["measurement_ids"] = "measurement-0"
     with pytest.raises(ValueError, match="measurement_ids must be a JSON array"):
         ProjectEngine.from_json(json.dumps(data))
+
+
+@pytest.mark.parametrize("emitter_key", [False, np.int64(0)])
+def test_measurement_attachment_rejects_non_python_integer_emitter_keys(emitter_key):
+    engine = make_engine()
+    measurements = {
+        emitter_key: make_measurement(0),
+        1: make_measurement(1),
+    }
+    with pytest.raises(TypeError, match="Python integer physical emitter indices"):
+        engine.attach_measurements("cdt_pair", measurements)
+
+
+def test_stage_acceptance_rejects_text_as_source_measurement_id_sequence():
+    engine = make_engine()
+    attach_cdt(engine, ids={0: "a", 1: "b"})
+    with pytest.raises(TypeError, match="not text"):
+        engine.accept_stage(
+            "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids="ab",
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+            user_confirmed=True, result_summary="invalid scalar ID sequence",
+        )
