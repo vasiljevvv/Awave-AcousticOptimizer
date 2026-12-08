@@ -154,6 +154,22 @@ def test_rotation_measurement_reduces_large_integer_phase_turns(cycles):
     assert measurement.complex_response == pytest.approx(expected, abs=1e-12)
 
 
+def test_phase_candidate_fit_remains_finite_for_extreme_finite_transfer_magnitudes():
+    frequency = np.geomspace(40.0, 16000.0, 12)
+    baseline = _measurement(0, frequency, np.ones(len(frequency), dtype=complex))
+    huge = np.full(len(frequency), 1e200 + 0j, dtype=complex)
+    report = identify_phase_rotation([
+        baseline,
+        _measurement(90, frequency, huge),
+        _measurement(180, frequency, huge * np.exp(1j * np.linspace(0.0, 1.0, len(frequency)))),
+    ])
+    for diagnostic in report.diagnostics:
+        for fit in (diagnostic.best_candidate, diagnostic.alternative_candidate):
+            assert np.isfinite(fit.complex_nrmse)
+            assert np.isfinite(fit.phase_rmse_deg)
+            assert np.isfinite(fit.magnitude_rmse_db)
+
+
 def test_phase_identification_rejects_boolean_and_text_tolerance():
     frequency = np.geomspace(40.0, 16000.0, 8)
     measurements = [
