@@ -74,6 +74,20 @@ def test_front_joint_optimizer_improves_group_and_keeps_right_cdt_fixed():
     assert set(result.measured_junctions) == {CrossoverPair(2, 0), CrossoverPair(3, 1)}
 
 
+def test_front_joint_optimizer_does_not_recommend_noop_at_zero_threshold():
+    _, measurements, crossovers, states, candidates = front_fixture()
+    result = optimize_front_joint(
+        measurements=measurements,
+        baseline_states=states,
+        candidate_states=candidates,
+        crossovers=crossovers,
+        minimum_score_improvement=0.0,
+    )
+    assert result.proposed_states == states
+    assert result.group_score_improvement == pytest.approx(0.0)
+    assert not result.recommendation_ready
+
+
 def test_front_joint_optimizer_does_not_degrade_accepted_pair_score():
     f, measurements, crossovers, states, candidates = front_fixture()
     phases = {index: np.zeros(len(f)) for index in range(4)}
