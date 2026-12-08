@@ -34,7 +34,7 @@ def rear_fixture(phases=None, magnitudes=None):
 
 
 def test_rear_fill_optimizes_rear_only_and_preserves_fixed_front_sub():
-    f, measurements, states, candidates, policy = rear_fixture(
+    _, measurements, states, candidates, policy = rear_fixture(
         phases={index: np.full(121, 180.0) if index in (4, 5) else np.zeros(121)
                 for index in range(7)}
     )
@@ -56,7 +56,7 @@ def test_rear_fill_optimizes_rear_only_and_preserves_fixed_front_sub():
 
 
 def test_rear_fill_rejects_one_sided_change_that_degrades_accepted_rear_pair():
-    f, measurements, states, candidates, policy = rear_fixture(
+    _, measurements, states, candidates, policy = rear_fixture(
         phases={index: np.full(121, 180.0) if index in (4, 5) else np.zeros(121)
                 for index in range(7)}
     )
@@ -83,7 +83,7 @@ def test_rear_fill_requires_explicit_user_level_and_degradation_limits():
 
 
 def test_rear_fill_returns_infeasible_when_user_level_range_cannot_be_met():
-    f, measurements, states, candidates, _ = rear_fixture()
+    _, measurements, states, candidates, _ = rear_fixture()
     restrictive_policy = RearFillPolicy(
         evaluation_band_hz=(200.0, 8000.0),
         minimum_rear_to_front_level_db=-20.0,
@@ -163,11 +163,9 @@ def test_rear_fill_rejects_disjoint_bins_missing_emitters_and_large_search_grid(
         )
     _, clean, states, _, policy = rear_fixture()
     many = {
-        4: tuple(A10DEmitterState(float(i) / 100, 0, 0) for i in range(101)),
-        5: tuple(A10DEmitterState(float(i) / 100, 0, 0) for i in range(101)),
+        4: (states[4], *(A10DEmitterState(float(i) / 100, 0, 0) for i in range(1, 400))),
+        5: (states[5], *(A10DEmitterState(float(i) / 100, 0, 0) for i in range(1, 400))),
     }
-    many[4] = (states[4], *many[4][1:])
-    many[5] = (states[5], *many[5][1:])
     with pytest.raises(ValueError, match="combinations"):
         optimize_rear_fill(
             measurements=clean, baseline_states=states,
