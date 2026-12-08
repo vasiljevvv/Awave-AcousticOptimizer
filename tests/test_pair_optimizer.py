@@ -4,7 +4,7 @@ import pytest
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
 from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
 from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
-from awave_acoustic_optimizer.pair_optimizer import optimize_a10d_pair
+from awave_acoustic_optimizer.pair_optimizer import _pair_score, optimize_a10d_pair
 from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
 
 
@@ -290,7 +290,7 @@ def test_all_pass_fallback_is_not_run_when_primary_controls_succeed():
 
 
 @pytest.mark.parametrize("magnitude_db", [6000.0, -6000.0])
-def test_pair_baseline_and_all_pass_score_are_scale_invariant(magnitude_db):
+def test_pair_baseline_and_candidate_scores_are_scale_invariant(magnitude_db):
     f = np.geomspace(100.0, 1000.0, 81)
     reference = FrequencyResponse(f, np.full(len(f), magnitude_db), np.zeros(len(f)))
     target = FrequencyResponse(f, np.full(len(f), magnitude_db), np.full(len(f), 180.0))
@@ -309,7 +309,11 @@ def test_pair_baseline_and_all_pass_score_are_scale_invariant(magnitude_db):
         delay_corrections_ms=np.array([0.0]),
         enable_all_pass=True,
         all_pass_candidates=(A10DAllPassSetting(1, 400.0),),
+        minimum_score_improvement=2.0,
     )
+    assert _pair_score(reference.complex_response, target.complex_response,
+                       np.ones(len(f))) == pytest.approx(0.0, abs=1e-12)
+    assert decision.all_pass_search_performed
     assert np.isfinite(decision.baseline_score)
     assert decision.baseline_score == pytest.approx(0.0, abs=1e-12)
     assert np.isfinite(decision.alignment.score)
