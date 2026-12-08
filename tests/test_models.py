@@ -194,3 +194,33 @@ def test_response_models_accept_integer_arrays_and_store_float64():
     assert response.magnitude_db.dtype == np.float64
     assert response.phase_deg.dtype == np.float64
     assert impulse.amplitude.dtype == np.float64
+
+
+
+@pytest.mark.parametrize("field", ["start_time_s", "sample_interval_s", "sample_rate_hz"])
+@pytest.mark.parametrize("invalid", [True, np.bool_(True), "1.0", 1 + 0j])
+def test_impulse_response_rejects_non_real_scalar_time_metadata(field, invalid):
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    metadata = {
+        "start_time_s": 0.0,
+        "sample_interval_s": 1 / 48000,
+        "sample_rate_hz": 48000.0,
+    }
+    metadata[field] = invalid
+    with pytest.raises(TypeError, match="real number"):
+        ImpulseResponse(**metadata, amplitude=np.array([0.0, 1.0, 0.0]))
+
+
+def test_impulse_response_normalizes_numpy_real_time_metadata():
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    impulse = ImpulseResponse(
+        np.float64(0.0),
+        np.float64(1 / 48000),
+        np.int64(48000),
+        np.array([0.0, 1.0, 0.0]),
+    )
+    assert type(impulse.start_time_s) is float
+    assert type(impulse.sample_interval_s) is float
+    assert type(impulse.sample_rate_hz) is float
