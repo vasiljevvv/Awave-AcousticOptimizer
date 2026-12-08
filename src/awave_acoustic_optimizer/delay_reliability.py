@@ -29,6 +29,10 @@ class DelayReliabilityPolicy:
     max_grid_refinement_step_factor: float = 0.5
     minimum_nonlocal_margin_fraction: float = 0.05
     minimum_competing_peak_margin_fraction: float = 0.05
+    minimum_frequency_span_octaves: float = 1.0
+    minimum_bins_per_octave: float = 3.0
+    maximum_gap_to_median_ratio: float = 3.0
+    maximum_resolution_to_delay_step_ratio: float = 1.0
 
     def __post_init__(self) -> None:
         values = (
@@ -37,6 +41,10 @@ class DelayReliabilityPolicy:
             self.max_grid_refinement_step_factor,
             self.minimum_nonlocal_margin_fraction,
             self.minimum_competing_peak_margin_fraction,
+            self.minimum_frequency_span_octaves,
+            self.minimum_bins_per_octave,
+            self.maximum_gap_to_median_ratio,
+            self.maximum_resolution_to_delay_step_ratio,
         )
         if any(isinstance(v, bool) or not isinstance(v, (int, float))
                or not math.isfinite(v) or v < 0.0 for v in values):
@@ -64,6 +72,9 @@ class DelayReliabilityAssessment:
     delay_boundary_peak: bool
     delay_local_peak_count: int
     competing_local_peak_margin_fraction: float | None
+    frequency_span_octaves: float | None
+    bins_per_octave: float | None
+    maximum_gap_to_median_ratio: float | None
 
 
 def assess_delay_reliability(
@@ -100,6 +111,22 @@ def assess_delay_reliability(
     reasons: list[str] = []
     blockers: list[str] = []
     cautions: list[str] = []
+
+    span_octaves = pair_result.frequency_span_octaves
+    bins_per_octave = pair_result.bins_per_octave
+    gap_ratio = pair_result.maximum_gap_to_median_ratio
+    if any(value is None or not math.isfinite(float(value))
+           for value in (span_octaves, bins_per_octave, gap_ratio)):
+        blockers.append("Frequency-support diagnostics are missing or invalid")
+    else:
+        if float(span_octaves) < policy.minimum_frequency_span_octaves:
+            blockers.append("Measured frequency span is too narrow for the configured Delay policy")
+        if float(bins_per_octave) < policy.minimum_bins_per_octave:
+            blockers.append("Frequency sampling is too sparse per octave for the configured Delay policy")
+        if float(gap_ratio) > policy.maximum_gap_to_median_ratio:
+            blockers.append("A frequency gap is too large relative to the median frequency step")
+    if resolution / step > policy.maximum_resolution_to_delay_step_ratio:
+        blockers.append("Frequency bandwidth cannot resolve Delay changes at the supplied candidate-grid spacing")
 
     spread = float(pair_result.delay_score_spread)
     margin = pair_result.nonlocal_delay_margin
@@ -189,4 +216,7 @@ def assess_delay_reliability(
         delay_boundary_peak=bool(pair_result.delay_boundary_peak),
         delay_local_peak_count=int(pair_result.delay_local_peak_count),
         competing_local_peak_margin_fraction=competing_peak_fraction,
+        frequency_span_octaves=None if span_octaves is None else float(span_octaves),
+        bins_per_octave=None if bins_per_octave is None else float(bins_per_octave),
+        maximum_gap_to_median_ratio=None if gap_ratio is None else float(gap_ratio),
     )
