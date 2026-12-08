@@ -213,7 +213,7 @@ def optimize_a10d_pair(
             or np.any(np.diff(corrections) <= 0.0)):
         raise ValueError("delay corrections must be finite and strictly increasing")
     if not np.any(corrections == 0.0):
-        raise ValueError("delay correction grid must include an exact zero baseline")
+        raise ValueError("delay correction grid must include zero exactly (exact zero baseline)")
     with np.errstate(over="ignore", invalid="ignore"):
         absolute_delays = target_state.delay_ms + corrections
     feasible = corrections[
