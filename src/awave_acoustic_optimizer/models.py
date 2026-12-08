@@ -183,10 +183,17 @@ class EmitterAssignment:
     channel_group: tuple[int, ...]
 
     def __post_init__(self) -> None:
-        if not 0 <= self.physical_index < 7:
-            raise ValueError("physical_index must be in range 0..6")
-        if self.channel_group != A10D_CHANNEL_GROUPS[self.physical_index]:
+        if type(self.physical_index) is not int or not 0 <= self.physical_index < 7:
+            raise ValueError("physical_index must be an integer in range 0..6")
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("emitter name must be a non-empty string")
+        try:
+            channels = tuple(self.channel_group)
+        except TypeError as exc:
+            raise TypeError("channel_group must be an iterable of channel numbers") from exc
+        if channels != A10D_CHANNEL_GROUPS[self.physical_index]:
             raise ValueError("channel group does not match the fixed A10D physical map")
+        object.__setattr__(self, "channel_group", channels)
 
 
 
@@ -233,10 +240,17 @@ class A10DAcousticCrossoverSet:
     emitters: tuple[EmitterAcousticCrossover, ...]
 
     def __post_init__(self) -> None:
-        if len(self.emitters) != 7:
+        try:
+            emitters = tuple(self.emitters)
+        except TypeError as exc:
+            raise TypeError("emitters must be an iterable of crossover declarations") from exc
+        if len(emitters) != 7:
             raise ValueError("acoustic crossover declarations are required for all seven emitters")
-        if tuple(item.physical_index for item in self.emitters) != tuple(range(7)):
+        if any(not isinstance(item, EmitterAcousticCrossover) for item in emitters):
+            raise TypeError("each emitter declaration must be EmitterAcousticCrossover")
+        if tuple(item.physical_index for item in emitters) != tuple(range(7)):
             raise ValueError("acoustic crossover declarations must follow the fixed physical emitter order")
+        object.__setattr__(self, "emitters", emitters)
 
     def require_usable(self) -> tuple[EmitterAcousticCrossover, ...]:
         return self.emitters
@@ -269,11 +283,18 @@ class A10DBaseline:
     user_confirmed: bool = False
 
     def __post_init__(self) -> None:
-        if len(self.emitters) != 7:
+        try:
+            emitters = tuple(self.emitters)
+        except TypeError as exc:
+            raise TypeError("baseline emitters must be an iterable of emitter states") from exc
+        if len(emitters) != 7:
             raise ValueError("A10D baseline must contain exactly seven physical emitters")
         if any(value is not None and not isinstance(value, A10DEmitterState)
-               for value in self.emitters):
+               for value in emitters):
             raise TypeError("baseline entries must be A10DEmitterState or None")
+        if type(self.user_confirmed) is not bool:
+            raise TypeError("user_confirmed must be a boolean")
+        object.__setattr__(self, "emitters", emitters)
 
     @property
     def complete(self) -> bool:
