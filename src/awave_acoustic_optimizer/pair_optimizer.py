@@ -1,11 +1,12 @@
 """A10D-constrained pair optimization with explicit validation and baseline safety."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Mapping
 
 import numpy as np
+
+from .numeric import finite_real_float, real_float_array
 
 from .alignment import (
     PairAlignmentResult,
@@ -137,22 +138,32 @@ def optimize_a10d_pair(
         raise TypeError("all_pass_candidates must contain A10DAllPassSetting instances")
     if len(set(ap_items)) != len(ap_items):
         raise ValueError("All-Pass candidate settings must be unique")
-    if (isinstance(minimum_score_improvement, bool)
-            or not isinstance(minimum_score_improvement, (int, float))
-            or not math.isfinite(minimum_score_improvement)
-            or minimum_score_improvement < 0):
+    try:
+        minimum_score_improvement = finite_real_float(
+            minimum_score_improvement, "minimum_score_improvement"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("minimum_score_improvement must be finite and non-negative") from exc
+    if minimum_score_improvement < 0:
         raise ValueError("minimum_score_improvement must be finite and non-negative")
-    if crossover_priority_hz is not None and (
-        isinstance(crossover_priority_hz, bool)
-        or not isinstance(crossover_priority_hz, (int, float))
-        or not math.isfinite(crossover_priority_hz)
-        or crossover_priority_hz <= 0
-    ):
-        raise ValueError("crossover_priority_hz must be finite and positive")
-    if (isinstance(crossover_priority_multiplier, bool)
-            or not isinstance(crossover_priority_multiplier, (int, float))
-            or not math.isfinite(crossover_priority_multiplier)
-            or crossover_priority_multiplier < 0):
+    if crossover_priority_hz is not None:
+        try:
+            crossover_priority_hz = finite_real_float(
+                crossover_priority_hz, "crossover_priority_hz"
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("crossover_priority_hz must be finite and positive") from exc
+        if crossover_priority_hz <= 0:
+            raise ValueError("crossover_priority_hz must be finite and positive")
+    try:
+        crossover_priority_multiplier = finite_real_float(
+            crossover_priority_multiplier, "crossover_priority_multiplier"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "crossover_priority_multiplier must be finite and non-negative"
+        ) from exc
+    if crossover_priority_multiplier < 0:
         raise ValueError("crossover_priority_multiplier must be finite and non-negative")
 
     validation = validate_measurement_set(
@@ -193,10 +204,10 @@ def optimize_a10d_pair(
             provenance=phase_rotation_model.provenance,
         )
 
-    raw = np.asarray(delay_corrections_ms)
-    if raw.dtype.kind not in "iuf":
-        raise ValueError("delay corrections must be numeric")
-    corrections = np.asarray(raw, dtype=np.float64)
+    try:
+        corrections = real_float_array(delay_corrections_ms, "delay corrections")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("delay corrections must be a real numeric array") from exc
     if (corrections.ndim != 1 or len(corrections) == 0
             or not np.all(np.isfinite(corrections))
             or np.any(np.diff(corrections) <= 0.0)):
