@@ -31,9 +31,9 @@ def make_states():
     return tuple(A10DEmitterState(0.0, 0, 0) for _ in range(7))
 
 
-def make_measurement(index, *, measurement_id=None, clipped=False):
+def make_measurement(index, *, measurement_id=None, clipped=False, magnitude_offset=0.0):
     f = np.geomspace(30.0, 20000.0, 20)
-    response = FrequencyResponse(f, np.zeros(len(f)), np.zeros(len(f)),
+    response = FrequencyResponse(f, np.full(len(f), magnitude_offset), np.zeros(len(f)),
                                  source_name=f"emitter-{index}.txt")
     return MeasurementEvidence(
         emitter_index=index,
@@ -82,6 +82,7 @@ def test_stage_cannot_be_accepted_without_measurements_or_confirmation():
         engine.accept_stage(
             "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
             source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="test",
         )
     attach_cdt(engine)
@@ -89,6 +90,7 @@ def test_stage_cannot_be_accepted_without_measurements_or_confirmation():
         engine.accept_stage(
             "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
             source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=False, result_summary="test",
         )
 
@@ -101,6 +103,7 @@ def test_stage_acceptance_updates_only_adjustable_emitter_and_history():
         "cdt_pair",
         {0: A10DEmitterState(1.25, 180, 0)},
         source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True,
         result_summary="Pair score improved from 0.62 to 0.91.",
     )
@@ -122,12 +125,14 @@ def test_workflow_blocks_skipping_and_accepts_stages_in_dependency_order():
     engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
         source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="CDT pair accepted.",
     )
     engine.attach_measurements("r6_pair", {2: make_measurement(2), 3: make_measurement(3)})
     engine.accept_stage(
         "r6_pair", {3: A10DEmitterState(2.0, 180, 0)},
         source_measurement_ids=("measurement-2", "measurement-3"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("r6_pair"),
             user_confirmed=True, result_summary="R6 pair accepted.",
     )
     assert engine.snapshot.progress.can_start("front_joint")
@@ -158,6 +163,7 @@ def test_stage_acceptance_rejects_result_from_replaced_measurement_set():
             "cdt_pair",
             {0: A10DEmitterState(1.0, 0, 0)},
             source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True,
             result_summary="candidate calculated from old REW data",
         )
@@ -165,12 +171,37 @@ def test_stage_acceptance_rejects_result_from_replaced_measurement_set():
         "cdt_pair",
         {0: A10DEmitterState(1.0, 0, 0)},
         source_measurement_ids=("replacement-left", "replacement-right"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
         user_confirmed=True,
         result_summary="candidate recalculated from active REW data",
     )
     assert accepted.stage_records[0].measurement_ids == (
         "replacement-left", "replacement-right"
     )
+
+
+
+def test_stage_acceptance_rejects_same_ids_when_frf_contents_change():
+    engine = make_engine()
+    attach_cdt(engine)
+    original_fingerprints = engine.measurement_fingerprint("cdt_pair")
+    engine.attach_measurements(
+        "cdt_pair",
+        {
+            0: make_measurement(0, measurement_id="measurement-0", magnitude_offset=0.25),
+            1: make_measurement(1, measurement_id="measurement-1"),
+        },
+        validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
+    )
+    with pytest.raises(ValueError, match="source FRF fingerprints"):
+        engine.accept_stage(
+            "cdt_pair",
+            {0: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=original_fingerprints,
+            user_confirmed=True,
+            result_summary="candidate calculated before FRF content changed",
+        )
 
 
 def test_acceptance_rejects_wrong_adjustable_set_and_duplicate_stage():
@@ -180,17 +211,20 @@ def test_acceptance_rejects_wrong_adjustable_set_and_duplicate_stage():
         engine.accept_stage(
             "cdt_pair", {1: A10DEmitterState(1.0, 0, 0)},
             source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="invalid",
         )
     engine.accept_stage(
         "cdt_pair", {0: make_states()[0]},
         source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="accepted",
     )
     with pytest.raises(ValueError, match="already been accepted"):
         engine.accept_stage(
             "cdt_pair", {0: make_states()[0]},
             source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="duplicate",
         )
 
@@ -201,6 +235,7 @@ def test_json_round_trip_preserves_measurements_states_and_progress():
     engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.5, 180, 0)},
         source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="Accepted after listening confirmation.",
     )
     engine.attach_measurements("r6_pair", {2: make_measurement(2), 3: make_measurement(3)})
@@ -219,6 +254,7 @@ def test_project_rejects_reusing_same_emitter_frf_in_a_later_stage():
         "cdt_pair",
         {0: A10DEmitterState(1.0, 0, 0)},
         source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
         user_confirmed=True,
         result_summary="CDT pair accepted.",
     )
@@ -229,6 +265,7 @@ def test_project_rejects_reusing_same_emitter_frf_in_a_later_stage():
         "r6_pair",
         {3: A10DEmitterState(1.0, 0, 0)},
         source_measurement_ids=("measurement-2", "measurement-3"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("r6_pair"),
         user_confirmed=True,
         result_summary="R6 pair accepted.",
     )
@@ -272,6 +309,7 @@ def test_project_rejects_nonzero_initial_rotation_and_tampered_fixed_state():
     accepted = engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
         source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="accepted",
     )
     record = accepted.stage_records[0]
@@ -438,6 +476,7 @@ def test_project_json_load_rejects_unknown_schema_fields(mutate, label):
     engine.accept_stage(
         "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
         source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="accepted",
     )
     data = json.loads(engine.to_json())
