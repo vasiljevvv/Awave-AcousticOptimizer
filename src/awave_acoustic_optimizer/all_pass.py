@@ -42,6 +42,20 @@ class A10DAllPassSetting:
             object.__setattr__(self, "q", q)
 
 
+def all_pass_setting_preference(
+    setting: A10DAllPassSetting,
+) -> tuple[int, float, float, int]:
+    """Canonical ordering for mathematically tied exploratory All-Pass settings."""
+    if not isinstance(setting, A10DAllPassSetting):
+        raise TypeError("setting must be an A10DAllPassSetting")
+    return (
+        setting.order,
+        setting.frequency_hz,
+        -1.0 if setting.q is None else float(setting.q),
+        int(setting.invert),
+    )
+
+
 def evaluate_a10d_all_pass(
     frequency_hz: np.ndarray,
     setting: A10DAllPassSetting,
