@@ -7,6 +7,7 @@ from awave_acoustic_optimizer.numeric import (
     real_float_array,
     require_below_nyquist,
     score_drop_exceeds_tolerance,
+    scale_complex_arrays,
 )
 
 
@@ -170,3 +171,31 @@ def test_score_drop_tolerance_uses_precision_safe_boundary(
 )
 def test_score_drop_tolerance_preserves_optimizer_tie_boundary(candidate, expected):
     assert score_drop_exceeds_tolerance(1.0, candidate, 1e-12) is expected
+
+
+
+def test_complex_array_scaling_suppresses_expected_subnormal_warnings():
+    import warnings
+
+    large = np.full(12, 1.0e100 + 0.0j, dtype=np.complex128)
+    small = np.full(12, 1.0e-209 + 0.0j, dtype=np.complex128)
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always")
+        scale, normalized = scale_complex_arrays((large, small), "test FRFs")
+
+    assert scale == 1.0e100
+    assert np.all(np.isfinite(normalized[0].real))
+    assert np.all(np.isfinite(normalized[0].imag))
+    assert np.all(np.isfinite(normalized[1].real))
+    assert np.all(np.isfinite(normalized[1].imag))
+    assert normalized[1][0].real > 0.0
+    assert captured == []
+
+
+def test_complex_array_scaling_rejects_components_lost_to_underflow():
+    smallest = np.nextafter(0.0, 1.0)
+    large = np.array([1.0e308 + 0.0j])
+    tiny = np.array([smallest + 0.0j])
+
+    with pytest.raises(ValueError, match="loses a non-zero component"):
+        scale_complex_arrays((large, tiny), "test FRFs")
