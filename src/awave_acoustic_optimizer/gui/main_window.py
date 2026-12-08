@@ -1600,8 +1600,12 @@ class MainWindow(QMainWindow):
                 f"- {EMITTER_NAMES[index]}: Delay {before.delay_ms:.3f} → {after.delay_ms:.3f} ms; "
                 f"Polarity {before.polarity_deg}° → {after.polarity_deg}°"
             )
+        exploratory_emitter_index = getattr(
+            result, "exploratory_all_pass_emitter_index",
+            6 if result.exploratory_all_pass_setting is not None else None,
+        )
         exploratory_ap = (
-            f"\n- Экспериментальный All-Pass: **излучатель {result.exploratory_all_pass_emitter_index}, "
+            f"\n- Экспериментальный All-Pass: **излучатель {exploratory_emitter_index}, "
             f"{result.exploratory_all_pass_setting}**; оценка **{result.exploratory_all_pass_score:.4f}**. "
             "Не подтверждено для A10D; принять результат нельзя."
             if result.exploratory_all_pass_setting is not None else ""
