@@ -1,0 +1,449 @@
+"""Immutable project state and explicit stage-acceptance engine.
+
+The engine is UI-independent. It stores source REW evidence and accepted DSP
+states, but never communicates with or writes settings to the DSP.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Mapping
+from uuid import uuid4
+
+import numpy as np
+
+from .models import (
+    A10DAcousticCrossoverSet,
+    A10DEmitterState,
+    AcousticFilterEdge,
+    EmitterAcousticCrossover,
+    FrequencyResponse,
+)
+from .validation import (
+    MeasurementEvidence,
+    ValidationPolicy,
+    validate_measurement_set,
+)
+from .workflow import AlignmentProgress, STAGED_ALIGNMENT_PLAN, get_stage
+
+
+PROJECT_SCHEMA_VERSION = 1
+SUPPORTED_DSP_PROFILE = "awave_a10d"
+
+
+@dataclass(frozen=True)
+class StageMeasurementSet:
+    stage_id: str
+    measurements: tuple[MeasurementEvidence, ...]
+    validation_policy: ValidationPolicy
+
+    def __post_init__(self) -> None:
+        get_stage(self.stage_id)
+        indices = tuple(item.emitter_index for item in self.measurements)
+        if not self.measurements or len(set(indices)) != len(indices):
+            raise ValueError("stage measurement set must contain unique physical emitters")
+        if tuple(sorted(indices)) != indices:
+            raise ValueError("stage measurements must be stored in ascending physical-emitter order")
+        if not isinstance(self.validation_policy, ValidationPolicy):
+            raise TypeError("validation_policy must be a ValidationPolicy")
+
+
+@dataclass(frozen=True)
+class StageAcceptance:
+    stage_id: str
+    before_states: tuple[A10DEmitterState, ...]
+    after_states: tuple[A10DEmitterState, ...]
+    measurement_ids: tuple[str, ...]
+    result_summary: str
+    user_confirmed: bool = True
+
+    def __post_init__(self) -> None:
+        get_stage(self.stage_id)
+        if len(self.before_states) != 7 or len(self.after_states) != 7:
+            raise ValueError("stage acceptance must preserve all seven physical-emitter states")
+        if any(not isinstance(state, A10DEmitterState) for state in (*self.before_states, *self.after_states)):
+            raise TypeError("stage acceptance states must be A10DEmitterState instances")
+        if not self.measurement_ids or len(set(self.measurement_ids)) != len(self.measurement_ids):
+            raise ValueError("stage acceptance must reference unique source measurement IDs")
+        if not isinstance(self.result_summary, str) or not self.result_summary.strip():
+            raise ValueError("result_summary must not be empty")
+        if self.user_confirmed is not True:
+            raise ValueError("a stage can only be recorded after explicit user confirmation")
+
+
+@dataclass(frozen=True)
+class ProjectSnapshot:
+    project_id: str
+    project_name: str
+    dsp_profile_id: str
+    initial_states: tuple[A10DEmitterState, ...]
+    current_states: tuple[A10DEmitterState, ...]
+    crossovers: A10DAcousticCrossoverSet
+    progress: AlignmentProgress
+    measurement_sets: tuple[StageMeasurementSet, ...] = ()
+    stage_records: tuple[StageAcceptance, ...] = ()
+    schema_version: int = PROJECT_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.project_id, str) or not self.project_id.strip():
+            raise ValueError("project_id must not be empty")
+        if not isinstance(self.project_name, str) or not self.project_name.strip():
+            raise ValueError("project_name must not be empty")
+        if self.dsp_profile_id != SUPPORTED_DSP_PROFILE:
+            raise ValueError(f"unsupported DSP profile: {self.dsp_profile_id!r}")
+        if self.schema_version != PROJECT_SCHEMA_VERSION:
+            raise ValueError(f"unsupported project schema version: {self.schema_version}")
+        if (len(self.initial_states) != 7 or len(self.current_states) != 7
+                or any(not isinstance(state, A10DEmitterState)
+                       for state in (*self.initial_states, *self.current_states))):
+            raise ValueError("project must contain seven valid initial and current emitter states")
+        if not isinstance(self.crossovers, A10DAcousticCrossoverSet):
+            raise TypeError("project requires a complete A10DAcousticCrossoverSet")
+        if not isinstance(self.progress, AlignmentProgress):
+            raise TypeError("progress must be AlignmentProgress")
+        measurement_stage_ids = tuple(item.stage_id for item in self.measurement_sets)
+        if len(set(measurement_stage_ids)) != len(measurement_stage_ids):
+            raise ValueError("only one active measurement set may be stored per stage")
+        record_stage_ids = tuple(item.stage_id for item in self.stage_records)
+        if len(set(record_stage_ids)) != len(record_stage_ids):
+            raise ValueError("a stage may be accepted only once")
+        if set(record_stage_ids) != set(self.progress.completed_stage_ids):
+            raise ValueError("completed stages must exactly match accepted stage records")
+
+        replay_progress = AlignmentProgress()
+        replay_states = self.initial_states
+        measurement_sets = {item.stage_id: item for item in self.measurement_sets}
+        for record in self.stage_records:
+            stage = get_stage(record.stage_id)
+            if not replay_progress.can_start(record.stage_id):
+                raise ValueError(f"accepted stage {record.stage_id!r} violates workflow dependencies")
+            if record.before_states != replay_states:
+                raise ValueError(f"stage {record.stage_id!r} does not continue from the prior accepted state")
+            if record.stage_id not in measurement_sets:
+                raise ValueError(f"accepted stage {record.stage_id!r} has no retained measurement set")
+            ids = tuple(item.measurement_id for item in measurement_sets[record.stage_id].measurements)
+            if ids != record.measurement_ids:
+                raise ValueError(f"stage {record.stage_id!r} measurement provenance does not match")
+            for index in range(7):
+                if index not in stage.adjustable_emitters and record.after_states[index] != replay_states[index]:
+                    raise ValueError(
+                        f"stage {record.stage_id!r} changed non-adjustable emitter {index}"
+                    )
+            replay_states = record.after_states
+            replay_progress = replay_progress.mark_completed(record.stage_id)
+        if replay_progress != self.progress:
+            raise ValueError("project progress does not match the ordered accepted-stage history")
+        if replay_states != self.current_states:
+            raise ValueError("current DSP state does not match the accepted-stage history")
+
+
+class ProjectEngine:
+    """Stateful façade over immutable project snapshots."""
+
+    def __init__(self, snapshot: ProjectSnapshot):
+        if not isinstance(snapshot, ProjectSnapshot):
+            raise TypeError("snapshot must be a ProjectSnapshot")
+        self._snapshot = snapshot
+
+    @property
+    def snapshot(self) -> ProjectSnapshot:
+        return self._snapshot
+
+    @classmethod
+    def create(
+        cls,
+        project_name: str,
+        initial_states: tuple[A10DEmitterState, ...] | list[A10DEmitterState],
+        crossovers: A10DAcousticCrossoverSet,
+        *,
+        baseline_user_confirmed: bool,
+    ) -> ProjectEngine:
+        if baseline_user_confirmed is not True:
+            raise ValueError("initial DSP baseline must be explicitly confirmed by the user")
+        states = tuple(initial_states)
+        if len(states) != 7 or any(not isinstance(state, A10DEmitterState) for state in states):
+            raise ValueError("project creation requires exactly seven A10DEmitterState values")
+        snapshot = ProjectSnapshot(
+            project_id=str(uuid4()),
+            project_name=project_name,
+            dsp_profile_id=SUPPORTED_DSP_PROFILE,
+            initial_states=states,
+            current_states=states,
+            crossovers=crossovers,
+            progress=AlignmentProgress(),
+        )
+        return cls(snapshot)
+
+    def attach_measurements(
+        self,
+        stage_id: str,
+        measurements: Mapping[int, MeasurementEvidence],
+        *,
+        validation_policy: ValidationPolicy = ValidationPolicy(),
+    ):
+        """Validate and retain REW evidence for the next eligible stage."""
+        stage = get_stage(stage_id)
+        if not self._snapshot.progress.can_start(stage_id):
+            raise ValueError(f"stage {stage_id!r} is blocked by incomplete dependencies")
+        if stage_id in self._snapshot.progress.completed_stage_ids:
+            raise ValueError(f"stage {stage_id!r} has already been accepted")
+        report = validate_measurement_set(
+            measurements,
+            required_emitters=stage.required_emitters,
+            policy=validation_policy,
+        ).require_valid()
+        ordered = tuple(measurements[index] for index in sorted(stage.required_emitters))
+        measurement_set = StageMeasurementSet(stage_id, ordered, validation_policy)
+        remaining = tuple(item for item in self._snapshot.measurement_sets if item.stage_id != stage_id)
+        self._snapshot = replace(
+            self._snapshot,
+            measurement_sets=remaining + (measurement_set,),
+        )
+        return report
+
+    def accept_stage(
+        self,
+        stage_id: str,
+        proposed_adjustable_states: Mapping[int, A10DEmitterState],
+        *,
+        user_confirmed: bool,
+        result_summary: str,
+    ) -> ProjectSnapshot:
+        """Commit a stage to project history only after explicit user confirmation."""
+        stage = get_stage(stage_id)
+        if user_confirmed is not True:
+            raise ValueError("stage acceptance requires explicit user confirmation")
+        if not self._snapshot.progress.can_start(stage_id):
+            raise ValueError(f"stage {stage_id!r} is blocked by incomplete dependencies")
+        if stage_id in self._snapshot.progress.completed_stage_ids:
+            raise ValueError(f"stage {stage_id!r} has already been accepted")
+        if set(proposed_adjustable_states) != set(stage.adjustable_emitters):
+            raise ValueError(
+                f"stage {stage_id!r} accepts proposed states only for adjustable emitters "
+                f"{stage.adjustable_emitters}"
+            )
+        if any(not isinstance(state, A10DEmitterState)
+               for state in proposed_adjustable_states.values()):
+            raise TypeError("all proposed states must be A10DEmitterState instances")
+        measurement_sets = {item.stage_id: item for item in self._snapshot.measurement_sets}
+        if stage_id not in measurement_sets:
+            raise ValueError(f"stage {stage_id!r} has no validated REW measurement set")
+        measurement_set = measurement_sets[stage_id]
+        measurement_map = {item.emitter_index: item for item in measurement_set.measurements}
+        validate_measurement_set(
+            measurement_map,
+            required_emitters=stage.required_emitters,
+            policy=measurement_set.validation_policy,
+        ).require_valid()
+
+        before = self._snapshot.current_states
+        after = list(before)
+        for index, state in proposed_adjustable_states.items():
+            after[index] = state
+        after_states = tuple(after)
+        record = StageAcceptance(
+            stage_id=stage_id,
+            before_states=before,
+            after_states=after_states,
+            measurement_ids=tuple(item.measurement_id for item in measurement_set.measurements),
+            result_summary=result_summary,
+            user_confirmed=True,
+        )
+        self._snapshot = replace(
+            self._snapshot,
+            current_states=after_states,
+            progress=self._snapshot.progress.mark_completed(stage_id),
+            stage_records=self._snapshot.stage_records + (record,),
+        )
+        return self._snapshot
+
+    def to_json(self, *, indent: int = 2) -> str:
+        """Serialize the full project, including raw imported FRF arrays, as JSON."""
+        return json.dumps(_snapshot_to_dict(self._snapshot), ensure_ascii=False,
+                          allow_nan=False, indent=indent, sort_keys=True)
+
+    @classmethod
+    def from_json(cls, payload: str) -> ProjectEngine:
+        """Load and fully validate a versioned project JSON payload."""
+        try:
+            data = json.loads(payload)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ValueError("project payload is not valid JSON") from exc
+        return cls(_snapshot_from_dict(data))
+
+    def save(self, path: str | Path) -> Path:
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(destination.name + ".tmp")
+        temporary.write_text(self.to_json(), encoding="utf-8")
+        temporary.replace(destination)
+        return destination
+
+    @classmethod
+    def load(cls, path: str | Path) -> ProjectEngine:
+        return cls.from_json(Path(path).read_text(encoding="utf-8"))
+
+
+def _state_to_dict(state: A10DEmitterState) -> dict:
+    return {
+        "delay_ms": state.delay_ms,
+        "polarity_deg": state.polarity_deg,
+        "phase_rotation_deg": state.phase_rotation_deg,
+    }
+
+
+def _state_from_dict(data: dict) -> A10DEmitterState:
+    return A10DEmitterState(
+        delay_ms=data["delay_ms"],
+        polarity_deg=data["polarity_deg"],
+        phase_rotation_deg=data["phase_rotation_deg"],
+    )
+
+
+def _crossover_to_dict(config: A10DAcousticCrossoverSet) -> list[dict]:
+    result = []
+    for item in config.emitters:
+        result.append({
+            "physical_index": item.physical_index,
+            "high_pass": None if item.high_pass is None else {
+                "frequency_hz": item.high_pass.frequency_hz,
+                "slope_db_per_octave": item.high_pass.slope_db_per_octave,
+            },
+            "low_pass": None if item.low_pass is None else {
+                "frequency_hz": item.low_pass.frequency_hz,
+                "slope_db_per_octave": item.low_pass.slope_db_per_octave,
+            },
+        })
+    return result
+
+
+def _crossover_from_dict(data: list[dict]) -> A10DAcousticCrossoverSet:
+    emitters = []
+    for item in data:
+        high = item["high_pass"]
+        low = item["low_pass"]
+        emitters.append(EmitterAcousticCrossover(
+            physical_index=item["physical_index"],
+            high_pass=None if high is None else AcousticFilterEdge(**high),
+            low_pass=None if low is None else AcousticFilterEdge(**low),
+        ))
+    return A10DAcousticCrossoverSet(tuple(emitters))
+
+
+def _measurement_to_dict(item: MeasurementEvidence) -> dict:
+    response = item.response
+    return {
+        "emitter_index": item.emitter_index,
+        "measurement_id": item.measurement_id,
+        "timing_reference_id": item.timing_reference_id,
+        "sample_rate_hz": item.sample_rate_hz,
+        "phase_rotation_deg": item.phase_rotation_deg,
+        "reference_drift_ms": item.reference_drift_ms,
+        "clipped": item.clipped,
+        "coherence": None if item.coherence is None else item.coherence.tolist(),
+        "valid_mask": None if item.valid_mask is None else item.valid_mask.tolist(),
+        "frequency_hz": response.frequency_hz.tolist(),
+        "magnitude_db": response.magnitude_db.tolist(),
+        "phase_deg": None if response.phase_deg is None else response.phase_deg.tolist(),
+        "source_name": response.source_name,
+    }
+
+
+def _measurement_from_dict(data: dict) -> MeasurementEvidence:
+    response = FrequencyResponse(
+        frequency_hz=np.asarray(data["frequency_hz"], dtype=float),
+        magnitude_db=np.asarray(data["magnitude_db"], dtype=float),
+        phase_deg=None if data["phase_deg"] is None else np.asarray(data["phase_deg"], dtype=float),
+        source_name=data.get("source_name", ""),
+    )
+    return MeasurementEvidence(
+        emitter_index=data["emitter_index"],
+        measurement_id=data["measurement_id"],
+        response=response,
+        timing_reference_id=data["timing_reference_id"],
+        sample_rate_hz=data["sample_rate_hz"],
+        phase_rotation_deg=data.get("phase_rotation_deg", 0),
+        reference_drift_ms=data.get("reference_drift_ms"),
+        clipped=data.get("clipped"),
+        coherence=None if data.get("coherence") is None else np.asarray(data["coherence"], dtype=float),
+        valid_mask=None if data.get("valid_mask") is None else np.asarray(data["valid_mask"], dtype=bool),
+    )
+
+
+def _policy_to_dict(policy: ValidationPolicy) -> dict:
+    return {
+        "minimum_common_bins": policy.minimum_common_bins,
+        "maximum_reference_drift_ms": policy.maximum_reference_drift_ms,
+        "minimum_coherence": policy.minimum_coherence,
+        "require_phase_rotation_zero": policy.require_phase_rotation_zero,
+    }
+
+
+def _policy_from_dict(data: dict) -> ValidationPolicy:
+    return ValidationPolicy(**data)
+
+
+def _snapshot_to_dict(snapshot: ProjectSnapshot) -> dict:
+    return {
+        "schema_version": snapshot.schema_version,
+        "project_id": snapshot.project_id,
+        "project_name": snapshot.project_name,
+        "dsp_profile_id": snapshot.dsp_profile_id,
+        "initial_states": [_state_to_dict(item) for item in snapshot.initial_states],
+        "current_states": [_state_to_dict(item) for item in snapshot.current_states],
+        "crossovers": _crossover_to_dict(snapshot.crossovers),
+        "completed_stage_ids": sorted(snapshot.progress.completed_stage_ids),
+        "measurement_sets": [{
+            "stage_id": item.stage_id,
+            "validation_policy": _policy_to_dict(item.validation_policy),
+            "measurements": [_measurement_to_dict(m) for m in item.measurements],
+        } for item in snapshot.measurement_sets],
+        "stage_records": [{
+            "stage_id": item.stage_id,
+            "before_states": [_state_to_dict(state) for state in item.before_states],
+            "after_states": [_state_to_dict(state) for state in item.after_states],
+            "measurement_ids": list(item.measurement_ids),
+            "result_summary": item.result_summary,
+            "user_confirmed": item.user_confirmed,
+        } for item in snapshot.stage_records],
+    }
+
+
+def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
+    if not isinstance(data, dict):
+        raise ValueError("project root must be a JSON object")
+    version = data.get("schema_version")
+    if version != PROJECT_SCHEMA_VERSION:
+        raise ValueError(f"unsupported project schema version: {version}")
+    measurement_sets = tuple(
+        StageMeasurementSet(
+            stage_id=item["stage_id"],
+            validation_policy=_policy_from_dict(item["validation_policy"]),
+            measurements=tuple(_measurement_from_dict(m) for m in item["measurements"]),
+        )
+        for item in data.get("measurement_sets", [])
+    )
+    records = tuple(
+        StageAcceptance(
+            stage_id=item["stage_id"],
+            before_states=tuple(_state_from_dict(state) for state in item["before_states"]),
+            after_states=tuple(_state_from_dict(state) for state in item["after_states"]),
+            measurement_ids=tuple(item["measurement_ids"]),
+            result_summary=item["result_summary"],
+            user_confirmed=item["user_confirmed"],
+        )
+        for item in data.get("stage_records", [])
+    )
+    return ProjectSnapshot(
+        project_id=data["project_id"],
+        project_name=data["project_name"],
+        dsp_profile_id=data["dsp_profile_id"],
+        initial_states=tuple(_state_from_dict(item) for item in data["initial_states"]),
+        current_states=tuple(_state_from_dict(item) for item in data["current_states"]),
+        crossovers=_crossover_from_dict(data["crossovers"]),
+        progress=AlignmentProgress(frozenset(data.get("completed_stage_ids", []))),
+        measurement_sets=measurement_sets,
+        stage_records=records,
+        schema_version=version,
+    )
