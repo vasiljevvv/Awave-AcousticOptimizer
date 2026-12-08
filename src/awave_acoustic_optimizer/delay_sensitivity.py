@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .alignment import delay_phase_transfer
+
 
 @dataclass(frozen=True)
 class DelayBandSensitivity:
@@ -39,18 +41,24 @@ def _best_delay(
     delays_ms: np.ndarray,
 ) -> float:
     weights = _log_trapezoid_weights(frequency_hz)
-    denominator = float(np.sum(weights * (np.abs(reference) + np.abs(target)) ** 2))
+    scale = float(max(np.max(np.abs(reference)), np.max(np.abs(target))))
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("frequency band has no usable complex-FRF energy")
+    a = reference / scale
+    b = target / scale
+    denominator = float(np.sum(weights * (np.abs(a) + np.abs(b)) ** 2))
     if not np.isfinite(denominator) or denominator <= 0.0:
         raise ValueError("frequency band has no usable complex-FRF energy")
     best_score = -np.inf
     best_delay = 0.0
     for delay in delays_ms:
-        adjusted = target * np.exp(-2j * np.pi * frequency_hz * delay / 1000.0)
-        # Maximize over polarity without making a polarity recommendation.
+        shifted = b * delay_phase_transfer(frequency_hz, float(delay))
         score = max(
-            float(np.sum(weights * np.abs(reference + adjusted) ** 2)),
-            float(np.sum(weights * np.abs(reference - adjusted) ** 2)),
+            float(np.sum(weights * np.abs(a + shifted) ** 2)),
+            float(np.sum(weights * np.abs(a - shifted) ** 2)),
         ) / denominator
+        if not np.isfinite(score):
+            raise ValueError("Delay sensitivity score is not numerically representable")
         if score > best_score + 1e-12 or (
             abs(score - best_score) <= 1e-12
             and abs(float(delay)) < abs(best_delay)
