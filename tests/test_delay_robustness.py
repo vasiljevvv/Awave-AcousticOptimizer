@@ -386,3 +386,19 @@ def test_phase_noise_perturbations_are_independent_across_frequency_bins(monkeyp
 
     assert samples.shape == (2000, 3)
     assert np.max(np.abs(correlations - np.eye(3))) < 0.08
+
+
+def test_refined_delay_midpoints_do_not_overflow_for_large_finite_candidates():
+    frequency = np.array([1.0e-305, 1.1e-305, 1.2e-305])
+    reference = np.ones(3, dtype=complex)
+    target = np.ones(3, dtype=complex)
+    candidates = np.array([0.0, 9.0e307, 1.0e308])
+
+    result = analyze_delay_robustness(
+        frequency, reference, target, candidates,
+        trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+    )
+
+    assert result.baseline_delay_ms == 0.0
+    assert result.refined_grid_delay_ms == 0.0
+    assert np.isfinite(result.grid_refinement_delta_ms)
