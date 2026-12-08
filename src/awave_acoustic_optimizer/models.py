@@ -149,6 +149,15 @@ class ImpulseResponse:
             self.sample_interval_s * self.sample_rate_hz, 1.0, rel_tol=2e-3, abs_tol=2e-3
         ):
             raise ValueError("impulse response sample interval conflicts with sample rate")
+        span_s = (len(values) - 1) * float(self.sample_interval_s)
+        end_time_s = float(self.start_time_s) + span_s
+        if not math.isfinite(span_s) or not math.isfinite(end_time_s):
+            raise ValueError("impulse response time axis exceeds finite float64 range")
+        time_scale = max(abs(float(self.start_time_s)), abs(end_time_s))
+        if time_scale > 0.0 and float(self.sample_interval_s) < np.spacing(time_scale):
+            raise ValueError(
+                "impulse response sample interval is too small to preserve a strictly increasing time axis"
+            )
         values.setflags(write=False)
         object.__setattr__(self, "amplitude", values)
 
