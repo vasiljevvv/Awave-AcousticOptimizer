@@ -212,6 +212,33 @@ def test_json_round_trip_preserves_measurements_states_and_progress():
     assert restored.snapshot.measurement_sets[-1].stage_id == "r6_pair"
 
 
+def test_project_rejects_reusing_same_emitter_frf_in_a_later_stage():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair",
+        {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        user_confirmed=True,
+        result_summary="CDT pair accepted.",
+    )
+    engine.attach_measurements(
+        "r6_pair", {2: make_measurement(2), 3: make_measurement(3)}
+    )
+    engine.accept_stage(
+        "r6_pair",
+        {3: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-2", "measurement-3"),
+        user_confirmed=True,
+        result_summary="R6 pair accepted.",
+    )
+    with pytest.raises(ValueError, match="reuses the same REW FRF"):
+        engine.attach_measurements(
+            "front_joint",
+            {index: make_measurement(index) for index in (0, 1, 2, 3)},
+        )
+
+
 def test_project_save_and_load_uses_atomic_file_replacement(tmp_path):
     engine = make_engine()
     attach_cdt(engine)
