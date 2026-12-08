@@ -444,3 +444,16 @@ def test_front_joint_tie_tolerance_cannot_chain_below_global_maximum(monkeypatch
     assert result.proposed_states[0] == farther
     assert not result.recommendation_ready  # one iteration is deliberately provisional
     assert not result.converged
+
+
+@pytest.mark.parametrize("tolerance", [1.0000000001, 2.0, 1e308])
+def test_front_joint_rejects_pair_floor_tolerance_above_score_range(tolerance):
+    _, measurements, crossovers, states, candidates = front_fixture()
+    with pytest.raises(ValueError, match=r"must not exceed the score range"):
+        optimize_front_joint(
+            measurements=measurements,
+            baseline_states=states,
+            candidate_states=candidates,
+            crossovers=crossovers,
+            pair_floor_tolerance=tolerance,
+        )
