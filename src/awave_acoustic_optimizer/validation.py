@@ -345,14 +345,27 @@ def validate_measurement_set(
     reference_drift_values = [item.reference_drift_ms for item in selected]
     drift_spread = None
     if all(value is not None for value in reference_drift_values):
-        drift_spread = float(max(reference_drift_values) - min(reference_drift_values))  # type: ignore[arg-type]
-        if (policy.maximum_reference_drift_ms is not None
-                and drift_spread > policy.maximum_reference_drift_ms):
+        # Finite endpoints can still have an unrepresentable float64 difference
+        # (for example, +1e308 - (-1e308)). Never publish inf as evidence.
+        with np.errstate(over="ignore", invalid="ignore"):
+            candidate_spread = float(
+                np.float64(max(reference_drift_values))
+                - np.float64(min(reference_drift_values))
+            )
+        if not np.isfinite(candidate_spread):
             issues.append(ValidationIssue(
-                "error", "reference_drift_exceeded",
-                f"independent timing-reference drift spread {drift_spread:.6g} ms exceeds "
-                f"{policy.maximum_reference_drift_ms:.6g} ms",
+                "error", "reference_drift_spread_unrepresentable",
+                "independent timing-reference drift spread exceeds finite float64 range",
             ))
+        else:
+            drift_spread = candidate_spread
+            if (policy.maximum_reference_drift_ms is not None
+                    and drift_spread > policy.maximum_reference_drift_ms):
+                issues.append(ValidationIssue(
+                    "error", "reference_drift_exceeded",
+                    f"independent timing-reference drift spread {drift_spread:.6g} ms exceeds "
+                    f"{policy.maximum_reference_drift_ms:.6g} ms",
+                ))
     elif policy.maximum_reference_drift_ms is not None:
         issues.append(ValidationIssue(
             "error", "reference_drift_unavailable",
