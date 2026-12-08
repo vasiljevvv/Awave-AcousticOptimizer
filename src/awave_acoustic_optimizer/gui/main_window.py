@@ -164,9 +164,12 @@ class MainWindow(QMainWindow):
         self.draft_metadata: dict[str, dict[int, dict[str, object]]] = {}
         self.latest_pair_decision = None
         self.latest_pair_stage_id: str | None = None
+        self.latest_pair_source_measurement_ids: tuple[str, ...] | None = None
         self.latest_group_decision = None
         self.latest_group_stage_id: str | None = None
+        self.latest_group_source_measurement_ids: tuple[str, ...] | None = None
         self.latest_rear_decision = None
+        self.latest_rear_source_measurement_ids: tuple[str, ...] | None = None
         self.setWindowTitle("Awave AcousticOptimizer")
         self.resize(1480, 940)
         self.setMinimumSize(1120, 760)
@@ -936,6 +939,7 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError) as exc:
             QMessageBox.critical(self, "Не удалось создать проект", str(exc))
             return
+        self._invalidate_pending_optimization_results()
         self.project_path = None
         self.drafts.clear()
         self.draft_metadata.clear()
@@ -954,6 +958,7 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             QMessageBox.critical(self, "Ошибка загрузки проекта", str(exc))
             return
+        self._invalidate_pending_optimization_results()
         self.project_path = Path(path)
         self._set_project_enabled(True)
         self._refresh_all()
@@ -1771,11 +1776,29 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Валидация REW", str(exc))
             return
+        self._invalidate_pending_optimization_results()
         self._refresh_all()
         warning_count = len(report.warnings)
         self.statusBar().showMessage(
             f"Набор {stage_id} проверен и сохранён. Предупреждений: {warning_count}.", 7000
         )
+
+    def _invalidate_pending_optimization_results(self) -> None:
+        """Discard candidates tied to an earlier project state or REW measurement set."""
+        self.latest_pair_decision = None
+        self.latest_pair_stage_id = None
+        self.latest_pair_source_measurement_ids = None
+        self.latest_group_decision = None
+        self.latest_group_stage_id = None
+        self.latest_group_source_measurement_ids = None
+        self.latest_rear_decision = None
+        self.latest_rear_source_measurement_ids = None
+        self.accept_pair_button.setEnabled(False)
+        self.accept_group_button.setEnabled(False)
+        self.accept_rear_button.setEnabled(False)
+        self.pair_result_view.setMarkdown("Проект или измерения изменились. Выполните расчёт повторно.")
+        self.group_result_view.setMarkdown("Проект или измерения изменились. Выполните расчёт повторно.")
+        self.rear_result_view.setMarkdown("Проект или измерения изменились. Выполните расчёт повторно.")
 
     def _run_pair_optimization(self) -> None:
         """Calculate a validated pair proposal; never communicates with the DSP."""
@@ -1834,12 +1857,16 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError, OverflowError) as exc:
             self.latest_pair_decision = None
             self.latest_pair_stage_id = None
+            self.latest_pair_source_measurement_ids = None
             self.accept_pair_button.setEnabled(False)
             self.pair_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
             return
 
         self.latest_pair_decision = decision
         self.latest_pair_stage_id = stage_id
+        self.latest_pair_source_measurement_ids = tuple(
+            item.measurement_id for item in measurement_sets[stage_id].measurements
+        )
         proposed = decision.proposed_target_state
         status = "Кандидат найден" if decision.recommendation_ready else "Изменение не рекомендовано"
         self.pair_result_view.setMarkdown(
@@ -1920,6 +1947,7 @@ class MainWindow(QMainWindow):
             self.engine.accept_stage(
                 stage_id,
                 {target_index: state},
+                source_measurement_ids=self.latest_pair_source_measurement_ids or (),
                 user_confirmed=True,
                 result_summary=(
                     f"Pair optimizer score {decision.baseline_score:.6f} -> "
@@ -2045,12 +2073,16 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError, OverflowError) as exc:
             self.latest_group_decision = None
             self.latest_group_stage_id = None
+            self.latest_group_source_measurement_ids = None
             self.accept_group_button.setEnabled(False)
             self.group_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
             return
 
         self.latest_group_decision = result
         self.latest_group_stage_id = stage_id
+        self.latest_group_source_measurement_ids = tuple(
+            item.measurement_id for item in measurement_sets[stage_id].measurements
+        )
         changes = []
         for index in adjustable:
             before = snapshot.current_states[index]
@@ -2110,6 +2142,7 @@ class MainWindow(QMainWindow):
             self.engine.accept_stage(
                 stage_id,
                 proposed,
+                source_measurement_ids=self.latest_group_source_measurement_ids or (),
                 user_confirmed=True,
                 result_summary=result.explanation,
             )
@@ -2177,11 +2210,15 @@ class MainWindow(QMainWindow):
             )
         except (TypeError, ValueError, OverflowError) as exc:
             self.latest_rear_decision = None
+            self.latest_rear_source_measurement_ids = None
             self.accept_rear_button.setEnabled(False)
             self.rear_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
             return
 
         self.latest_rear_decision = result
+        self.latest_rear_source_measurement_ids = tuple(
+            item.measurement_id for item in measurement_sets[stage_id].measurements
+        )
         before = result.baseline_metrics
         after = result.proposed_metrics
         self.rear_result_view.setMarkdown(
@@ -2230,6 +2267,7 @@ class MainWindow(QMainWindow):
             self.engine.accept_stage(
                 "rear_fill",
                 proposed,
+                source_measurement_ids=self.latest_rear_source_measurement_ids or (),
                 user_confirmed=True,
                 result_summary=result.explanation,
             )
