@@ -95,7 +95,7 @@ def test_rew_impulse_api_preserves_start_time_reference_and_sample_clock():
         "startTime": -0.0125,
         "timeStep": 1.0 / 48000.0,
         "sampleRate": 48000,
-        "timingReference": "Acoustic timing reference",
+        "timingRef": "Acoustic timing reference",
         "response": base64.b64encode(samples.tobytes()).decode("ascii"),
     }
     impulse = impulse_response_from_api(payload, source_name="timed REW IR")
@@ -105,3 +105,17 @@ def test_rew_impulse_api_preserves_start_time_reference_and_sample_clock():
     assert impulse.sample_interval_s == pytest.approx(1.0 / 48000.0)
     np.testing.assert_allclose(impulse.time_ms, [-12.5, -12.4791666667, -12.4583333333, -12.4375])
     np.testing.assert_allclose(impulse.amplitude, [0.0, 0.5, 1.0, 0.25])
+
+
+
+def test_rew_impulse_api_accepts_timing_reference_description_alias():
+    samples = np.asarray([0.0, 0.5, 1.0], dtype=">f4")
+    payload = {
+        "startTime": 0.0,
+        "timeStep": 1.0 / 44100.0,
+        "sampleRate": 44100,
+        "timingReference": "Acoustic timing reference",
+        "response": base64.b64encode(samples.tobytes()).decode("ascii"),
+    }
+    impulse = impulse_response_from_api(payload)
+    assert impulse.timing_reference == "Acoustic timing reference"
