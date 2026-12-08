@@ -451,7 +451,7 @@ def test_phase_noise_quantiles_must_be_attainable_from_delay_grid(changes):
 def test_phase_noise_quantiles_accept_numpy_linear_interpolation_of_grid_samples():
     pair, band, robust = _evidence()
     trial = DelayNoiseLevelResult(
-        2.0, 0.125, 0.0125, 0.2375, 0.29,
+        2.0, 0.125, 0.0125, 0.2625, 0.29,
     )
     robust = DelayRobustnessResult(
         robust.baseline_delay_ms, robust.refined_grid_delay_ms,
