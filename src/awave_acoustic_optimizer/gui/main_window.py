@@ -547,13 +547,22 @@ class MainWindow(QMainWindow):
         warning.setObjectName("Hint")
         layout.addWidget(warning)
         instructions = QLabel(
-            "Один и тот же излучатель и неподвижный микрофон. Остальные излучатели выключены. "
-            "Не меняйте Delay, Polarity, EQ, кроссоверы, громкость и timing reference. "
+            "Один выбранный излучатель и неподвижный микрофон. Остальные излучатели выключены. "
+            "Polarity = 0°. Не меняйте Delay, EQ, кроссоверы, громкость и timing reference. "
             "Меняется только Phase Rotation. Все пять измерений должны иметь общую временную опору."
         )
         instructions.setWordWrap(True)
         instructions.setObjectName("Muted")
         layout.addWidget(instructions)
+
+        emitter_row = QHBoxLayout()
+        emitter_row.addWidget(QLabel("Проверяемый излучатель:"))
+        self.rotation_emitter_selector = QComboBox()
+        self.rotation_emitter_selector.addItem("Выберите физический излучатель", None)
+        for index, name in enumerate(EMITTER_NAMES):
+            self.rotation_emitter_selector.addItem(name, index)
+        emitter_row.addWidget(self.rotation_emitter_selector, 1)
+        layout.addLayout(emitter_row)
 
         timing_row = QHBoxLayout()
         timing_row.addWidget(QLabel("ID независимой временной опоры:"))
@@ -904,6 +913,23 @@ class MainWindow(QMainWindow):
                 "Подтвердите, что между измерениями менялась только Phase Rotation.",
             )
             return
+        emitter_index = self.rotation_emitter_selector.currentData()
+        if emitter_index is None:
+            QMessageBox.warning(
+                self, "Излучатель не выбран",
+                "Укажите один физический излучатель, на котором выполнены все пять измерений.",
+            )
+            return
+        measurement_uuids = [
+            summary.uuid for _, _, summary in
+            (self.rotation_drafts[angle] for angle in required_angles)
+        ]
+        if len(set(measurement_uuids)) != len(required_angles):
+            QMessageBox.warning(
+                self, "Повтор измерения",
+                "Для каждого угла требуется отдельная REW-запись. Один UUID нельзя назначать нескольким углам.",
+            )
+            return
         sample_rates = [
             sample_rate for _, sample_rate, _ in
             (self.rotation_drafts[angle] for angle in required_angles)
@@ -948,6 +974,7 @@ class MainWindow(QMainWindow):
         lines = [
             "### Предварительная идентификация — не аппаратная валидация",
             f"- Измеренные углы: {', '.join(f'{angle}°' for angle in report.measured_angles_deg)}",
+            f"- Излучатель: **{EMITTER_NAMES[emitter_index]}**",
             f"- Общая временная опора: **{report.common_timing_reference_id}**",
         ]
         if report.zero_to_360_magnitude_rms_db is not None:
