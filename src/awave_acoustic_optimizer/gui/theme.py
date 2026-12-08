@@ -328,32 +328,41 @@ QLabel#CursorReadout {
     font-weight: 650;
 }
 
-/* Measurement graph selector — three equally accessible views. */
-QTabWidget#MeasurementGraphTabs::pane {
-    background: #101720;
-    border: 1px solid #2d4052;
+
+/* Single measurement graph controls. */
+QComboBox#MeasurementGraphSelector {
+    color: #eaf7fb;
+    background: #192633;
+    border: 1px solid #3c6175;
     border-radius: 8px;
-    top: -1px;
-}
-QTabWidget#MeasurementGraphTabs QTabBar::tab {
-    color: #aebfd0;
-    background: #18222d;
-    border: 1px solid #304355;
-    border-bottom: 0;
-    padding: 8px 22px;
-    min-width: 88px;
-    margin-right: 4px;
-    border-top-left-radius: 7px;
-    border-top-right-radius: 7px;
-}
-QTabWidget#MeasurementGraphTabs QTabBar::tab:selected {
-    color: #f0fbff;
-    background: #213847;
-    border-color: #55c5d5;
+    padding: 9px 34px 9px 12px;
+    min-height: 22px;
     font-weight: 700;
 }
-QTabWidget#MeasurementGraphTabs QTabBar::tab:hover:!selected {
-    color: #e6edf5;
-    background: #223342;
+QComboBox#MeasurementGraphSelector:hover {
+    background: #203443;
+    border-color: #55c5d5;
 }
-"""
+QComboBox#MeasurementGraphSelector:focus {
+    border: 1px solid #6bd7e2;
+    background: #1b2c39;
+}
+QPushButton#GraphReset {
+    color: #b9dce4;
+    background: #1a2b36;
+    border: 1px solid #35596b;
+    border-radius: 8px;
+    padding: 8px 13px;
+    min-height: 22px;
+    font-weight: 650;
+}
+QPushButton#GraphReset:hover {
+    color: #f0fbff;
+    background: #234353;
+    border-color: #55c5d5;
+}
+QPushButton#GraphReset:disabled {
+    color: #68798d;
+    background: #18212b;
+    border-color: #293645;
+}
