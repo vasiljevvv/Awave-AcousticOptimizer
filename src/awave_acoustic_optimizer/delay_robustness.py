@@ -231,6 +231,9 @@ def analyze_delay_robustness(
     midpoints = delays[:-1] + 0.5 * (delays[1:] - delays[:-1])
     refined = np.sort(np.concatenate((delays, midpoints)))
     refined_delay = _best_delay(f, a, b, refined, **objective)
+    refinement_delta = float(refined_delay - baseline)
+    if not np.isfinite(refinement_delta):
+        raise ValueError("Delay-grid refinement delta is not numerically representable")
     results = []
     for level in levels:
         rng = _noise_level_rng(seed, float(level))
@@ -264,7 +267,7 @@ def analyze_delay_robustness(
     return DelayRobustnessResult(
         baseline_delay_ms=baseline,
         refined_grid_delay_ms=refined_delay,
-        grid_refinement_delta_ms=float(refined_delay - baseline),
+        grid_refinement_delta_ms=refinement_delta,
         trials_per_noise_level=trials_per_level,
         seed=seed,
         noise_results=tuple(results),
