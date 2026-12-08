@@ -109,6 +109,27 @@ def test_robustness_rejects_non_real_frequency_or_delay_arrays(frequency, delays
         )
 
 
+@pytest.mark.parametrize("field", ["frequency", "delays", "reference", "target"])
+def test_robustness_rejects_mixed_boolean_numeric_arrays(field):
+    frequency = np.geomspace(80.0, 16000.0, 9)
+    reference = np.ones(9, dtype=complex)
+    target = np.ones(9, dtype=complex)
+    delays = np.array([0.0, 1.0])
+    if field == "frequency":
+        frequency = [True, *frequency[1:]]
+    elif field == "delays":
+        delays = [False, 1.0]
+    elif field == "reference":
+        reference = [True, *reference[1:]]
+    else:
+        target = [True, *target[1:]]
+    with pytest.raises(ValueError, match="real numeric"):
+        analyze_delay_robustness(
+            frequency, reference, target, delays,
+            trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+        )
+
+
 def test_robustness_uses_stable_log_weights_for_narrow_frequency_spacing():
     frequency = 1e12 + np.arange(9, dtype=float) * 0.000244140625
     assert np.all(np.diff(frequency) > 0.0)
