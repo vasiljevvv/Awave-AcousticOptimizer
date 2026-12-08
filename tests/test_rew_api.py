@@ -241,3 +241,18 @@ def test_rew_measurement_list_keeps_invalid_optional_sample_rate_unknown(sample_
     }]
     summary = client.list_measurements()[0]
     assert summary.sample_rate_hz is None
+
+
+@pytest.mark.parametrize(
+    "measurements, message",
+    [
+        ([{"uuid": "same", "title": "first"}, {"uuid": "same", "title": "second"}], "duplicate measurement UUID"),
+        ([{"uuid": "valid", "title": "first"}, {"title": "missing UUID"}], "no valid UUID"),
+        ([{"uuid": "valid", "title": "first"}, None], "is not an object"),
+    ],
+)
+def test_rew_measurement_list_rejects_ambiguous_or_malformed_entries(measurements, message):
+    client = RewApiClient()
+    client._get_json = lambda path: measurements
+    with pytest.raises(ValueError, match=message):
+        client.list_measurements()
