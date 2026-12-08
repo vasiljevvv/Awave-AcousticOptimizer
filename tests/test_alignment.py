@@ -525,7 +525,7 @@ def test_phase_rotation_relative_response_rejects_overflowing_ratio():
         [1e308 + 0j, 1e308 + 0j, 1e308 + 0j],
     ])
     model = PhaseRotationTransferModel(
-        frequency, (0, 6), transfer, validated=True,
+        frequency, (0, 6), transfer, validated=False,
         provenance="extreme finite values regression",
     )
     with pytest.raises(ValueError, match="relative response is not numerically representable"):
@@ -744,12 +744,23 @@ def test_delay_phase_transfer_rejects_exact_float64_fractional_cycle_boundary():
 
 def test_validated_phase_rotation_model_requires_nonempty_provenance():
     f = np.array([100.0, 200.0, 400.0])
-    transfer = np.ones((2, len(f)), dtype=complex)
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
     for provenance in ("", "   ", "\t\n"):
         with pytest.raises(ValueError, match="non-empty provenance"):
             PhaseRotationTransferModel(
-                f, (0, 6), transfer, validated=True, provenance=provenance,
+                f, angles, transfer, validated=True, provenance=provenance,
             )
+
+
+def test_validated_phase_rotation_model_requires_all_61_hardware_settings():
+    f = np.array([100.0, 200.0, 400.0])
+    transfer = np.ones((2, len(f)), dtype=complex)
+    with pytest.raises(ValueError, match="all 61 settings"):
+        PhaseRotationTransferModel(
+            f, (0, 6), transfer, validated=True,
+            provenance="incomplete measured model",
+        )
 
 
 def test_unvalidated_phase_rotation_model_may_have_empty_provenance():
