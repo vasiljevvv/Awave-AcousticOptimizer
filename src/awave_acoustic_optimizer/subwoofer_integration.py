@@ -15,7 +15,9 @@ from .alignment import (
     coherent_energy_ratio,
     scaled_complex_sum,
 )
-from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
+from .all_pass import (
+    A10DAllPassSetting, all_pass_setting_preference, evaluate_a10d_all_pass,
+)
 from .front_joint_optimizer import _pair_score
 from .numeric import (
     nonnegative_real_float,
@@ -278,7 +280,8 @@ def optimize_subwoofer_integration(
     ap_score = None
     if enable_all_pass and not recommendation_ready:
         current_sub = adjusted_cache[best_state]
-        best_ap_score = best_score
+        maximum_ap_score = best_score
+        best_ap_preference = None
         sample_rate_hz = measurements[SUBWOOFER_EMITTER].sample_rate_hz
         for setting in ap_items:
             trial_sub = current_sub * evaluate_a10d_all_pass(frequency, setting, sample_rate_hz)
@@ -296,9 +299,16 @@ def optimize_subwoofer_integration(
             score = _integration_score(
                 front_sum, trial_sub, frequency, junctions, float(crossover_multiplier)
             )
-            if score > best_ap_score + 1e-12:
-                best_ap_score = score
+            preference = all_pass_setting_preference(setting)
+            if score > maximum_ap_score:
+                maximum_ap_score = score
+            if (maximum_ap_score - score <= 1e-12
+                    and (ap_setting is None
+                         or maximum_ap_score - (ap_score if ap_score is not None else best_score) > 1e-12
+                         or preference < best_ap_preference)):
+                ap_score = score
                 ap_setting = setting
+                best_ap_preference = preference
         if ap_setting is not None:
             ap_score = best_ap_score
             explanation += (
