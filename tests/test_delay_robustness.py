@@ -72,3 +72,12 @@ def test_robustness_rejects_unresolvable_delay_phase_advance():
             frequency, reference, target, np.array([0.0, 10000.0]),
             trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
         )
+
+
+def test_robustness_requires_zero_not_merely_near_zero_candidate():
+    frequency, reference, target, _ = _fixture()
+    with pytest.raises(ValueError, match="include zero"):
+        analyze_delay_robustness(
+            frequency, reference, target, np.array([1e-9, 0.25]),
+            trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+        )
