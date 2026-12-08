@@ -33,6 +33,7 @@ class DelayReliabilityPolicy:
     minimum_bins_per_octave: float = 3.0
     maximum_gap_to_median_ratio: float = 3.0
     maximum_resolution_to_delay_step_ratio: float = 1.0
+    maximum_search_span_alias_fraction: float = 1.0
 
     def __post_init__(self) -> None:
         values = (
@@ -45,6 +46,7 @@ class DelayReliabilityPolicy:
             self.minimum_bins_per_octave,
             self.maximum_gap_to_median_ratio,
             self.maximum_resolution_to_delay_step_ratio,
+            self.maximum_search_span_alias_fraction,
         )
         if any(isinstance(v, bool) or not isinstance(v, (int, float))
                or not math.isfinite(v) or v < 0.0 for v in values):
@@ -53,6 +55,8 @@ class DelayReliabilityPolicy:
             raise ValueError("minimum_nonlocal_margin_fraction cannot exceed 1")
         if self.minimum_competing_peak_margin_fraction > 1.0:
             raise ValueError("minimum_competing_peak_margin_fraction cannot exceed 1")
+        if self.maximum_search_span_alias_fraction > 1.0:
+            raise ValueError("maximum_search_span_alias_fraction cannot exceed 1")
 
 
 @dataclass(frozen=True)
@@ -68,6 +72,7 @@ class DelayReliabilityAssessment:
     worst_noise_interval_ms: float | None
     grid_refinement_delta_ms: float | None
     delay_alias_period_ms: float | None
+    search_span_alias_fraction: float | None
     diagnostics_complete: bool
     delay_boundary_peak: bool
     delay_local_peak_count: int
@@ -127,6 +132,15 @@ def assess_delay_reliability(
             blockers.append("A frequency gap is too large relative to the median frequency step")
     if resolution / step > policy.maximum_resolution_to_delay_step_ratio:
         blockers.append("Frequency bandwidth cannot resolve Delay changes at the supplied candidate-grid spacing")
+    alias_period = pair_result.delay_alias_period_ms
+    search_span_alias_fraction = None
+    if alias_period is not None:
+        if not math.isfinite(float(alias_period)) or float(alias_period) <= 0.0:
+            blockers.append("Uniform-grid Delay alias period is invalid")
+        else:
+            search_span_alias_fraction = float(delays[-1] - delays[0]) / float(alias_period)
+            if search_span_alias_fraction > policy.maximum_search_span_alias_fraction:
+                blockers.append("Delay search interval spans more than the permitted fraction of the uniform-grid alias period")
 
     spread = float(pair_result.delay_score_spread)
     margin = pair_result.nonlocal_delay_margin
@@ -212,6 +226,7 @@ def assess_delay_reliability(
         worst_noise_interval_ms=noise_width,
         grid_refinement_delta_ms=refinement_delta,
         delay_alias_period_ms=pair_result.delay_alias_period_ms,
+        search_span_alias_fraction=search_span_alias_fraction,
         diagnostics_complete=not blockers and band_sensitivity is not None and robustness is not None,
         delay_boundary_peak=bool(pair_result.delay_boundary_peak),
         delay_local_peak_count=int(pair_result.delay_local_peak_count),
