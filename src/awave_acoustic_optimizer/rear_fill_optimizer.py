@@ -8,7 +8,7 @@ from typing import Mapping
 
 import numpy as np
 
-from .alignment import PhaseRotationTransferModel, _log_frequency_weights, delay_phase_transfer, apply_phase_rotation_transfer
+from .alignment import PhaseRotationTransferModel, _log_frequency_weights, delay_phase_transfer, apply_phase_rotation_transfer, coherent_energy_ratio
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DEmitterState
@@ -87,13 +87,9 @@ def _coherent_score(
     frequency_hz: np.ndarray,
 ) -> float:
     weights = _log_frequency_weights(frequency_hz)
-    total = sum(responses[index] for index in indices)
-    magnitude_sum = sum(np.abs(responses[index]) for index in indices)
-    denominator = float(np.sum(weights * np.square(magnitude_sum)))
-    if denominator <= 0.0 or not math.isfinite(denominator):
-        raise ValueError("rear-fill score has no usable complex response energy")
-    score = float(np.sum(weights * np.square(np.abs(total))) / denominator)
-    return min(1.0, max(0.0, score))
+    return coherent_energy_ratio(
+        tuple(responses[index] for index in indices), weights
+    )
 
 
 def _rear_fill_metrics(
