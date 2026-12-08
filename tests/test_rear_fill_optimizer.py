@@ -3,7 +3,7 @@ import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
 from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
-from awave_acoustic_optimizer.rear_fill_optimizer import RearFillPolicy, optimize_rear_fill
+from awave_acoustic_optimizer.rear_fill_optimizer import RearFillPolicy, _coherent_score, optimize_rear_fill
 from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
 
 
@@ -192,3 +192,12 @@ def test_rear_all_pass_is_opt_in_and_preserves_user_policy():
     assert not result.recommendation_ready
     assert "All-Pass fallback was checked" in result.explanation
 
+
+
+@pytest.mark.parametrize("scale", [1e300, 1e-300])
+def test_rear_fill_coherent_score_survives_extreme_common_scale(scale):
+    frequency = np.geomspace(80.0, 12000.0, 121)
+    base = np.exp(1j * np.linspace(0.0, 2.0, len(frequency))) * scale
+    responses = {index: base * np.exp(1j * index * 0.2) for index in range(7)}
+    score = _coherent_score(responses, (0, 1, 2, 3, 4, 5, 6), frequency)
+    assert np.isfinite(score) and 0.0 <= score <= 1.0
