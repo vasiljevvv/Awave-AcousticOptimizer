@@ -229,3 +229,21 @@ def test_project_rejects_nonzero_initial_rotation_and_tampered_fixed_state():
             measurement_sets=accepted.measurement_sets,
             stage_records=(tampered_record,),
         )
+
+
+def test_project_crossovers_can_be_updated_only_before_measurement_starts():
+    engine = make_engine()
+    edge = __import__("awave_acoustic_optimizer.models", fromlist=["AcousticFilterEdge"]).AcousticFilterEdge(400.0, 24.0)
+    configured = A10DAcousticCrossoverSet(tuple(
+        EmitterAcousticCrossover(
+            index,
+            high_pass=edge if index in (0, 1) else None,
+            low_pass=edge if index in (2, 3) else None,
+        )
+        for index in range(7)
+    ))
+    updated = engine.update_crossovers(configured)
+    assert updated.crossovers == configured
+    attach_cdt(engine)
+    with pytest.raises(ValueError, match="locked"):
+        engine.update_crossovers(make_crossovers())
