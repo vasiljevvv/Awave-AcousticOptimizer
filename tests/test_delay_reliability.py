@@ -528,3 +528,14 @@ def test_numeric_robustness_evidence_rejects_numeric_looking_text():
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
     assert not result.diagnostics_complete
+
+
+
+def test_reliability_rejects_corrupted_crossover_objective_metadata():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "crossover_priority_multiplier": float("nan"),
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("Pair alignment result contains invalid" in reason for reason in result.reasons)
