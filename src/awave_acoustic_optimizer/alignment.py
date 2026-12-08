@@ -87,6 +87,11 @@ class PairAlignmentResult:
     delay_boundary_peak: bool = False
     delay_local_peak_count: int = 0
     competing_local_peak_margin: float | None = None
+    frequency_span_octaves: float | None = None
+    median_frequency_step_hz: float | None = None
+    maximum_frequency_gap_hz: float | None = None
+    maximum_gap_to_median_ratio: float | None = None
+    bins_per_octave: float | None = None
 
 
 def _delay_frequency_diagnostics(
@@ -111,6 +116,23 @@ def _delay_frequency_diagnostics(
     if relative_deviation <= 1e-6:
         alias_period_ms = 1000.0 / median_step
     return resolution_ms, alias_period_ms, relative_deviation
+
+
+def _frequency_support_diagnostics(
+    frequency_hz: np.ndarray,
+) -> tuple[float, float, float, float, float]:
+    """Describe actual contiguous frequency support without bridging gaps."""
+    f = np.asarray(frequency_hz, dtype=np.float64)
+    if (f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f))
+            or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
+        raise ValueError("frequency support must be finite, positive and increasing")
+    steps = np.diff(f)
+    median_step = float(np.median(steps))
+    maximum_gap = float(np.max(steps))
+    span_octaves = float(np.log2(f[-1] / f[0]))
+    bins_per_octave = float((len(f) - 1) / span_octaves)
+    gap_ratio = maximum_gap / median_step
+    return span_octaves, median_step, maximum_gap, gap_ratio, bins_per_octave
 
 
 def _delay_ambiguity_diagnostics(
@@ -373,6 +395,8 @@ def optimize_pair(
     boundary_peak, local_peak_count, competing_peak_margin = _delay_peak_topology(
         delays, delay_best_scores
     )
+    (span_octaves, median_step_hz, maximum_gap_hz,
+     maximum_gap_ratio, bins_per_octave) = _frequency_support_diagnostics(f)
 
     return PairAlignmentResult(
         delay_correction_ms=best_delay,
@@ -393,4 +417,9 @@ def optimize_pair(
         delay_boundary_peak=boundary_peak,
         delay_local_peak_count=local_peak_count,
         competing_local_peak_margin=competing_peak_margin,
+        frequency_span_octaves=span_octaves,
+        median_frequency_step_hz=median_step_hz,
+        maximum_frequency_gap_hz=maximum_gap_hz,
+        maximum_gap_to_median_ratio=maximum_gap_ratio,
+        bins_per_octave=bins_per_octave,
     )
