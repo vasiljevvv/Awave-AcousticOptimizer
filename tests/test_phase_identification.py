@@ -110,3 +110,46 @@ def test_rotation_measurement_rejects_unrepresentable_complex_magnitude(magnitud
             0, frequency, np.full(len(frequency), magnitude_db),
             np.zeros(len(frequency)), "independent-ref",
         )
+
+
+
+@pytest.mark.parametrize("invalid", [
+    np.array([True] * 8),
+    np.array([100.0 + 1j] * 8),
+    np.array(["100"] * 8),
+])
+@pytest.mark.parametrize("field", ["frequency", "magnitude", "phase"])
+def test_rotation_measurement_rejects_non_real_numeric_array_dtypes(invalid, field):
+    frequency = np.geomspace(40.0, 16000.0, 8)
+    magnitude = np.zeros(8)
+    phase = np.zeros(8)
+    if field == "frequency":
+        frequency = invalid
+    elif field == "magnitude":
+        magnitude = invalid
+    else:
+        phase = invalid
+    with pytest.raises(TypeError, match="real numeric array"):
+        RotationMeasurement(0, frequency, magnitude, phase, "independent-ref")
+
+
+@pytest.mark.parametrize("invalid_phase", [360.0 * (2.0 ** 52), -360.0 * (2.0 ** 52)])
+def test_rotation_measurement_rejects_unresolvable_phase_cycle_count(invalid_phase):
+    frequency = np.geomspace(40.0, 16000.0, 8)
+    phase = np.zeros(8)
+    phase[3] = invalid_phase
+    with pytest.raises(ValueError, match="resolvable float64 cycle count"):
+        RotationMeasurement(0, frequency, np.zeros(8), phase, "independent-ref")
+
+
+def test_phase_identification_rejects_boolean_and_text_tolerance():
+    frequency = np.geomspace(40.0, 16000.0, 8)
+    measurements = [
+        _measurement(0, frequency, np.ones(8, dtype=complex)),
+        _measurement(6, frequency, np.ones(8, dtype=complex)),
+        _measurement(12, frequency, np.ones(8, dtype=complex)),
+    ]
+    with pytest.raises(ValueError, match="finite real number"):
+        identify_phase_rotation(measurements, maximum_magnitude_deviation_rms_db=True)
+    with pytest.raises(ValueError, match="finite real number"):
+        identify_phase_rotation(measurements, maximum_magnitude_deviation_rms_db="0.5")
