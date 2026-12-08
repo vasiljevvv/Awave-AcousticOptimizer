@@ -14,7 +14,7 @@ from .alignment import (
     coherent_energy_ratio,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
-from .numeric import nonnegative_real_float
+from .numeric import nonnegative_real_float, require_python_int_mapping_keys
 from .models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
@@ -145,6 +145,8 @@ def optimize_front_joint(
     if len(set(ap_items)) != len(ap_items):
         raise ValueError("All-Pass candidate settings must be unique")
 
+    require_python_int_mapping_keys(baseline_states, "baseline_states")
+    require_python_int_mapping_keys(candidate_states, "candidate_states")
     if set(baseline_states) != set(FRONT_EMITTERS):
         raise ValueError("baseline_states must contain exactly front emitters 0, 1, 2, and 3")
     if set(candidate_states) != set(FRONT_ADJUSTABLE_EMITTERS):
@@ -217,6 +219,8 @@ def optimize_front_joint(
         raise ValueError(f"measured acoustic crossover junction not found for pairs: {missing}")
     junctions = {pair: value for pair, value in junction_result.items() if value is not None}
 
+    if phase_rotation_models is not None:
+        require_python_int_mapping_keys(phase_rotation_models, "phase_rotation_models")
     models = dict(phase_rotation_models or {})
     adjusted_cache: dict[tuple[int, A10DEmitterState], np.ndarray] = {}
     for index, model in models.items():
