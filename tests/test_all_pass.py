@@ -80,3 +80,45 @@ def test_frequency_grid_must_stay_below_nyquist():
             np.array([100.0, 24000.0]), order=1,
             frequency_hz_center=1000.0, sample_rate_hz=48000,
         )
+
+
+
+@pytest.mark.parametrize("invalid", [
+    np.array([True, False]),
+    np.array([100.0 + 1j, 200.0 + 0j]),
+    np.array(["100", "200"]),
+])
+def test_rbj_all_pass_rejects_non_real_frequency_array_dtypes(invalid):
+    with pytest.raises(TypeError, match="real numeric array"):
+        evaluate_rbj_all_pass(
+            invalid, order=1, frequency_hz_center=500.0, sample_rate_hz=48000.0
+        )
+
+
+def test_all_pass_settings_normalize_numpy_real_parameters():
+    setting = A10DAllPassSetting(2, np.float32(500.0), np.float64(0.707))
+    assert type(setting.frequency_hz) is float
+    assert type(setting.q) is float
+
+
+@pytest.mark.parametrize("invalid", [True, np.bool_(False), "500", 1 + 0j])
+def test_all_pass_setting_rejects_non_real_frequency(invalid):
+    with pytest.raises(TypeError, match="real number"):
+        A10DAllPassSetting(1, invalid)
+
+
+def test_rbj_coefficients_reject_non_finite_or_non_real_values():
+    with pytest.raises(TypeError, match="real number"):
+        BiquadCoefficients(True, 0.0, 1.0, 0.0, 0.0)
+    with pytest.raises(ValueError, match="finite"):
+        BiquadCoefficients(0.0, 0.0, float("inf"), 0.0, 0.0)
+
+
+def test_rbj_design_accepts_numpy_real_scalar_parameters():
+    coefficients = rbj_second_order_all_pass_coefficients(
+        np.float32(1000.0), np.float64(0.707), np.int64(48000)
+    )
+    assert np.all(np.isfinite([
+        coefficients.b0, coefficients.b1, coefficients.b2,
+        coefficients.a1, coefficients.a2,
+    ]))
