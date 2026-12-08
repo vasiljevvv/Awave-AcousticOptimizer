@@ -402,3 +402,15 @@ def test_refined_delay_midpoints_do_not_overflow_for_large_finite_candidates():
     assert result.baseline_delay_ms == 0.0
     assert result.refined_grid_delay_ms == 0.0
     assert np.isfinite(result.grid_refinement_delta_ms)
+
+
+def test_robustness_rejects_phase_noise_lost_on_subnormal_complex_frf_bin():
+    frequency = np.array([100.0, 200.0, 300.0])
+    reference = np.ones(3, dtype=complex)
+    target = np.array([1.0 + 0.0j, 1.0e-320 + 0.0j, 1.0 + 0.0j])
+
+    with pytest.raises(ValueError, match="perturbation is lost"):
+        analyze_delay_robustness(
+            frequency, reference, target, np.array([0.0, 0.25]),
+            phase_noise_rms_levels_deg=(1.0,), trials_per_level=10, seed=5,
+        )
