@@ -23,6 +23,7 @@ def _run(run_id, timing_reference_id, *, perturb_angle=None, perturb_phase_deg=0
             magnitude_db=np.zeros(len(frequency)),
             phase_deg=phase,
             timing_reference_id=timing_reference_id,
+            measurement_id=f"{run_id}-measurement-{angle}",
         ))
     return PhaseRotationValidationRun(
         run_id=run_id,
@@ -205,4 +206,52 @@ def test_validated_model_frequency_subset_rejects_noncontiguous_mask():
     mask[5] = False
     with pytest.raises(ValueError, match="contiguous bins"):
         model.restrict_frequency(mask)
+
+def test_validation_run_binds_each_rew_id_to_its_rotation_measurement():
+    valid = _run("run-A", "fixed-right-cdt-ref")
+    mismatched = list(valid.measurements)
+    item = mismatched[17]
+    mismatched[17] = RotationMeasurement(
+        angle_deg=item.angle_deg,
+        frequency_hz=item.frequency_hz,
+        magnitude_db=item.magnitude_db,
+        phase_deg=item.phase_deg,
+        timing_reference_id=item.timing_reference_id,
+        measurement_id="different-rew-id",
+    )
+    with pytest.raises(ValueError, match="exact REW measurement ID"):
+        PhaseRotationValidationRun(
+            run_id=valid.run_id,
+            emitter_index=valid.emitter_index,
+            reference_emitter_index=valid.reference_emitter_index,
+            sample_rate_hz=valid.sample_rate_hz,
+            measurement_ids=valid.measurement_ids,
+            reference_unchanged=True,
+            conditions_confirmed_by_user=True,
+            measurements=tuple(mismatched),
+        )
+
+
+def test_validation_run_rejects_rotation_measurements_without_rew_ids():
+    valid = _run("run-A", "fixed-right-cdt-ref")
+    missing = list(valid.measurements)
+    item = missing[0]
+    missing[0] = RotationMeasurement(
+        angle_deg=item.angle_deg,
+        frequency_hz=item.frequency_hz,
+        magnitude_db=item.magnitude_db,
+        phase_deg=item.phase_deg,
+        timing_reference_id=item.timing_reference_id,
+    )
+    with pytest.raises(ValueError, match="exact REW measurement ID"):
+        PhaseRotationValidationRun(
+            run_id=valid.run_id,
+            emitter_index=valid.emitter_index,
+            reference_emitter_index=valid.reference_emitter_index,
+            sample_rate_hz=valid.sample_rate_hz,
+            measurement_ids=valid.measurement_ids,
+            reference_unchanged=True,
+            conditions_confirmed_by_user=True,
+            measurements=tuple(missing),
+        )
 
