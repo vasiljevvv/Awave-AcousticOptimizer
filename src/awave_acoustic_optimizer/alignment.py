@@ -261,8 +261,13 @@ def crossover_weighted_log_frequency_weights(
             )
         # Scale the emphasis before multiplication. The objective is a ratio,
         # so a common positive scale has no effect on its value.
-        scale = max(1.0, float(multiplier) * len(anchors))
-        emphasis = (1.0 / scale) + (float(multiplier) / scale) * gaussian_sum
+        multiplier_scale = max(1.0, float(multiplier))
+        anchor_count = float(len(anchors))
+        emphasis = (
+            (1.0 / multiplier_scale) / anchor_count
+            + (float(multiplier) / multiplier_scale)
+            * (gaussian_sum / anchor_count)
+        )
         weights = base_weights * emphasis
     total = float(np.sum(weights))
     if (not np.all(np.isfinite(weights)) or np.any(weights <= 0.0)
