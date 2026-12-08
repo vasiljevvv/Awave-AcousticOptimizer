@@ -318,6 +318,47 @@ def delay_phase_transfer(
 
 
 
+
+def coherent_energy_ratio(
+    responses: tuple[np.ndarray, ...] | list[np.ndarray],
+    weights: np.ndarray,
+) -> float:
+    """Return weighted coherent-energy ratio without scale-induced overflow.
+
+    The ratio is invariant to a common positive scale applied to every
+    response. A shared normalization is therefore performed before summing
+    complex pressure and incoherent magnitude bounds.
+    """
+    items = tuple(np.asarray(item, dtype=np.complex128) for item in responses)
+    w = np.asarray(weights, dtype=np.float64)
+    if not items:
+        raise ValueError("at least one complex response is required")
+    if (w.ndim != 1 or len(w) < 1 or not np.all(np.isfinite(w))
+            or np.any(w < 0.0) or not np.any(w > 0.0)):
+        raise ValueError("energy weights must be finite, non-negative and non-zero")
+    if any(item.ndim != 1 or item.shape != w.shape for item in items):
+        raise ValueError("all complex responses must match the energy weight grid")
+    if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
+           for item in items):
+        raise ValueError("complex responses must contain only finite values")
+    scale = max(float(np.max(np.abs(item))) for item in items)
+    if not math.isfinite(scale) or scale <= 0.0:
+        raise ValueError("complex responses have no usable energy")
+    normalized = tuple(item / scale for item in items)
+    coherent = np.sum(np.stack(normalized), axis=0)
+    magnitude_bound = np.sum(np.stack([np.abs(item) for item in normalized]), axis=0)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        numerator = float(np.sum(w * np.square(np.abs(coherent))))
+        denominator = float(np.sum(w * np.square(magnitude_bound)))
+    if (not math.isfinite(numerator) or not math.isfinite(denominator)
+            or denominator <= 0.0):
+        raise ValueError("coherent energy ratio is not numerically representable")
+    score = numerator / denominator
+    if not math.isfinite(score):
+        raise ValueError("coherent energy ratio is not numerically representable")
+    return min(1.0, max(0.0, float(score)))
+
+
 def apply_phase_rotation_transfer(
     response: np.ndarray,
     model: PhaseRotationTransferModel,
