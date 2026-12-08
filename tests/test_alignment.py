@@ -490,3 +490,27 @@ def test_pair_optimizer_rejects_crossover_priority_outside_measured_support():
             delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
             crossover_priority_hz=1200.0,
         )
+
+
+
+def test_crossover_weighting_is_finite_for_extreme_finite_multiplier():
+    frequency = np.array([1.0, 1e50, 1e100])
+    weights = crossover_weighted_log_frequency_weights(
+        frequency, (1e50, 1e50), multiplier=1.7e308
+    )
+    assert np.all(np.isfinite(weights))
+    assert np.all(weights > 0.0)
+    assert np.sum(weights) == pytest.approx(1.0)
+
+
+def test_crossover_weighting_is_normalized_without_changing_relative_shape():
+    frequency = np.geomspace(100.0, 10000.0, 101)
+    baseline = crossover_weighted_log_frequency_weights(frequency)
+    emphasized = crossover_weighted_log_frequency_weights(
+        frequency, (1000.0,), multiplier=8.0
+    )
+    assert np.sum(baseline) == pytest.approx(1.0)
+    assert np.sum(emphasized) == pytest.approx(1.0)
+    assert emphasized[np.argmin(np.abs(frequency - 1000.0))] > (
+        baseline[np.argmin(np.abs(frequency - 1000.0))]
+    )
