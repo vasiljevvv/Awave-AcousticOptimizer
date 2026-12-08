@@ -103,6 +103,29 @@ def test_near_zero_baseline_bins_are_rejected_as_ill_conditioned():
 
 
 @pytest.mark.parametrize("magnitude_db", [7000.0, -7000.0])
+
+def test_baseline_near_zero_guard_is_invariant_to_absolute_measurement_scale():
+    frequency = np.geomspace(40.0, 16000.0, 32)
+    scale = 1e-16
+    baseline = _measurement(0, frequency, np.full(32, scale + 0j, dtype=complex))
+    changed = _measurement(90, frequency, scale * first_order_all_pass(frequency, 850.0))
+    other = _measurement(180, frequency, scale * second_order_all_pass(frequency, 1800.0, 0.8))
+    report = identify_phase_rotation([baseline, changed, other])
+    assert len(report.diagnostics) == 2
+
+
+def test_baseline_near_zero_guard_is_relative_to_baseline_peak():
+    frequency = np.geomspace(40.0, 16000.0, 32)
+    baseline = np.ones(32, dtype=complex)
+    baseline[12] = 1e-16 + 0j
+    with pytest.raises(ValueError, match="near-zero bins relative to its peak"):
+        identify_phase_rotation([
+            _measurement(0, frequency, baseline),
+            _measurement(90, frequency, first_order_all_pass(frequency, 850.0)),
+            _measurement(180, frequency, second_order_all_pass(frequency, 1800.0, 0.8)),
+        ])
+
+
 def test_rotation_measurement_rejects_unrepresentable_complex_magnitude(magnitude_db):
     frequency = np.geomspace(40.0, 16000.0, 30)
     with pytest.raises(ValueError, match="finite non-zero float64 complex-FRF range"):
