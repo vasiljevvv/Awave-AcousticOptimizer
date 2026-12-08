@@ -67,7 +67,7 @@ def test_robustness_rejects_unresolvable_delay_phase_advance():
     frequency = np.geomspace(1e15, 2e15, 9)
     reference = np.ones(9, dtype=complex)
     target = np.ones(9, dtype=complex)
-    with pytest.raises(ValueError, match="phase advance"):
+    with pytest.raises(ValueError, match="unresolvable float64 phase advance"):
         analyze_delay_robustness(
             frequency, reference, target, np.array([0.0, 10000.0]),
             trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
