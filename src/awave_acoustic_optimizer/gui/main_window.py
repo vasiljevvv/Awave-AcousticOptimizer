@@ -1473,6 +1473,7 @@ class MainWindow(QMainWindow):
     def _plot_response(self, response, impulse_response=None) -> None:
         self._plot_response_data = response
         self._plot_impulse_data = impulse_response
+        self.graph_comparison_readout.setText("Метрики сравнения появятся при включении сравнения АЧХ.")
         self.graph_reset_button.setEnabled(True)
         plot = self.graph_plot
         plot.clear()
