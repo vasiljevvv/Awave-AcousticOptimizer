@@ -13,6 +13,7 @@ from .alignment import (
     crossover_weighted_log_frequency_weights,
     delay_phase_transfer,
     apply_phase_rotation_transfer,
+    coherent_energy_ratio,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .models import (
@@ -74,11 +75,7 @@ def _state_change_preference(
 
 
 def _pair_score(a: np.ndarray, b: np.ndarray, frequency_hz: np.ndarray) -> float:
-    weights = _log_frequency_weights(frequency_hz)
-    denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
-    if denominator <= 0.0 or not math.isfinite(denominator):
-        raise ValueError("front pair has no usable complex response energy")
-    return min(1.0, max(0.0, float(np.sum(weights * np.square(np.abs(a + b))) / denominator)))
+    return coherent_energy_ratio((a, b), _log_frequency_weights(frequency_hz))
 
 
 def _group_score(
@@ -91,13 +88,9 @@ def _group_score(
         frequency_hz, tuple(j.frequency_hz for j in junctions.values()),
         multiplier=crossover_multiplier,
     )
-    total = sum(responses[index] for index in FRONT_EMITTERS)
-    total_magnitude = sum(np.abs(responses[index]) for index in FRONT_EMITTERS)
-    denominator = float(np.sum(weights * np.square(total_magnitude)))
-    if denominator <= 0.0 or not math.isfinite(denominator):
-        raise ValueError("front group has no usable complex response energy")
-    score = float(np.sum(weights * np.square(np.abs(total))) / denominator)
-    return min(1.0, max(0.0, score))
+    return coherent_energy_ratio(
+        tuple(responses[index] for index in FRONT_EMITTERS), weights
+    )
 
 
 def optimize_front_joint(
