@@ -12,6 +12,21 @@ def _fixture(true_delay=0.75):
     return frequency, reference, target, candidates
 
 
+def test_robustness_tie_break_cannot_chain_below_global_maximum(monkeypatch):
+    import math
+    import awave_acoustic_optimizer.delay_robustness as robustness
+
+    frequency = np.geomspace(80.0, 16000.0, 9)
+    target_phase = math.acos(2.0 * (0.8 - 1.8e-12) - 1.0)
+    phases = {-2.0: math.acos(2.0 * 0.8 - 1.0),
+              -1.0: math.acos(2.0 * (0.8 - 0.9e-12) - 1.0), 0.0: target_phase}
+    monkeypatch.setattr(robustness, "delay_phase_transfer",
+        lambda f, delay: np.full(len(f), np.exp(1j * (phases[delay] - target_phase))))
+    result = robustness._best_delay(frequency, np.ones(9, complex),
+        np.full(9, np.exp(1j * target_phase)), np.array([-2.0, -1.0, 0.0]))
+    assert result == -1.0
+
+
 def test_noise_analysis_is_reproducible_and_reports_percentiles():
     args = _fixture()
     first = analyze_delay_robustness(*args, trials_per_level=40, seed=17)
