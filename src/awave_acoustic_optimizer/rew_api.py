@@ -244,8 +244,11 @@ class RewApiClient:
             if isinstance(choice, str):
                 candidate = choice
             elif isinstance(choice, dict):
-                candidate = choice.get("value")
-                if not isinstance(candidate, str) or not candidate.strip():
+                if "value" in choice:
+                    candidate = choice["value"]
+                    if not isinstance(candidate, str) or not candidate.strip():
+                        continue
+                else:
                     candidate = choice.get("name")
             else:
                 continue
