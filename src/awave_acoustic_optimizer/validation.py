@@ -125,6 +125,13 @@ class MeasurementValidationReport:
     common_valid_bin_count: int
     common_timing_reference_id: str | None
     reference_drift_spread_ms: float | None
+    common_valid_mask: np.ndarray | None = None
+
+    def __post_init__(self) -> None:
+        if self.common_valid_mask is not None:
+            mask = np.asarray(self.common_valid_mask, dtype=bool).copy()
+            mask.setflags(write=False)
+            object.__setattr__(self, "common_valid_mask", mask)
 
     @property
     def errors(self) -> tuple[ValidationIssue, ...]:
@@ -243,6 +250,7 @@ def validate_measurement_set(
     grids_match = all(np.array_equal(first_grid, item.response.frequency_hz) for item in selected[1:])
     common_band = None
     common_count = 0
+    common_mask_result = None
     if not grids_match:
         issues.append(ValidationIssue(
             "error", "frequency_grid_mismatch",
@@ -263,6 +271,7 @@ def validate_measurement_set(
                 else:
                     common_mask &= item.coherence >= policy.minimum_coherence
         common_count = int(np.count_nonzero(common_mask))
+        common_mask_result = common_mask.copy()
         if common_count:
             valid_frequencies = first_grid[common_mask]
             common_band = (float(valid_frequencies[0]), float(valid_frequencies[-1]))
@@ -282,4 +291,5 @@ def validate_measurement_set(
         common_valid_bin_count=common_count,
         common_timing_reference_id=common_timing_id,
         reference_drift_spread_ms=drift_spread,
+        common_valid_mask=common_mask_result,
     )
