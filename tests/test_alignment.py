@@ -608,13 +608,15 @@ def test_delay_search_counts_competing_interior_alias_peaks():
 
 def test_frequency_support_diagnostics_reports_sparse_and_gapped_grid():
     frequency = np.array([100.0, 110.0, 120.0, 500.0, 510.0, 520.0])
-    span, median_step, maximum_gap, gap_ratio, bins_per_octave = (
-        _frequency_support_diagnostics(frequency)
-    )
+    (span, median_step, maximum_gap, gap_ratio, bins_per_octave,
+     median_log_step, maximum_log_gap) = _frequency_support_diagnostics(frequency)
+    expected_log_steps = np.log2(frequency[1:] / frequency[:-1])
     assert span == pytest.approx(np.log2(5.2))
     assert median_step == pytest.approx(10.0)
     assert maximum_gap == pytest.approx(380.0)
-    assert gap_ratio == pytest.approx(38.0)
+    assert median_log_step == pytest.approx(np.median(expected_log_steps))
+    assert maximum_log_gap == pytest.approx(np.max(expected_log_steps))
+    assert gap_ratio == pytest.approx(maximum_log_gap / median_log_step)
     assert bins_per_octave == pytest.approx(5.0 / span)
 
 
@@ -1074,8 +1076,9 @@ def test_phase_rotation_model_normalizes_numpy_numeric_arrays():
 
 
 def test_frequency_support_octave_span_avoids_endpoint_ratio_overflow():
-    span_octaves, median_step, maximum_gap, gap_ratio, bins_per_octave = (
-        _frequency_support_diagnostics(np.array([1e-300, 1.0, 1e300]))
+    (span_octaves, median_step, maximum_gap, gap_ratio, bins_per_octave,
+     median_log_step, maximum_log_gap) = _frequency_support_diagnostics(
+        np.array([1e-300, 1.0, 1e300])
     )
 
     assert np.isfinite(span_octaves)
@@ -1083,6 +1086,9 @@ def test_frequency_support_octave_span_avoids_endpoint_ratio_overflow():
     assert np.isfinite(median_step)
     assert np.isfinite(maximum_gap)
     assert np.isfinite(gap_ratio)
+    assert np.isfinite(median_log_step)
+    assert np.isfinite(maximum_log_gap)
+    assert gap_ratio == pytest.approx(maximum_log_gap / median_log_step)
     assert bins_per_octave == pytest.approx(2.0 / span_octaves)
 
 
@@ -1104,10 +1110,16 @@ def test_delay_diagnostics_rejects_malformed_frequency_grid():
         _delay_frequency_diagnostics(np.array([100.0, 200.0]))
 
 
-def test_frequency_support_diagnostics_rejects_unrepresentable_gap_ratio():
+def test_frequency_support_diagnostics_reports_extreme_log_frequency_gap():
     frequency = np.array([1e-300, 2e-300, 3e-300, 4e-300, 1e300])
-    with pytest.raises(ValueError, match="outside the representable float64 range"):
-        _frequency_support_diagnostics(frequency)
+    result = _frequency_support_diagnostics(frequency)
+    gap_ratio = result[3]
+    median_log_step = result[5]
+    maximum_log_gap = result[6]
+
+    assert np.isfinite(gap_ratio)
+    assert gap_ratio > 3.0
+    assert gap_ratio == pytest.approx(maximum_log_gap / median_log_step)
 
 
 
