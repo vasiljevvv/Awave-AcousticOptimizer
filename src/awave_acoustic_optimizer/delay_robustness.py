@@ -203,7 +203,8 @@ def analyze_delay_robustness(
         "crossover_priority_multiplier": crossover_priority_multiplier,
     }
     baseline = _best_delay(f, a, b, delays, **objective)
-    refined = np.sort(np.concatenate((delays, 0.5 * (delays[:-1] + delays[1:]))))
+    midpoints = delays[:-1] + 0.5 * (delays[1:] - delays[:-1])
+    refined = np.sort(np.concatenate((delays, midpoints)))
     refined_delay = _best_delay(f, a, b, refined, **objective)
     results = []
     for level in levels:
