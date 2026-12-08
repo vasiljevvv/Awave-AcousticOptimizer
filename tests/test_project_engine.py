@@ -373,6 +373,7 @@ def test_schema_v1_migration_marks_existing_acceptance_provenance_unverified():
     legacy["schema_version"] = 1
     for record in legacy["stage_records"]:
         record.pop("evidence_fingerprints")
+        record.pop("provenance_status")
     restored = ProjectEngine.from_json(json.dumps(legacy))
     record = restored.snapshot.stage_records[0]
     assert restored.snapshot.schema_version == PROJECT_SCHEMA_VERSION
