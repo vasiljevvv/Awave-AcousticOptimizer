@@ -110,3 +110,19 @@ def test_robustness_uses_stable_log_weights_for_narrow_frequency_spacing():
         trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
     )
     assert np.isfinite(result.baseline_delay_ms)
+
+
+def test_noise_level_results_do_not_depend_on_requested_level_order():
+    args = _fixture()
+    levels = (0.25, 0.5, 1.0, 2.0)
+    forward = analyze_delay_robustness(
+        *args, trials_per_level=40, seed=91,
+        phase_noise_rms_levels_deg=levels,
+    )
+    reverse = analyze_delay_robustness(
+        *args, trials_per_level=40, seed=91,
+        phase_noise_rms_levels_deg=tuple(reversed(levels)),
+    )
+    by_level_forward = {item.phase_noise_rms_deg: item for item in forward.noise_results}
+    by_level_reverse = {item.phase_noise_rms_deg: item for item in reverse.noise_results}
+    assert by_level_forward == by_level_reverse
