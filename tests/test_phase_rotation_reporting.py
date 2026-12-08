@@ -71,7 +71,8 @@ def test_phase_rotation_report_rejects_missing_source_provenance():
     frequency = np.geomspace(50.0, 12000.0, 30)
     baseline = RotationMeasurement(0, frequency, np.zeros(30), np.zeros(30), "ref")
     other = RotationMeasurement(90, frequency, np.zeros(30), np.ones(30), "ref")
-    report = identify_phase_rotation([baseline, other])
+    third = RotationMeasurement(180, frequency, np.zeros(30), np.full(30, 2.0), "ref")
+    report = identify_phase_rotation([baseline, other, third])
     with pytest.raises(ValueError, match="source metadata"):
         build_phase_rotation_report_payload(
             report,
