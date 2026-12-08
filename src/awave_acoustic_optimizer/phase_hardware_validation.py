@@ -16,6 +16,7 @@ from .alignment import (
     PhaseRotationValidationEvidence,
     _PHASE_ROTATION_VALIDATION_ISSUER,
     _phase_rotation_model_fingerprint,
+    _log_frequency_weights as _alignment_log_frequency_weights,
 )
 from .phase_identification import RotationMeasurement
 from .numeric import finite_real_float
@@ -87,16 +88,10 @@ class PhaseRotationValidationRun:
 
 
 def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
-    x = np.log(frequency_hz)
-    intervals = np.diff(x)
-    weights = np.empty_like(x)
-    weights[0] = intervals[0] / 2.0
-    weights[-1] = intervals[-1] / 2.0
-    if len(x) > 2:
-        weights[1:-1] = (intervals[:-1] + intervals[1:]) / 2.0
+    """Normalized shared precision-safe trapezoidal weights in log2-frequency."""
+    weights = _alignment_log_frequency_weights(frequency_hz)
     total = float(np.sum(weights))
-    if (not np.all(np.isfinite(intervals)) or np.any(intervals <= 0.0)
-            or not math.isfinite(total) or total <= 0.0):
+    if not math.isfinite(total) or total <= 0.0:
         raise ValueError("frequency grid cannot define log-frequency validation weights")
     return weights / total
 
@@ -135,17 +130,29 @@ def validate_phase_rotation_hardware(
     repeat = np.stack([item.complex_response for item in repeat_run.measurements])
     first_zero = first[0]
     repeat_zero = repeat[0]
-    if np.any(np.abs(first_zero) <= 1e-12) or np.any(np.abs(repeat_zero) <= 1e-12):
-        raise ValueError("a 0-degree baseline contains near-zero bins and cannot anchor validation")
-    first_relative = first / first_zero
-    repeat_relative = repeat / repeat_zero
-    if not (np.all(np.isfinite(first_relative.real))
-            and np.all(np.isfinite(first_relative.imag))
-            and np.all(np.isfinite(repeat_relative.real))
-            and np.all(np.isfinite(repeat_relative.imag))):
-        raise ValueError("relative repeatability transfer contains non-finite values")
-    if np.any(np.abs(first_relative) == 0.0) or np.any(np.abs(repeat_relative) == 0.0):
-        raise ValueError("relative repeatability transfer underflowed to zero")
+    for baseline, label in ((first_zero, "first-run"), (repeat_zero, "repeat-run")):
+        baseline_peak = float(np.max(np.abs(baseline)))
+        if not math.isfinite(baseline_peak) or baseline_peak <= 0.0:
+            raise ValueError(f"{label} 0-degree baseline has no finite non-zero peak")
+        with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+            relative_baseline = np.abs(baseline) / baseline_peak
+        if np.any(relative_baseline <= 1e-12):
+            raise ValueError(
+                f"{label} 0-degree baseline contains near-zero bins relative to its peak"
+            )
+
+    def relative_rows(matrix: np.ndarray, baseline: np.ndarray, label: str) -> np.ndarray:
+        with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+            relative = matrix / baseline
+        if (not np.all(np.isfinite(relative.real))
+                or not np.all(np.isfinite(relative.imag))):
+            raise ValueError(f"{label} relative transfer contains non-finite values")
+        if np.any((matrix != 0.0) & (relative == 0.0)):
+            raise ValueError(f"{label} relative transfer underflowed non-zero bins to zero")
+        return relative
+
+    first_relative = relative_rows(first, first_zero, "first-run")
+    repeat_relative = relative_rows(repeat, repeat_zero, "repeat-run")
 
     complex_errors = []
     magnitude_errors = []
