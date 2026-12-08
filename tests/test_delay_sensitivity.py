@@ -217,3 +217,12 @@ def test_band_sensitivity_rejects_non_real_crossover_anchor(anchor):
             frequency, reference, target, np.array([-1.0, 0.0, 1.0]),
             crossover_priority_hz=anchor,
         )
+
+
+def test_band_sensitivity_handles_finite_complex_components_with_overflowing_hypot():
+    frequency = np.geomspace(80.0, 16000.0,  nine := 9)
+    large = np.full(nine, complex(1.7e308, 1.7e308))
+    result = analyze_delay_band_sensitivity(
+        frequency, large, large, np.array([0.0, 0.5])
+    )
+    assert result.full_band_delay_ms == pytest.approx(0.0)
