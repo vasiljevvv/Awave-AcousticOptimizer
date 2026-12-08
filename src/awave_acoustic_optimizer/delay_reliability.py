@@ -173,15 +173,15 @@ def assess_delay_reliability(
         blockers.append("Frequency-band sensitivity diagnostics are missing")
         band_spread = None
     else:
-        band_values = (
-            band_sensitivity.full_band_delay_ms,
-            band_sensitivity.low_band_delay_ms,
-            band_sensitivity.middle_band_delay_ms,
-            band_sensitivity.high_band_delay_ms,
-            band_sensitivity.spread_ms,
-            *band_sensitivity.band_edges_hz,
-        )
         try:
+            band_values = (
+                band_sensitivity.full_band_delay_ms,
+                band_sensitivity.low_band_delay_ms,
+                band_sensitivity.middle_band_delay_ms,
+                band_sensitivity.high_band_delay_ms,
+                band_sensitivity.spread_ms,
+                *band_sensitivity.band_edges_hz,
+            )
             band_numeric = tuple(float(value) for value in band_values)
             band_valid = (
                 all(math.isfinite(value) for value in band_numeric)
