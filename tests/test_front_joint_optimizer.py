@@ -234,3 +234,29 @@ def test_front_all_pass_is_opt_in_and_never_hardware_ready():
     assert not result.recommendation_ready
     assert "All-Pass fallback was checked" in result.explanation
 
+
+
+def test_front_joint_equal_score_candidates_use_baseline_nearest_state_not_input_order():
+    f, measurements, crossovers, states, candidates = front_fixture(
+        phases={0: np.full(121, 180.0),
+                1: np.zeros(121), 2: np.zeros(121), 3: np.zeros(121)}
+    )
+    angles = tuple(range(0, 361, 6))
+    flat_model = PhaseRotationTransferModel(
+        f, angles, np.ones((len(angles), len(f)), dtype=complex),
+        validated=True, provenance="flat synthetic tie-break fixture",
+    )
+    baseline = states[0]
+    farther = A10DEmitterState(0.0, 180, 6)
+    nearer = A10DEmitterState(0.0, 180, 0)
+    results = []
+    for order in ((baseline, farther, nearer), (baseline, nearer, farther)):
+        trial_candidates = dict(candidates)
+        trial_candidates[0] = order
+        results.append(optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=trial_candidates, crossovers=crossovers,
+            phase_rotation_models={0: flat_model},
+        ))
+    assert results[0].proposed_states[0] == nearer
+    assert results[1].proposed_states[0] == nearer
