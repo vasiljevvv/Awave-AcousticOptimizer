@@ -420,7 +420,12 @@ class ProjectEngine:
             raise ValueError(f"stage {stage_id!r} is blocked by incomplete dependencies")
         if stage_id in self._snapshot.progress.completed_stage_ids:
             raise ValueError(f"stage {stage_id!r} has already been accepted")
-        if set(proposed_adjustable_states) != set(stage.adjustable_emitters):
+        if not isinstance(proposed_adjustable_states, Mapping):
+            raise TypeError("proposed_adjustable_states must be a mapping of physical emitter indices to states")
+        proposed_indices = tuple(proposed_adjustable_states)
+        if any(type(index) is not int or not 0 <= index < 7 for index in proposed_indices):
+            raise TypeError("proposed emitter indices must be Python integers in range 0..6")
+        if set(proposed_indices) != set(stage.adjustable_emitters):
             raise ValueError(
                 f"stage {stage_id!r} accepts proposed states only for adjustable emitters "
                 f"{stage.adjustable_emitters}"
