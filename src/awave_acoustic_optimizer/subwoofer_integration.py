@@ -170,6 +170,8 @@ def optimize_subwoofer_integration(
     junctions = {pair: value for pair, value in junction_result.items() if value is not None}
 
     if phase_rotation_model is not None:
+        if not isinstance(phase_rotation_model, PhaseRotationTransferModel):
+            raise TypeError("phase_rotation_model must be a PhaseRotationTransferModel or None")
         if not phase_rotation_model.validated:
             raise ValueError("subwoofer Phase Rotation model must be validated")
         if phase_rotation_model.angles_deg != tuple(range(0, 361, 6)):
