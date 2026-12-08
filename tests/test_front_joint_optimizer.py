@@ -343,3 +343,12 @@ def test_front_joint_withholds_recommendation_when_iteration_limit_is_reached():
     assert not result.recommendation_ready
     assert not result.global_optimum_certified
     assert "iteration limit" in result.explanation
+
+def test_front_joint_rejects_wrong_phase_rotation_model_type():
+    _, measurements, crossovers, states, candidates = front_fixture()
+    with pytest.raises(TypeError, match="PhaseRotationTransferModel instances"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+            phase_rotation_models={0: object()},
+        )
