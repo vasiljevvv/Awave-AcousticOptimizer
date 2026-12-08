@@ -581,3 +581,37 @@ def test_integrated_pair_reliability_rejects_phase_rotation_optimized_results():
             pair, frequency, np.ones(9, dtype=complex), np.ones(9, dtype=complex),
             np.array([-1.0, 0.0, 1.0]),
         )
+
+
+def test_pair_recommendation_must_exactly_match_a_tested_delay_candidate():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_correction_ms": 0.75 + 5e-10,
+    })
+    with pytest.raises(ValueError, match="present in the supplied candidate grid"):
+        _assess((pair, band, robust))
+
+
+@pytest.mark.parametrize("corruption", ["alternative", "band", "baseline", "refined"])
+def test_diagnostic_optima_must_exactly_match_their_tested_delay_grid(corruption):
+    pair, band, robust = _evidence()
+    offset = 5e-10  # Previously accepted by the fixed 1e-9 ms tolerance.
+    if corruption == "alternative":
+        pair = PairAlignmentResult(**{
+            **pair.__dict__, "alternative_delay_ms": -0.5 + offset,
+        })
+    elif corruption == "band":
+        band = DelayBandSensitivity(**{
+            **band.__dict__, "low_band_delay_ms": 0.75 + offset,
+        })
+    elif corruption == "baseline":
+        robust = DelayRobustnessResult(**{
+            **robust.__dict__, "baseline_delay_ms": 0.75 + offset,
+        })
+    else:
+        robust = DelayRobustnessResult(**{
+            **robust.__dict__, "refined_grid_delay_ms": 0.75 + offset,
+        })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert not result.diagnostics_complete
