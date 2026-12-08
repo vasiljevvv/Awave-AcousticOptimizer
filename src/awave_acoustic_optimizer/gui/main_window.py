@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QGridLayout,
     QProgressBar,
+    QInputDialog,
 )
 
 from ..models import (
@@ -47,6 +48,7 @@ from ..subwoofer_integration import optimize_subwoofer_integration
 from ..rear_fill_optimizer import RearFillPolicy, optimize_rear_fill
 from ..reporting import build_project_report, render_markdown_report, save_report
 from ..rew_import import load_rew_text
+from ..rew_api import RewApiClient
 from ..validation import MeasurementEvidence
 from ..workflow import STAGED_ALIGNMENT_PLAN, get_stage
 
@@ -145,6 +147,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.engine: ProjectEngine | None = None
         self.project_path: Path | None = None
+        self.rew_api_client = RewApiClient()
         self.drafts: dict[str, dict[int, object]] = {}
         self.draft_metadata: dict[str, dict[int, dict[str, object]]] = {}
         self.latest_pair_decision = None
@@ -323,10 +326,18 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.sample_rate)
         layout.addLayout(controls)
 
+        api_hint = QLabel(
+            "Можно импортировать FRD/TXT или выбрать измерение из открытого REW. "
+            "Для .mdat сначала откройте файл в REW и включите Preferences → API (localhost:4735)."
+        )
+        api_hint.setWordWrap(True)
+        api_hint.setObjectName("Hint")
+        layout.addWidget(api_hint)
         self.measurement_table = QTableWidget()
-        self.measurement_table.setColumnCount(6)
+        self.measurement_table.setColumnCount(7)
         self.measurement_table.setHorizontalHeaderLabels([
-            "Излучатель", "Файл", "Reference drift, ms", "Clipping", "Статус", "Импорт",
+            "Излучатель", "Измерение", "Reference drift, ms", "Clipping", "Статус",
+            "Файл FRD/TXT", "Из REW",
         ])
         self.measurement_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.measurement_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -656,7 +667,7 @@ class MainWindow(QMainWindow):
             file_name = response.source_name if response is not None else "Не загружен"
             self.measurement_table.setItem(row, 1, _readonly_item(file_name))
             metadata = self.draft_metadata[stage_id].setdefault(
-                index, {"drift": "", "clipped": None}
+                index, {"drift": "", "clipped": None, "sample_rate": None}
             )
             drift = QLineEdit(str(metadata["drift"]))
             drift.setPlaceholderText("не задан")
@@ -670,9 +681,15 @@ class MainWindow(QMainWindow):
             self.measurement_table.setCellWidget(row, 3, clipping)
             status = "Загружен" if response is not None else "Ожидает файл"
             self.measurement_table.setItem(row, 4, _readonly_item(status))
-            button = QPushButton("Загрузить FRD/TXT")
+            button = QPushButton("Файл…")
             button.clicked.connect(lambda checked=False, emitter=index: self._import_measurement(emitter))
             self.measurement_table.setCellWidget(row, 5, button)
+            rew_button = QPushButton("Выбрать…")
+            rew_button.setToolTip("Выбрать измерение из REW, включая измерения из открытого .mdat")
+            rew_button.clicked.connect(
+                lambda checked=False, emitter=index: self._import_rew_api_measurement(emitter)
+            )
+            self.measurement_table.setCellWidget(row, 6, rew_button)
             drift.textChanged.connect(
                 lambda value, emitter=index, sid=stage_id: self._store_drift(sid, emitter, value)
             )
@@ -708,6 +725,47 @@ class MainWindow(QMainWindow):
         self._plot_response(response)
         self.statusBar().showMessage(
             f"Импортировано: {response.source_name} — излучатель {emitter_index}", 5000
+        )
+
+    def _import_rew_api_measurement(self, emitter_index: int) -> None:
+        """Import one selected measurement from the read-only local REW API."""
+        stage_id = self.measurement_stage.currentData()
+        try:
+            summaries = self.rew_api_client.list_measurements()
+            if not summaries:
+                raise ValueError("В REW нет загруженных измерений.")
+            labels = [
+                f"{item.title}  |  {item.uuid}  |  "
+                f"{item.sample_rate_hz:g} Hz" if item.sample_rate_hz is not None
+                else f"{item.title}  |  {item.uuid}"
+                for item in summaries
+            ]
+            selected, accepted = QInputDialog.getItem(
+                self, "Выбор измерения REW",
+                f"Назначьте измерение для: {EMITTER_NAMES[emitter_index]}",
+                labels, 0, False,
+            )
+            if not accepted:
+                return
+            summary = summaries[labels.index(selected)]
+            response = self.rew_api_client.fetch_frequency_response(summary.uuid)
+        except (RuntimeError, TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Импорт из REW", str(exc))
+            return
+
+        self.drafts.setdefault(stage_id, {})[emitter_index] = response
+        metadata = self.draft_metadata.setdefault(stage_id, {}).setdefault(
+            emitter_index, {"drift": "", "clipped": None, "sample_rate": None}
+        )
+        metadata["sample_rate"] = summary.sample_rate_hz
+        self._rebuild_measurement_table()
+        self._plot_response(response)
+        rate_text = (
+            f", {summary.sample_rate_hz:g} Hz" if summary.sample_rate_hz is not None else ""
+        )
+        version_text = f", REW {summary.rew_version}" if summary.rew_version else ""
+        self.statusBar().showMessage(
+            f"Импортировано из REW: {summary.title}{rate_text}{version_text}", 7000
         )
 
     def _plot_response(self, response) -> None:
@@ -755,7 +813,7 @@ class MainWindow(QMainWindow):
                     measurement_id=f"{stage_id}:{index}:{drafts[index].source_name}",
                     response=drafts[index],
                     timing_reference_id=timing_id,
-                    sample_rate_hz=float(self.sample_rate.value()),
+                    sample_rate_hz=float(metadata.get("sample_rate") or self.sample_rate.value()),
                     phase_rotation_deg=0,
                     reference_drift_ms=drift,
                     clipped=metadata["clipped"],
