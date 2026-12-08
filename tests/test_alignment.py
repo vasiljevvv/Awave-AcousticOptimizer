@@ -9,6 +9,8 @@ from awave_acoustic_optimizer.alignment import (
     coherent_energy_ratio,
     _delay_frequency_diagnostics,
     _delay_ambiguity_diagnostics,
+    _delay_peak_topology,
+    _stable_positive_median,
     _frequency_support_diagnostics,
     optimize_pair,
     crossover_weighted_log_frequency_weights,
