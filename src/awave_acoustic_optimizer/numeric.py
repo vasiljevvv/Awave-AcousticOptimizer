@@ -46,6 +46,18 @@ def nonnegative_real_float(value: object, label: str) -> float:
     return normalized
 
 
+def score_drop_exceeds_tolerance(
+    baseline_score: float, candidate_score: float, tolerance: float
+) -> bool:
+    """Compare a score drop to its tolerance without cancellation loss.
+
+    ``math.fsum`` evaluates the three-term difference with correctly rounded
+    summation. A plain ``baseline - candidate`` can round away a real excess
+    of one or more ULPs at the tolerance boundary.
+    """
+    return math.fsum((baseline_score, -candidate_score, -tolerance)) > 0.0
+
+
 def real_float_array(values: object, label: str) -> np.ndarray:
     """Accept real integer/float arrays only; reject bool, complex, text and object."""
     try:
