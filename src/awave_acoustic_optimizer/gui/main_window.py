@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -100,6 +99,8 @@ class NewProjectDialog(QDialog):
             rotation.setRange(0, 360)
             rotation.setSingleStep(6)
             rotation.setValue(0)
+            rotation.setEnabled(False)
+            rotation.setToolTip("Исходные REW-измерения заданы при Phase Rotation = 0°")
             self.table.setCellWidget(index, 2, delay)
             self.table.setCellWidget(index, 3, polarity)
             self.table.setCellWidget(index, 4, rotation)
@@ -178,8 +179,7 @@ class MainWindow(QMainWindow):
             sidebar_layout.addWidget(button)
             self.nav_buttons.append(button)
         sidebar_layout.addStretch(1)
-        footer = QLabel("Awave A10D
-Windows desktop")
+        footer = QLabel("Awave A10D\\nWindows desktop")
         footer.setObjectName("Muted")
         sidebar_layout.addWidget(footer)
 
