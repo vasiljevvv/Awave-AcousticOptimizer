@@ -282,3 +282,23 @@ def test_phase_identification_log_quadrature_preserves_adjacent_float_bins():
     assert np.all(np.isfinite(weights))
     assert np.all(weights > 0.0)
     assert np.sum(weights) == pytest.approx(1.0)
+
+
+
+def test_candidate_fit_metrics_handle_finite_components_with_overflowing_complex_magnitude():
+    from awave_acoustic_optimizer.phase_identification import _candidate_metrics, _fit_candidates
+
+    frequency = np.geomspace(80.0, 16000.0, 100)
+    measured = np.ones(100, dtype=complex)
+    measured[0] = complex(1.7e308, 1.7e308)
+    weights = _log_frequency_weights(frequency)
+    measured_rms = 1.7e308 * np.sqrt(np.sum(
+        weights * np.square(np.hypot(
+            (measured / 1.7e308).real, (measured / 1.7e308).imag
+        ))
+    ))
+    metrics = _candidate_metrics(np.ones(100, dtype=complex), measured, weights, measured_rms)
+    assert all(np.isfinite(value) for value in metrics)
+    fits = _fit_candidates(frequency, measured, 90)
+    assert all(np.isfinite((item.complex_nrmse, item.phase_rmse_deg, item.magnitude_rmse_db)).all()
+               for item in fits)
