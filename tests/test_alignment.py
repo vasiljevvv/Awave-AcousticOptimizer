@@ -7,6 +7,7 @@ from awave_acoustic_optimizer.alignment import (
     apply_phase_rotation_transfer,
     coherent_energy_ratio,
     _delay_frequency_diagnostics,
+    _delay_ambiguity_diagnostics,
     _frequency_support_diagnostics,
     optimize_pair,
     crossover_weighted_log_frequency_weights,
@@ -373,6 +374,17 @@ def test_pair_optimizer_reports_separated_delay_alternative_for_unique_peak():
     assert result.alternative_delay_ms is not None
     assert result.nonlocal_delay_margin is not None
     assert result.nonlocal_delay_margin > 0.01
+
+
+def test_delay_ambiguity_uses_two_grid_steps_on_sub_picosecond_spacing():
+    delays = np.array([0.0, 1e-13, 2e-13, 3e-13])
+    scores = np.array([0.1, 0.99, 0.2, 0.8])
+    spread, margin, alternative = _delay_ambiguity_diagnostics(
+        delays, scores, 1e-13
+    )
+    assert spread == pytest.approx(0.89)
+    assert margin == pytest.approx(0.19)
+    assert alternative == pytest.approx(3e-13)
 
 
 def test_delay_frequency_diagnostics_estimates_uniform_grid_alias_period():
