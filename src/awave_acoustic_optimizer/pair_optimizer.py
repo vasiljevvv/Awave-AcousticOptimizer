@@ -153,6 +153,18 @@ def optimize_a10d_pair(
 
     reference = trim_response(measurements[reference_emitter_index].response)
     target = trim_response(measurements[target_emitter_index].response)
+    effective_phase_model = None
+    if phase_rotation_model is not None:
+        original_grid = measurements[reference_emitter_index].response.frequency_hz
+        if not np.array_equal(original_grid, phase_rotation_model.frequency_hz):
+            raise ValueError("Phase Rotation model must match the original measurement frequency grid")
+        effective_phase_model = PhaseRotationTransferModel(
+            frequency_hz=reference.frequency_hz,
+            angles_deg=phase_rotation_model.angles_deg,
+            transfer=phase_rotation_model.transfer[:, common_mask],
+            validated=phase_rotation_model.validated,
+            provenance=phase_rotation_model.provenance,
+        )
 
     raw = np.asarray(delay_corrections_ms)
     if raw.dtype.kind not in "iuf":
@@ -182,7 +194,7 @@ def optimize_a10d_pair(
         target,
         delay_candidates_ms=feasible,
         dsp_profile=AWAVE_A10D_PROFILE,
-        phase_rotation_model=phase_rotation_model,
+        phase_rotation_model=effective_phase_model,
         measurement_phase_rotation_deg=0,
         crossover_priority_hz=crossover_priority_hz,
         crossover_priority_multiplier=float(crossover_priority_multiplier),
