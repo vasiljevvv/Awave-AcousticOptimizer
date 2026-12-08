@@ -187,12 +187,15 @@ def analyze_delay_robustness(
             "positive phase-noise levels must remain finite and non-zero "
             "when converted to radians"
         )
+    minimum_resolvable_sigma = 4.0 * np.finfo(np.float64).eps
     if any(
-        float(level) > 0.0 and sigma_radians_by_level[float(level)] == 0.0
+        float(level) > 0.0
+        and sigma_radians_by_level[float(level)] < minimum_resolvable_sigma
         for level in levels
     ):
         raise ValueError(
-            "positive phase-noise level is too small to represent in radians"
+            "positive phase-noise level is below the resolvable float64 "
+            "phase-rotation scale"
         )
 
     objective = {
