@@ -93,8 +93,8 @@ def scale_complex_arrays(
     if not items:
         raise ValueError(f"{label} must contain at least one array")
     shape = items[0].shape
-    if len(shape) != 1 or any(item.shape != shape for item in items):
-        raise ValueError(f"{label} arrays must be one-dimensional and share a grid")
+    if len(shape) != 1 or shape[0] == 0 or any(item.shape != shape for item in items):
+        raise ValueError(f"{label} arrays must be non-empty one-dimensional arrays sharing a grid")
     if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
            for item in items):
         raise ValueError(f"{label} arrays must contain only finite values")
