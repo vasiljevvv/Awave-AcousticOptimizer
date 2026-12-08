@@ -416,7 +416,6 @@ def optimize_front_joint(
                     ap_setting = setting
                     best_ap_preference = preference
         if ap_setting is not None:
-            ap_score = best_ap_score
             explanation += (
                 f" Exploratory All-Pass on emitter {ap_emitter} raises the mathematical "
                 f"front score to {ap_score:.4f}; protected pair scores remain within the configured tolerance of their baseline floors. "
