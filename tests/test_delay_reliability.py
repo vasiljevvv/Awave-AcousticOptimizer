@@ -656,7 +656,7 @@ def test_integrated_pair_reliability_reuses_pair_crossover_objective():
     )
     assessment = analyze_pair_delay_reliability(
         pair, frequency, reference.complex_response, target.complex_response,
-        candidates, phase_noise_rms_levels_deg=(0.0,), trials_per_level=10, seed=4,
+        candidates, phase_noise_rms_levels_deg=(0.0, 0.25), trials_per_level=10, seed=4,
     )
     assert assessment.status == "supported"
     assert assessment.candidate_delay_ms == pytest.approx(pair.delay_correction_ms)
