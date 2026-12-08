@@ -74,6 +74,41 @@ def test_front_joint_optimizer_improves_group_and_keeps_right_cdt_fixed():
     assert set(result.measured_junctions) == {CrossoverPair(2, 0), CrossoverPair(3, 1)}
 
 
+def test_front_joint_accepts_numpy_real_objective_scalars():
+    _, measurements, crossovers, states, candidates = front_fixture()
+    result = optimize_front_joint(
+        measurements=measurements,
+        baseline_states=states,
+        candidate_states=candidates,
+        crossovers=crossovers,
+        minimum_score_improvement=np.float32(0.005),
+        pair_floor_tolerance=np.float64(0.0),
+        crossover_multiplier=np.float32(8.0),
+    )
+    assert np.isfinite(result.baseline_group_score)
+
+
+@pytest.mark.parametrize("field", [
+    "minimum_score_improvement", "pair_floor_tolerance", "crossover_multiplier"
+])
+def test_front_joint_rejects_boolean_objective_scalars(field):
+    _, measurements, crossovers, states, candidates = front_fixture()
+    kwargs = {
+        "minimum_score_improvement": 0.005,
+        "pair_floor_tolerance": 0.0,
+        "crossover_multiplier": 8.0,
+    }
+    kwargs[field] = True
+    with pytest.raises(ValueError, match="finite non-negative real"):
+        optimize_front_joint(
+            measurements=measurements,
+            baseline_states=states,
+            candidate_states=candidates,
+            crossovers=crossovers,
+            **kwargs,
+        )
+
+
 def test_front_joint_optimizer_does_not_recommend_noop_at_zero_threshold():
     _, measurements, crossovers, states, candidates = front_fixture()
     result = optimize_front_joint(
