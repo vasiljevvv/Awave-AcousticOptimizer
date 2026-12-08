@@ -413,7 +413,11 @@ def assess_delay_reliability(
             if noise_width > resolution * policy.max_noise_interval_resolution_factor:
                 cautions.append("Delay distribution broadens beyond the configured resolution tolerance under phase noise")
             refinement_delta = abs(refinement_raw)
-            if abs((refined_delay - baseline) - refinement_raw) > 1e-9:
+            refinement_difference = (refined_delay - baseline) - refinement_raw
+            refinement_roundoff = 8.0 * max(
+                math.ulp(refined_delay), math.ulp(baseline), math.ulp(refinement_raw)
+            )
+            if abs(refinement_difference) > refinement_roundoff:
                 blockers.append("Delay-grid refinement delta is inconsistent with its reported optima")
             elif refinement_delta > step * policy.max_grid_refinement_step_factor:
                 cautions.append("Recommendation moves materially when the Delay candidate grid is refined")
