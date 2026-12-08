@@ -385,7 +385,7 @@ def test_schema_v1_migration_marks_existing_acceptance_provenance_unverified():
     assert migrated["stage_records"][0]["provenance_status"] == "legacy_unverified"
 
 
-def test_schema_v2_rejects_missing_or_tampered_acceptance_fingerprints():
+def test_schema_v3_rejects_missing_or_tampered_acceptance_fingerprints():
     engine = make_engine()
     attach_cdt(engine)
     engine.accept_stage(
@@ -673,3 +673,16 @@ def test_project_json_load_rejects_malformed_fingerprint_pairs(fingerprints):
     data["stage_records"][0]["evidence_fingerprints"] = fingerprints
     with pytest.raises(ValueError, match="fingerprint"):
         ProjectEngine.from_json(json.dumps(data))
+
+
+@pytest.mark.parametrize("fingerprints", [((0,),), ((0, "0" * 64, "extra"),), (None,), "invalid"])
+def test_stage_acceptance_rejects_malformed_fingerprint_entries(fingerprints):
+    with pytest.raises(ValueError, match="evidence_fingerprints"):
+        StageAcceptance(
+            "cdt_pair",
+            make_states(),
+            make_states(),
+            ("left", "right"),
+            "accepted",
+            evidence_fingerprints=fingerprints,
+        )
