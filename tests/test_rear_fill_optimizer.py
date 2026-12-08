@@ -293,3 +293,12 @@ def test_rear_front_level_metric_is_invariant_to_frequency_bin_density():
     ))) / np.sum(weights)
     expected_db = 10.0 * np.log10(expected_rear / expected_front)
     assert dense_metrics.rear_to_front_level_db == pytest.approx(expected_db, abs=1e-10)
+
+
+def test_rear_fill_metrics_handles_finite_components_with_overflowing_hypot():
+    frequency = np.geomspace(80.0, 12000.0, 9)
+    large = np.full(9, complex(1.7e308, 1.7e308))
+    responses = {index: large for index in range(7)}
+    metrics = _rear_fill_metrics(responses, frequency)
+    assert np.isfinite(metrics.rear_to_front_level_db)
+    assert metrics.rear_to_front_level_db == pytest.approx(10.0 * np.log10(2.0 / 5.0))
