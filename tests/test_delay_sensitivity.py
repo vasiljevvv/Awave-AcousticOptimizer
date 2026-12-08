@@ -122,6 +122,24 @@ def test_band_sensitivity_rejects_non_real_frequency_or_delay_arrays(frequency, 
         analyze_delay_band_sensitivity(frequency, reference, target, delays)
 
 
+@pytest.mark.parametrize("field", ["frequency", "delays", "reference", "target"])
+def test_band_sensitivity_rejects_mixed_boolean_numeric_arrays(field):
+    frequency = np.geomspace(80.0, 16000.0, 9)
+    reference = np.ones(9, dtype=complex)
+    target = np.ones(9, dtype=complex)
+    delays = np.array([0.0, 1.0])
+    if field == "frequency":
+        frequency = [True, *frequency[1:]]
+    elif field == "delays":
+        delays = [False, 1.0]
+    elif field == "reference":
+        reference = [True, *reference[1:]]
+    else:
+        target = [True, *target[1:]]
+    with pytest.raises(ValueError, match="real numeric"):
+        analyze_delay_band_sensitivity(frequency, reference, target, delays)
+
+
 def test_log_frequency_weights_preserve_narrow_representable_spacing():
     from awave_acoustic_optimizer.delay_sensitivity import _log_trapezoid_weights
 
