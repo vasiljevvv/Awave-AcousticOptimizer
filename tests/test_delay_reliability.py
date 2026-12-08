@@ -213,3 +213,51 @@ def test_alias_search_span_policy_is_configurable_and_bounded():
         policy=DelayReliabilityPolicy(maximum_search_span_alias_fraction=0.5),
     )
     assert result.status == "insufficient_evidence"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("full_band_delay_ms", float("nan")),
+    ("low_band_delay_ms", float("inf")),
+    ("spread_ms", -0.1),
+    ("band_edges_hz", (1500.0, 300.0)),
+])
+def test_invalid_band_sensitivity_metadata_fails_closed(field, value):
+    pair, band, robust = _evidence()
+    changes = {field: value}
+    band = DelayBandSensitivity(**{**band.__dict__, **changes})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("sensitivity result is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("changes", [
+    {"baseline_delay_ms": float("nan")},
+    {"refined_grid_delay_ms": float("inf")},
+    {"grid_refinement_delta_ms": 0.25},
+])
+def test_inconsistent_or_nonfinite_robustness_metadata_fails_closed(changes):
+    pair, band, robust = _evidence()
+    robust = DelayRobustnessResult(**{**robust.__dict__, **changes})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any(
+        "robustness result is invalid" in reason
+        or "refinement delta is inconsistent" in reason
+        for reason in result.reasons
+    )
+
+
+@pytest.mark.parametrize("changes", [
+    {"phase_noise_rms_deg": float("nan")},
+    {"percentile_05_delay_ms": 1.0},
+    {"unique_delay_fraction": 1.2},
+])
+def test_invalid_phase_noise_trial_metadata_fails_closed(changes):
+    pair, band, robust = _evidence()
+    trial = DelayNoiseLevelResult(**{**robust.noise_results[0].__dict__, **changes})
+    robust = DelayRobustnessResult(**{
+        **robust.__dict__, "noise_results": (trial,),
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("robustness result is invalid" in reason for reason in result.reasons)
