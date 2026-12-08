@@ -122,3 +122,21 @@ def test_rbj_design_accepts_numpy_real_scalar_parameters():
         coefficients.b0, coefficients.b1, coefficients.b2,
         coefficients.a1, coefficients.a2,
     ]))
+
+
+
+def test_second_order_all_pass_tiny_positive_q_uses_finite_limit_coefficients():
+    setting = A10DAllPassSetting(2, 1000.0, 1e-320)
+    frequency = np.array([100.0, 1000.0, 10000.0])
+    response = evaluate_a10d_all_pass(frequency, setting, 48000.0)
+
+    assert np.all(np.isfinite(response.real))
+    assert np.all(np.isfinite(response.imag))
+    assert np.abs(response) == pytest.approx(np.ones_like(frequency), abs=1e-12)
+    assert response == pytest.approx(-np.ones_like(response), abs=1e-12)
+
+
+def test_second_order_all_pass_rejects_unresolvable_high_q_singularity():
+    setting = A10DAllPassSetting(2, 1000.0, 1e308)
+    with pytest.raises(ValueError, match="singular or not numerically representable"):
+        evaluate_a10d_all_pass(np.array([1000.0]), setting, 48000.0)
