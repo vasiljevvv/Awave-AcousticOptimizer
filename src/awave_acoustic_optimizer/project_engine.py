@@ -555,8 +555,16 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
         label="project root",
     )
     version = data.get("schema_version")
-    if version != PROJECT_SCHEMA_VERSION:
+    if type(version) is not int or version != PROJECT_SCHEMA_VERSION:
         raise ValueError(f"unsupported project schema version: {version}")
+    completed_stage_ids = data["completed_stage_ids"]
+    if not isinstance(completed_stage_ids, list):
+        raise ValueError("completed_stage_ids must be a JSON array")
+    if any(not isinstance(stage_id, str) or not stage_id.strip()
+           for stage_id in completed_stage_ids):
+        raise ValueError("completed_stage_ids must contain only non-empty strings")
+    if len(set(completed_stage_ids)) != len(completed_stage_ids):
+        raise ValueError("completed_stage_ids must not contain duplicates")
     for item in data.get("measurement_sets", []):
         _require_object_keys(
             item,
@@ -609,7 +617,7 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
         initial_states=tuple(_state_from_dict(item) for item in data["initial_states"]),
         current_states=tuple(_state_from_dict(item) for item in data["current_states"]),
         crossovers=_crossover_from_dict(data["crossovers"]),
-        progress=AlignmentProgress(frozenset(data.get("completed_stage_ids", []))),
+        progress=AlignmentProgress(frozenset(completed_stage_ids)),
         measurement_sets=measurement_sets,
         stage_records=records,
         schema_version=version,
