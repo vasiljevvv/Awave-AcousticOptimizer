@@ -217,13 +217,36 @@ def _delay_peak_topology(
 
 
 def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
-    """Trapezoidal integration weights in log2-frequency."""
-    x = np.log2(frequency_hz)
-    weights = np.empty_like(x)
-    weights[0] = 0.5 * (x[1] - x[0])
-    weights[-1] = 0.5 * (x[-1] - x[-2])
-    if len(x) > 2:
-        weights[1:-1] = 0.5 * (x[2:] - x[:-2])
+    """Trapezoidal integration weights in log2-frequency.
+
+    Compute adjacent log intervals with log1p(relative_delta), preserving
+    narrow frequency spacing that can disappear when subtracting two rounded
+    log2 values. Fall back to log differences only when the relative ratio
+    itself is outside float64 range.
+    """
+    f = np.asarray(frequency_hz, dtype=np.float64)
+    if (f.ndim != 1 or len(f) < 2 or not np.all(np.isfinite(f))
+            or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
+        raise ValueError("log-frequency grid must be finite, positive and increasing")
+    delta = np.diff(f)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        relative = delta / f[:-1]
+    intervals = np.empty_like(delta)
+    finite_relative = np.isfinite(relative)
+    intervals[finite_relative] = np.log1p(relative[finite_relative]) / math.log(2.0)
+    if np.any(~finite_relative):
+        intervals[~finite_relative] = (
+            np.log2(f[1:][~finite_relative]) - np.log2(f[:-1][~finite_relative])
+        )
+    if not np.all(np.isfinite(intervals)) or np.any(intervals <= 0.0):
+        raise ValueError("log-frequency intervals are not numerically resolvable")
+    weights = np.empty_like(f)
+    weights[0] = 0.5 * intervals[0]
+    weights[-1] = 0.5 * intervals[-1]
+    if len(f) > 2:
+        weights[1:-1] = 0.5 * (intervals[:-1] + intervals[1:])
+    if not np.all(np.isfinite(weights)) or np.any(weights <= 0.0):
+        raise ValueError("log-frequency quadrature weights are not representable")
     return weights
 
 
