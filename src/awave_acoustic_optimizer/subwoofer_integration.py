@@ -230,7 +230,10 @@ def optimize_subwoofer_integration(
             best_pair_scores = pair_scores
 
     improvement = best_score - baseline_score
-    recommendation_ready = improvement >= minimum_score_improvement
+    recommendation_ready = (
+        best_state != baseline_sub_state
+        and improvement >= minimum_score_improvement
+    )
     if recommendation_ready:
         explanation = (
             f"Front+sub integration score improves by {improvement:.4f}; "
