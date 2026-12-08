@@ -241,6 +241,31 @@ def test_stage_acceptance_rejects_changed_measurement_metadata_with_same_ids(fie
             result_summary="candidate calculated before acquisition metadata changed",
         )
 
+
+
+def test_stage_acceptance_rejects_changed_validation_policy_with_same_measurement_ids():
+    engine = make_engine()
+    attach_cdt(engine)
+    original_fingerprints = engine.measurement_fingerprint("cdt_pair")
+    active = {
+        item.emitter_index: item
+        for item in engine.snapshot.measurement_sets[0].measurements
+    }
+    engine.attach_measurements(
+        "cdt_pair",
+        active,
+        validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.02),
+    )
+    with pytest.raises(ValueError, match="source measurement evidence fingerprints"):
+        engine.accept_stage(
+            "cdt_pair",
+            {0: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids=("measurement-0", "measurement-1"),
+            source_measurement_fingerprints=original_fingerprints,
+            user_confirmed=True,
+            result_summary="candidate calculated under a different validation policy",
+        )
+
 def test_acceptance_rejects_wrong_adjustable_set_and_duplicate_stage():
     engine = make_engine()
     attach_cdt(engine)
