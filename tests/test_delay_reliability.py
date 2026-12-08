@@ -429,6 +429,41 @@ def test_noise_percentiles_must_stay_inside_tested_delay_grid(changes):
     assert any("robustness result is invalid" in reason for reason in result.reasons)
 
 
+@pytest.mark.parametrize("changes", [
+    {"percentile_05_delay_ms": 0.123},
+    {"median_delay_ms": 0.123},
+    {"percentile_95_delay_ms": 0.123},
+])
+def test_phase_noise_quantiles_must_be_attainable_from_delay_grid(changes):
+    pair, band, robust = _evidence()
+    trial = DelayNoiseLevelResult(**{**robust.noise_results[0].__dict__, **changes})
+    robust = DelayRobustnessResult(**{
+        **robust.__dict__, "noise_results": (trial,),
+    })
+
+    result = _assess((pair, band, robust))
+
+    assert result.status == "insufficient_evidence"
+    assert any("Phase-noise robustness result is invalid" in reason
+               for reason in result.reasons)
+
+
+def test_phase_noise_quantiles_accept_numpy_linear_interpolation_of_grid_samples():
+    pair, band, robust = _evidence()
+    trial = DelayNoiseLevelResult(
+        2.0, 0.125, 0.0125, 0.2375, 0.29,
+    )
+    robust = DelayRobustnessResult(
+        robust.baseline_delay_ms, robust.refined_grid_delay_ms,
+        robust.grid_refinement_delta_ms, 100, robust.seed, (trial,),
+    )
+
+    result = _assess((pair, band, robust))
+
+    assert result.status == "supported"
+    assert result.diagnostics_complete
+
+
 def test_duplicate_phase_noise_levels_are_rejected():
     pair, band, robust = _evidence()
     trial = robust.noise_results[0]
