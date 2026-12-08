@@ -117,3 +117,27 @@ def test_mapping_key_validator_requires_a_mapping_and_accepts_python_ints():
     require_python_int_mapping_keys({0: "left", 1: "right"}, "emitter mapping")
     with pytest.raises(TypeError, match="must be a mapping"):
         require_python_int_mapping_keys([(0, "left")], "emitter mapping")
+
+
+@pytest.mark.parametrize("values", [
+    iter([1, 2]),
+    "candidate",
+    b"candidate",
+    (),
+    [],
+])
+def test_nonempty_sequence_snapshot_rejects_non_sequences_and_empty_inputs(values):
+    from awave_acoustic_optimizer.numeric import snapshot_nonempty_sequence
+
+    with pytest.raises((TypeError, ValueError)):
+        snapshot_nonempty_sequence(values, "candidates")
+
+
+def test_nonempty_sequence_snapshot_returns_independent_tuple():
+    from awave_acoustic_optimizer.numeric import snapshot_nonempty_sequence
+
+    values = [1, 2]
+    snapshot = snapshot_nonempty_sequence(values, "candidates")
+    values.append(3)
+    assert snapshot == (1, 2)
+    assert isinstance(snapshot, tuple)
