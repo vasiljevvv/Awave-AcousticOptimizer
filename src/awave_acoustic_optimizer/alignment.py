@@ -28,16 +28,21 @@ class PhaseRotationTransferModel:
     def __post_init__(self) -> None:
         f = np.asarray(self.frequency_hz, dtype=np.float64).copy()
         h = np.asarray(self.transfer, dtype=np.complex128).copy()
+        angles = tuple(self.angles_deg)
+        if type(self.validated) is not bool:
+            raise TypeError("validated must be a boolean")
+        if not isinstance(self.provenance, str):
+            raise TypeError("provenance must be a string")
         if f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f)):
             raise ValueError("Phase Rotation model needs a finite frequency grid")
         if np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0):
             raise ValueError("Phase Rotation model frequency grid must be positive and increasing")
-        if (not self.angles_deg or 0 not in self.angles_deg
+        if (not angles or 0 not in angles
                 or any(type(a) is not int or not 0 <= a <= 360 or a % 6
-                       for a in self.angles_deg)
-                or len(set(self.angles_deg)) != len(self.angles_deg)):
+                       for a in angles)
+                or len(set(angles)) != len(angles)):
             raise ValueError("Phase Rotation model angles must include unique 6-degree settings and 0")
-        if h.shape != (len(self.angles_deg), len(f)):
+        if h.shape != (len(angles), len(f)):
             raise ValueError("transfer matrix shape must be (angle_count, frequency_count)")
         if not np.all(np.isfinite(h.real)) or not np.all(np.isfinite(h.imag)):
             raise ValueError("Phase Rotation transfer values must be finite")
@@ -46,6 +51,7 @@ class PhaseRotationTransferModel:
         f.setflags(write=False)
         h.setflags(write=False)
         object.__setattr__(self, "frequency_hz", f)
+        object.__setattr__(self, "angles_deg", angles)
         object.__setattr__(self, "transfer", h)
 
     def relative_response(self, angle_deg: int) -> np.ndarray:
