@@ -37,10 +37,18 @@ def _validate_inputs(
     target_complex: np.ndarray,
     delay_candidates_ms: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    f = np.asarray(frequency_hz, dtype=np.float64)
-    a = np.asarray(reference_complex, dtype=np.complex128)
-    b = np.asarray(target_complex, dtype=np.complex128)
-    delays = np.asarray(delay_candidates_ms, dtype=np.float64)
+    raw_f = np.asarray(frequency_hz)
+    raw_a = np.asarray(reference_complex)
+    raw_b = np.asarray(target_complex)
+    raw_delays = np.asarray(delay_candidates_ms)
+    if raw_f.dtype.kind not in "iuf" or raw_delays.dtype.kind not in "iuf":
+        raise ValueError("frequency and Delay grids must contain real numeric values")
+    if raw_a.dtype.kind not in "iufc" or raw_b.dtype.kind not in "iufc":
+        raise ValueError("complex FRFs must contain numeric values")
+    f = np.asarray(raw_f, dtype=np.float64)
+    a = np.asarray(raw_a, dtype=np.complex128)
+    b = np.asarray(raw_b, dtype=np.complex128)
+    delays = np.asarray(raw_delays, dtype=np.float64)
     if (f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f))
             or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
         raise ValueError("frequency grid must be finite, positive, increasing and contain at least 3 bins")
