@@ -6,7 +6,7 @@ import hashlib
 
 import numpy as np
 
-from .numeric import finite_real_float
+from .numeric import finite_real_float, scale_complex_arrays
 from .alignment import crossover_weighted_log_frequency_weights, delay_phase_transfer
 
 
@@ -75,11 +75,11 @@ def _best_delay(
     weights = crossover_weighted_log_frequency_weights(
         f, anchors, multiplier=float(crossover_priority_multiplier)
     )
-    scale = float(max(np.max(np.abs(a)), np.max(np.abs(b))))
-    if not np.isfinite(scale) or scale <= 0.0:
+    scale, (normalized_a, normalized_b) = scale_complex_arrays(
+        (a, b), "Delay robustness responses"
+    )
+    if scale <= 0.0:
         raise ValueError("FRFs have no usable energy")
-    normalized_a = a / scale
-    normalized_b = b / scale
     denominator = float(np.sum(
         weights * (np.abs(normalized_a) + np.abs(normalized_b)) ** 2
     ))
