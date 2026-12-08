@@ -12,6 +12,7 @@ from .alignment import (
     _log_frequency_weights,
     crossover_weighted_log_frequency_weights,
     delay_phase_transfer,
+    apply_phase_rotation_transfer,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .models import (
@@ -238,7 +239,7 @@ def optimize_front_joint(
         if state.polarity_deg != baseline.polarity_deg:
             response = -response
         if state.phase_rotation_deg != 0:
-            response = response * models[index].relative_response(state.phase_rotation_deg)
+            response = apply_phase_rotation_transfer(response, models[index], state.phase_rotation_deg)
         adjusted_cache[key] = response
         return response
 
