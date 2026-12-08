@@ -115,6 +115,10 @@ def validate_phase_rotation_hardware(
         raise TypeError("both inputs must be PhaseRotationValidationRun instances")
     if first_run.run_id == repeat_run.run_id:
         raise ValueError("validation requires two distinct acquisition runs")
+    if set(first_run.measurement_ids).intersection(repeat_run.measurement_ids):
+        raise ValueError(
+            "independent validation runs must use disjoint REW measurement IDs"
+        )
     if first_run.emitter_index != repeat_run.emitter_index:
         raise ValueError("both runs must measure the same physical emitter")
     if first_run.sample_rate_hz != repeat_run.sample_rate_hz:
