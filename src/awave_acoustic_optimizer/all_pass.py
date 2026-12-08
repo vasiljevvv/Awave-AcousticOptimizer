@@ -34,6 +34,8 @@ class A10DAllPassSetting:
         if self.order == 1 and self.q is not None:
             raise ValueError("first-order All-Pass does not have a Q parameter")
         if self.order == 2:
+            if self.q is None:
+                raise ValueError("second-order All-Pass requires finite positive Q")
             q = finite_real_float(self.q, "All-Pass Q")
             if q <= 0:
                 raise ValueError("second-order All-Pass requires finite positive Q")
