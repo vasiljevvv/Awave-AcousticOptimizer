@@ -185,3 +185,27 @@ def test_subwoofer_all_pass_is_opt_in_and_never_hardware_ready():
     assert not result.recommendation_ready
     assert "All-Pass fallback was checked" in result.explanation
 
+
+
+def test_subwoofer_equal_score_candidates_use_baseline_nearest_state_not_input_order():
+    f, measurements, crossovers, states, _ = sub_fixture(
+        phases={0: np.zeros(121), 1: np.zeros(121), 2: np.zeros(121),
+                3: np.zeros(121), 6: np.full(121, 180.0)}
+    )
+    angles = tuple(range(0, 361, 6))
+    flat_model = PhaseRotationTransferModel(
+        f, angles, np.ones((len(angles), len(f)), dtype=complex),
+        validated=True, provenance="flat synthetic tie-break fixture",
+    )
+    baseline = states[6]
+    farther = A10DEmitterState(0.0, 180, 6)
+    nearer = A10DEmitterState(0.0, 180, 0)
+    results = []
+    for order in ((baseline, farther, nearer), (baseline, nearer, farther)):
+        results.append(optimize_subwoofer_integration(
+            measurements=measurements, baseline_states=states,
+            candidate_states=order, crossovers=crossovers,
+            phase_rotation_model=flat_model,
+        ))
+    assert results[0].proposed_states[6] == nearer
+    assert results[1].proposed_states[6] == nearer
