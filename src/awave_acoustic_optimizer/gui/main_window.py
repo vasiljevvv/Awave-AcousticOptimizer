@@ -50,6 +50,11 @@ from ..reporting import build_project_report, render_markdown_report, save_repor
 from ..rew_import import load_rew_text
 from ..rew_api import RewApiClient
 from ..phase_identification import RotationMeasurement, identify_phase_rotation
+from ..phase_rotation_reporting import (
+    build_phase_rotation_report_payload,
+    render_phase_rotation_json,
+    render_phase_rotation_markdown,
+)
 from ..validation import MeasurementEvidence
 from ..workflow import STAGED_ALIGNMENT_PLAN, get_stage
 
@@ -151,6 +156,7 @@ class MainWindow(QMainWindow):
         self.rew_api_client = RewApiClient()
         self.rotation_drafts: dict[int, tuple[object, float | None, object]] = {}
         self.rotation_report = None
+        self.rotation_report_payload = None
         self.drafts: dict[str, dict[int, object]] = {}
         self.draft_metadata: dict[str, dict[int, dict[str, object]]] = {}
         self.latest_pair_decision = None
@@ -613,6 +619,21 @@ class MainWindow(QMainWindow):
             "Импортируйте пять измерений 0°, 90°, 180°, 270° и 360° из открытого REW."
         )
         layout.addWidget(self.rotation_result_view, 1)
+        export_row = QHBoxLayout()
+        self.rotation_export_json_button = QPushButton("Экспорт JSON")
+        self.rotation_export_json_button.setEnabled(False)
+        self.rotation_export_json_button.clicked.connect(
+            lambda: self._export_phase_rotation_report("json")
+        )
+        self.rotation_export_markdown_button = QPushButton("Экспорт Markdown")
+        self.rotation_export_markdown_button.setEnabled(False)
+        self.rotation_export_markdown_button.clicked.connect(
+            lambda: self._export_phase_rotation_report("markdown")
+        )
+        export_row.addStretch(1)
+        export_row.addWidget(self.rotation_export_json_button)
+        export_row.addWidget(self.rotation_export_markdown_button)
+        layout.addLayout(export_row)
         return page
 
     def _build_report_page(self) -> QWidget:
@@ -888,6 +909,9 @@ class MainWindow(QMainWindow):
             f"{summary.title} [{summary.uuid}]"
         ))
         self.rotation_report = None
+        self.rotation_report_payload = None
+        self.rotation_export_json_button.setEnabled(False)
+        self.rotation_export_markdown_button.setEnabled(False)
         self.rotation_result_view.setMarkdown(
             f"Измерение {angle_deg}° импортировано: **{summary.title}**. "
             "После загрузки всех пяти углов запустите идентификацию."
@@ -974,6 +998,20 @@ class MainWindow(QMainWindow):
             return
 
         self.rotation_report = report
+        sources = {
+            angle: self.rotation_drafts[angle][2]
+            for angle in required_angles
+        }
+        self.rotation_report_payload = build_phase_rotation_report_payload(
+            report,
+            emitter_index=emitter_index,
+            emitter_name=EMITTER_NAMES[emitter_index],
+            sample_rate_hz=sample_rates[0],
+            magnitude_tolerance_db=tolerance,
+            measurement_sources=sources,
+        )
+        self.rotation_export_json_button.setEnabled(True)
+        self.rotation_export_markdown_button.setEnabled(True)
         lines = [
             "### Предварительная идентификация — не аппаратная валидация",
             f"- Измеренные углы: {', '.join(f'{angle}°' for angle in report.measured_angles_deg)}",
@@ -1012,6 +1050,32 @@ class MainWindow(QMainWindow):
             "Идентификация завершена: только предварительный отчёт, Phase Rotation не разблокирован.",
             9000,
         )
+
+    def _export_phase_rotation_report(self, format_name: str) -> None:
+        if self.rotation_report_payload is None:
+            return
+        if format_name == "json":
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Сохранить отчёт Phase Rotation", "phase-rotation-report.json",
+                "JSON report (*.json)",
+            )
+            renderer = render_phase_rotation_json
+        elif format_name == "markdown":
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Сохранить отчёт Phase Rotation", "phase-rotation-report.md",
+                "Markdown report (*.md)",
+            )
+            renderer = render_phase_rotation_markdown
+        else:
+            return
+        if not path:
+            return
+        try:
+            Path(path).write_text(renderer(self.rotation_report_payload), encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.warning(self, "Экспорт отчёта", str(exc))
+            return
+        self.statusBar().showMessage(f"Отчёт Phase Rotation сохранён: {path}", 7000)
 
     def _plot_response(self, response) -> None:
         self.magnitude_plot.clear()
