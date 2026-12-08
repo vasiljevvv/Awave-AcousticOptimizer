@@ -53,6 +53,20 @@ def test_invalid_all_pass_section_is_rejected(section):
         AllPassSection(**section)
 
 
+@pytest.mark.parametrize("function,args,expected", [
+    (first_order_all_pass, (np.array([1e-308]), 1e308), 1.0 + 0.0j),
+    (first_order_all_pass, (np.array([1e308]), 1e-308), -1.0 + 0.0j),
+    (second_order_all_pass, (np.array([1e-308]), 1e308, 0.707), 1.0 + 0.0j),
+    (second_order_all_pass, (np.array([1e308]), 1e-308, 0.707), -1.0 + 0.0j),
+])
+def test_all_pass_models_remain_finite_at_extreme_frequency_ratios(function, args, expected):
+    result = function(*args)
+    assert np.all(np.isfinite(result.real))
+    assert np.all(np.isfinite(result.imag))
+    assert result[0] == pytest.approx(expected, abs=1e-12)
+    assert abs(result[0]) == pytest.approx(1.0, abs=1e-12)
+
+
 def test_invalid_frequency_grid_is_rejected():
     with pytest.raises(ValueError, match="frequency grid"):
         first_order_all_pass(np.array([100.0, 90.0]), 1000.0)
