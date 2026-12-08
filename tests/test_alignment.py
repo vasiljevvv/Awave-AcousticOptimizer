@@ -739,3 +739,22 @@ def test_delay_phase_transfer_rejects_exact_float64_fractional_cycle_boundary():
     delay_ms = (2.0 ** 52) * 1000.0
     with pytest.raises(ValueError, match="unresolvable float64 phase advance"):
         delay_phase_transfer(np.array([1.0, 2.0, 3.0]), delay_ms)
+
+
+
+def test_validated_phase_rotation_model_requires_nonempty_provenance():
+    f = np.array([100.0, 200.0, 400.0])
+    transfer = np.ones((2, len(f)), dtype=complex)
+    for provenance in ("", "   ", "\t\n"):
+        with pytest.raises(ValueError, match="non-empty provenance"):
+            PhaseRotationTransferModel(
+                f, (0, 6), transfer, validated=True, provenance=provenance,
+            )
+
+
+def test_unvalidated_phase_rotation_model_may_have_empty_provenance():
+    f = np.array([100.0, 200.0, 400.0])
+    transfer = np.ones((2, len(f)), dtype=complex)
+    model = PhaseRotationTransferModel(f, (0, 6), transfer)
+    assert not model.validated
+    assert model.provenance == ""
