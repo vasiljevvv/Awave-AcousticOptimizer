@@ -414,8 +414,8 @@ def _frequency_support_diagnostics(
         )
     median_log_step = _stable_positive_median(log_steps)
     maximum_log_gap = float(np.max(log_steps))
-    # Subtract logarithms instead of dividing endpoints: f[-1] / f[0] can overflow
-    # even when both frequencies are finite and their octave span is representable.
+    # Sum adjacent log2 intervals rather than subtracting rounded endpoint logs;
+    # this preserves octave span when the endpoints are neighboring float64 bins.
     span_octaves = float(math.fsum(float(value) for value in log_steps))
     bins_per_octave = float((len(f) - 1) / span_octaves)
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):

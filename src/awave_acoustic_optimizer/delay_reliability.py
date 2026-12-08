@@ -292,13 +292,15 @@ def assess_delay_reliability(
         blockers.append("Frequency-support diagnostics are missing, invalid or internally inconsistent")
         span_octaves = bins_per_octave = gap_ratio = None
     else:
-        span_octaves, bins_per_octave, gap_ratio, median_step_hz, maximum_gap_hz, median_log_step_octaves, maximum_log_gap_octaves = support_values
+        (span_octaves, bins_per_octave, gap_ratio, median_step_hz,
+         maximum_gap_hz, median_log_step_octaves,
+         maximum_log_gap_octaves) = support_values
         if support_values[0] < policy.minimum_frequency_span_octaves:
             blockers.append("Measured frequency span is too narrow for the configured Delay policy")
         if support_values[1] < policy.minimum_bins_per_octave:
             blockers.append("Frequency sampling is too sparse per octave for the configured Delay policy")
         if support_values[2] > policy.maximum_gap_to_median_ratio:
-            blockers.append("A frequency gap is too large relative to the median frequency step")
+            blockers.append("A log-frequency gap is too large relative to the median log-frequency step")
     if resolution / step > policy.maximum_resolution_to_delay_step_ratio:
         blockers.append("Frequency bandwidth cannot resolve Delay changes at the supplied candidate-grid spacing")
     raw_alias_period = pair_result.delay_alias_period_ms
