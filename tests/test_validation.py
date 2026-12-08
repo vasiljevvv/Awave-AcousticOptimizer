@@ -46,6 +46,8 @@ def test_valid_measurement_set_reports_common_band_and_drift():
     assert np.all(report.common_valid_mask)
     assert not report.common_valid_mask.flags.writeable
     assert not report.errors
+    assert report.quality_status == "qualified"
+    report.require_warning_free()
 
 
 def test_missing_emitter_and_phase_are_hard_errors():
@@ -220,3 +222,33 @@ def test_sessions_reject_grid_emitter_and_measurement_id_mismatches():
 def test_session_comparison_rejects_malformed_mapping_entries():
     with pytest.raises(ValueError, match="does not match emitter key"):
         compare_measurement_sessions({0: evidence(1)}, {0: evidence(0)})
+
+
+def test_quality_status_distinguishes_blocked_and_warning_qualified_measurements():
+    warning_report = validate_measurement_set(
+        {0: evidence(0, clipped=None), 1: evidence(1, clipped=None)},
+        required_emitters=(0, 1),
+    )
+    assert warning_report.valid
+    assert warning_report.quality_status == "qualified_with_warnings"
+    with pytest.raises(ValueError, match="not warning-free"):
+        warning_report.require_warning_free()
+
+    blocked_report = validate_measurement_set(
+        {0: evidence(0, phase=False), 1: evidence(1)},
+        required_emitters=(0, 1),
+    )
+    assert not blocked_report.valid
+    assert blocked_report.quality_status == "blocked"
+
+
+def test_session_quality_status_exposes_comparability_warning():
+    reference = {0: evidence(0)}
+    candidate = {0: MeasurementEvidence(
+        0, "session-b-0", evidence(0).response, "ref-A", 48000
+    )}
+    report = compare_measurement_sessions(reference, candidate)
+    assert report.comparable
+    assert report.quality_status == "qualified_with_warnings"
+    with pytest.raises(ValueError, match="not warning-free"):
+        report.require_warning_free()
