@@ -70,10 +70,10 @@ def test_band_sensitivity_is_invariant_to_extreme_common_frf_scale(scale):
 
 
 def test_band_sensitivity_rejects_unresolvable_delay_phase_advance():
-    frequency = np.geomspace(1e15, 2e15,  nine := 9)
-    reference = np.ones(nine, dtype=complex)
-    target = np.ones(nine, dtype=complex)
-    with pytest.raises(ValueError, match="phase advance"):
+    frequency = np.geomspace(1e15, 2e15, 9)
+    reference = np.ones(9, dtype=complex)
+    target = np.ones(9, dtype=complex)
+    with pytest.raises(ValueError, match="unresolvable float64 phase advance"):
         analyze_delay_band_sensitivity(
             frequency, reference, target, np.array([0.0, 10000.0])
         )
