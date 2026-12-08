@@ -115,6 +115,7 @@ class PairAlignmentResult:
     maximum_frequency_gap_hz: float | None = None
     maximum_gap_to_median_ratio: float | None = None
     bins_per_octave: float | None = None
+    crossover_priority_multiplier: float = 8.0
 
 
 def _delay_frequency_diagnostics(
@@ -631,6 +632,7 @@ def optimize_pair(
         phase_model_verified=bool(phase_rotation_model and phase_rotation_model.validated),
         phase_rotation_optimized=bool(phase_rotation_model),
         crossover_priority_hz=crossover_priority_hz,
+        crossover_priority_multiplier=float(crossover_priority_multiplier),
         delay_score_spread=delay_spread,
         nonlocal_delay_margin=delay_margin,
         alternative_delay_ms=alternative_delay,
