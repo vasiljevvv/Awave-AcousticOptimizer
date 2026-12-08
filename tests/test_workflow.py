@@ -26,6 +26,49 @@ def make_response(freq, magnitude, phase=None):
     )
 
 
+@pytest.mark.parametrize("low,high", [
+    (True, 0), (0, False), (-1, 0), (0, 7), (0, 0), (1.0, 2),
+])
+def test_crossover_pair_rejects_invalid_physical_emitter_indices(low, high):
+    with pytest.raises(ValueError):
+        CrossoverPair(low, high)
+
+
+@pytest.mark.parametrize("field,invalid", [
+    ("hint_frequency_hz", True),
+    ("hint_frequency_hz", "400"),
+    ("hint_frequency_hz", 400.0 + 0j),
+    ("search_half_width_octaves", False),
+    ("search_half_width_octaves", "1"),
+    ("search_half_width_octaves", 1.0 + 0j),
+])
+def test_measured_junction_rejects_non_real_search_parameters(field, invalid):
+    frequency = np.array([100.0, 200.0, 400.0])
+    low = make_response(frequency, [6.0, 0.0, -6.0], np.zeros(3))
+    high = make_response(frequency, [-6.0, 0.0, 6.0], np.zeros(3))
+    kwargs = {"hint_frequency_hz": 200.0, "search_half_width_octaves": 1.0}
+    kwargs[field] = invalid
+    with pytest.raises(ValueError, match="finite real"):
+        find_measured_acoustic_junction(low, high, **kwargs)
+
+
+def test_declared_crossover_geometric_mean_avoids_product_overflow_and_underflow():
+    low_edge = AcousticFilterEdge(1e308, 24.0)
+    high_edge = AcousticFilterEdge(1e308, 24.0)
+    emitters = tuple(
+        EmitterAcousticCrossover(
+            i,
+            high_pass=high_edge if i == 0 else None,
+            low_pass=low_edge if i == 2 else None,
+        )
+        for i in range(7)
+    )
+    hint = declared_crossover_hint_hz(
+        A10DAcousticCrossoverSet(emitters), CrossoverPair(2, 0)
+    )
+    assert hint == pytest.approx(1e308)
+
+
 def test_plan_has_six_approved_stages_in_order():
     assert [stage.stage_id for stage in STAGED_ALIGNMENT_PLAN] == [
         "cdt_pair", "r6_pair", "front_joint", "sub_front", "rear_pair", "rear_fill"
