@@ -544,3 +544,13 @@ def test_session_comparison_blocks_when_both_sessions_are_magnitude_only():
     report = compare_measurement_sessions(reference, candidate)
     assert not report.comparable
     assert "session_phase_missing" in {issue.code for issue in report.errors}
+
+
+def test_measurement_evidence_rejects_frequency_above_acquisition_nyquist():
+    with pytest.raises(ValueError, match="exceeds the Nyquist limit"):
+        evidence(0, sample_rate=48000, grid=np.geomspace(20.0, 25000.0, 24))
+
+
+def test_measurement_evidence_accepts_exact_nyquist_endpoint():
+    item = evidence(0, sample_rate=48000, grid=np.geomspace(20.0, 24000.0, 24))
+    assert item.response.frequency_hz[-1] == pytest.approx(24000.0)
