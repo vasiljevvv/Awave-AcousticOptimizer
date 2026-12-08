@@ -175,10 +175,12 @@ def assess_delay_reliability(
     if not pair_valid:
         blockers.append("Pair alignment result contains invalid or inconsistent diagnostics")
 
-    span_octaves = pair_result.frequency_span_octaves
-    bins_per_octave = pair_result.bins_per_octave
-    gap_ratio = pair_result.maximum_gap_to_median_ratio
+    span_octaves = bins_per_octave = gap_ratio = None
+    median_step_hz = maximum_gap_hz = None
     try:
+        span_octaves = pair_result.frequency_span_octaves
+        bins_per_octave = pair_result.bins_per_octave
+        gap_ratio = pair_result.maximum_gap_to_median_ratio
         support_values = tuple(float(value) for value in (
             span_octaves, bins_per_octave, gap_ratio,
             pair_result.median_frequency_step_hz,
@@ -198,7 +200,9 @@ def assess_delay_reliability(
         support_valid = False
     if not support_valid:
         blockers.append("Frequency-support diagnostics are missing, invalid or internally inconsistent")
+        span_octaves = bins_per_octave = gap_ratio = None
     else:
+        span_octaves, bins_per_octave, gap_ratio, median_step_hz, maximum_gap_hz = support_values
         if support_values[0] < policy.minimum_frequency_span_octaves:
             blockers.append("Measured frequency span is too narrow for the configured Delay policy")
         if support_values[1] < policy.minimum_bins_per_octave:
@@ -207,11 +211,11 @@ def assess_delay_reliability(
             blockers.append("A frequency gap is too large relative to the median frequency step")
     if resolution / step > policy.maximum_resolution_to_delay_step_ratio:
         blockers.append("Frequency bandwidth cannot resolve Delay changes at the supplied candidate-grid spacing")
-    alias_period = pair_result.delay_alias_period_ms
+    alias_period = None
     search_span_alias_fraction = None
     if alias_period is not None:
         try:
-            alias_period = float(alias_period)
+            alias_period = float(pair_result.delay_alias_period_ms)
             if not math.isfinite(alias_period) or alias_period <= 0.0:
                 raise ValueError
             search_span_alias_fraction = float(delays[-1] - delays[0]) / alias_period
@@ -349,7 +353,7 @@ def assess_delay_reliability(
         band_spread_ms=band_spread,
         worst_noise_interval_ms=noise_width,
         grid_refinement_delta_ms=refinement_delta,
-        delay_alias_period_ms=None if pair_result.delay_alias_period_ms is None else float(pair_result.delay_alias_period_ms),
+        delay_alias_period_ms=alias_period,
         search_span_alias_fraction=search_span_alias_fraction,
         diagnostics_complete=not blockers and band_sensitivity is not None and robustness is not None,
         delay_boundary_peak=boundary_peak,
