@@ -310,7 +310,6 @@ def optimize_subwoofer_integration(
                 ap_setting = setting
                 best_ap_preference = preference
         if ap_setting is not None:
-            ap_score = best_ap_score
             explanation += (
                 f" An exploratory All-Pass candidate raises the front+sub mathematical "
                 f"score to {ap_score:.4f}; both sub-to-midbass pair scores remain within the configured tolerance of their baseline floors. "
