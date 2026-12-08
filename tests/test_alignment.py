@@ -620,10 +620,22 @@ def test_frequency_support_diagnostics_reports_sparse_and_gapped_grid():
 
 def test_frequency_support_diagnostics_identifies_narrow_band():
     frequency = np.geomspace(500.0, 700.0, 101)
-    span, _, _, gap_ratio, bins_per_octave = _frequency_support_diagnostics(frequency)
+    (span, _, _, gap_ratio, bins_per_octave,
+     median_log_step, maximum_log_gap) = _frequency_support_diagnostics(frequency)
     assert span == pytest.approx(np.log2(1.4))
-    assert gap_ratio < 1.2
+    assert gap_ratio < 1.1
+    assert maximum_log_gap == pytest.approx(median_log_step)
     assert bins_per_octave > 200.0
+
+
+def test_frequency_support_diagnostics_detects_a_log_frequency_gap():
+    frequency = np.geomspace(500.0, 700.0, 101)
+    frequency[50:] *= 2.0
+    *_, gap_ratio, _bins_per_octave, median_log_step, maximum_log_gap = (
+        _frequency_support_diagnostics(frequency)
+    )
+    assert maximum_log_gap > median_log_step
+    assert gap_ratio > 20.0
 
 
 @pytest.mark.parametrize("multiplier", [True, "2", float("nan"), float("inf"), -1.0])

@@ -319,6 +319,8 @@ class PairAlignmentResult:
     median_frequency_step_hz: float | None = None
     maximum_frequency_gap_hz: float | None = None
     maximum_gap_to_median_ratio: float | None = None
+    median_log_frequency_step_octaves: float | None = None
+    maximum_log_frequency_gap_octaves: float | None = None
     bins_per_octave: float | None = None
     crossover_priority_multiplier: float = 8.0
 
@@ -386,7 +388,7 @@ def _delay_frequency_diagnostics(
 
 def _frequency_support_diagnostics(
     frequency_hz: np.ndarray,
-) -> tuple[float, float, float, float, float]:
+) -> tuple[float, float, float, float, float, float, float]:
     """Describe actual contiguous frequency support without bridging gaps."""
     try:
         f = real_float_array(frequency_hz, "frequency support grid")
@@ -398,17 +400,34 @@ def _frequency_support_diagnostics(
     steps = np.diff(f)
     median_step = _stable_positive_median(steps)
     maximum_gap = float(np.max(steps))
+    # REW PPO grids are geometrically spaced: absolute Hz steps grow with
+    # frequency even when sampling is uniform in log frequency. Measure gaps
+    # in octaves, using log1p to preserve adjacent float64 bins.
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        relative_steps = steps / f[:-1]
+    log_steps = np.empty_like(relative_steps)
+    finite_relative = np.isfinite(relative_steps)
+    log_steps[finite_relative] = np.log1p(relative_steps[finite_relative]) / math.log(2.0)
+    if np.any(~finite_relative):
+        log_steps[~finite_relative] = (
+            np.log2(f[1:][~finite_relative]) - np.log2(f[:-1][~finite_relative])
+        )
+    median_log_step = _stable_positive_median(log_steps)
+    maximum_log_gap = float(np.max(log_steps))
     # Subtract logarithms instead of dividing endpoints: f[-1] / f[0] can overflow
     # even when both frequencies are finite and their octave span is representable.
     span_octaves = float(np.log2(f[-1]) - np.log2(f[0]))
     bins_per_octave = float((len(f) - 1) / span_octaves)
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-        gap_ratio = float(maximum_gap / median_step)
+        gap_ratio = float(maximum_log_gap / median_log_step)
     if (not math.isfinite(span_octaves) or span_octaves <= 0.0
             or not math.isfinite(bins_per_octave) or bins_per_octave <= 0.0
-            or not math.isfinite(gap_ratio) or gap_ratio <= 0.0):
+            or not math.isfinite(gap_ratio) or gap_ratio < 1.0):
         raise ValueError("frequency support diagnostics are outside the representable float64 range")
-    return span_octaves, median_step, maximum_gap, gap_ratio, bins_per_octave
+    return (
+        span_octaves, median_step, maximum_gap, gap_ratio, bins_per_octave,
+        median_log_step, maximum_log_gap,
+    )
 
 
 def _delay_ambiguity_diagnostics(
@@ -959,7 +978,8 @@ def optimize_pair(
         delays, delay_best_scores
     )
     (span_octaves, median_step_hz, maximum_gap_hz,
-     maximum_gap_ratio, bins_per_octave) = _frequency_support_diagnostics(f)
+     maximum_gap_ratio, bins_per_octave, median_log_step_octaves,
+     maximum_log_gap_octaves) = _frequency_support_diagnostics(f)
 
     return PairAlignmentResult(
         delay_correction_ms=best_delay,
@@ -985,5 +1005,7 @@ def optimize_pair(
         median_frequency_step_hz=median_step_hz,
         maximum_frequency_gap_hz=maximum_gap_hz,
         maximum_gap_to_median_ratio=maximum_gap_ratio,
+        median_log_frequency_step_octaves=median_log_step_octaves,
+        maximum_log_frequency_gap_octaves=maximum_log_gap_octaves,
         bins_per_octave=bins_per_octave,
     )

@@ -26,6 +26,8 @@ def _evidence(*, flat=False, band_spread=0.0, noise_width=0.0, refinement=0.0):
         median_frequency_step_hz=20.0,
         maximum_frequency_gap_hz=20.0,
         maximum_gap_to_median_ratio=1.0,
+        median_log_frequency_step_octaves=6.0 / 500.0,
+        maximum_log_frequency_gap_octaves=6.0 / 500.0,
         bins_per_octave=80.0,
     )
     band = DelayBandSensitivity(0.75, 0.75, 0.75 + band_spread, 0.75,
@@ -199,7 +201,7 @@ def test_large_frequency_gap_withholds_recommendation():
     pair = PairAlignmentResult(**{
         **pair.__dict__,
         "maximum_gap_to_median_ratio": 12.0,
-        "maximum_frequency_gap_hz": 240.0,
+        "maximum_log_frequency_gap_octaves": 12.0 * pair.median_log_frequency_step_octaves,
     })
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"

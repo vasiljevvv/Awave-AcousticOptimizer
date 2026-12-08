@@ -269,6 +269,8 @@ def assess_delay_reliability(
             span_octaves, bins_per_octave, gap_ratio,
             pair_result.median_frequency_step_hz,
             pair_result.maximum_frequency_gap_hz,
+            pair_result.median_log_frequency_step_octaves,
+            pair_result.maximum_log_frequency_gap_octaves,
         )
         if not all(_is_real_number(value) for value in raw_support_values):
             raise ValueError("frequency-support evidence must use real numeric scalars")
@@ -277,8 +279,9 @@ def assess_delay_reliability(
             all(math.isfinite(value) for value in support_values)
             and all(value > 0.0 for value in support_values)
             and support_values[3] <= support_values[4] + 1e-12
+            and support_values[5] <= support_values[6] + 1e-12
             and math.isclose(
-                support_values[2], support_values[4] / support_values[3],
+                support_values[2], support_values[6] / support_values[5],
                 rel_tol=1e-6, abs_tol=1e-9,
             )
             and support_values[2] >= 1.0 - 1e-12
