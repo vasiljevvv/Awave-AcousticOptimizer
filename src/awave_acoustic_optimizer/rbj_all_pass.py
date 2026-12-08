@@ -49,14 +49,23 @@ def rbj_second_order_all_pass_coefficients(
     q = finite_real_float(q, "Q")
     sample_rate_hz = finite_real_float(sample_rate_hz, "sample rate")
     omega = 2.0 * math.pi * frequency_hz / sample_rate_hz
-    alpha = math.sin(omega) / (2.0 * q)
+    sine = math.sin(omega)
     cosine = math.cos(omega)
-    a0 = 1.0 + alpha
-    return BiquadCoefficients(
-        (1.0 - alpha) / a0, (-2.0 * cosine) / a0,
-        (1.0 + alpha) / a0, (-2.0 * cosine) / a0,
-        (1.0 - alpha) / a0,
-    )
+    # Avoid overflowing 2*Q for large Q and avoid silently producing NaN
+    # coefficients when sin(omega)/(2*Q) exceeds float64 for tiny Q.
+    if q > 1.0:
+        alpha = (0.5 * sine) / q
+    else:
+        alpha = sine / (2.0 * q)
+    if math.isinf(alpha):
+        # Exact limiting coefficients as alpha -> +infinity.
+        b0, b1, b2 = -1.0, 0.0, 1.0
+    else:
+        a0 = 1.0 + alpha
+        b0 = (1.0 - alpha) / a0
+        b1 = (-2.0 * cosine) / a0
+        b2 = (1.0 + alpha) / a0
+    return BiquadCoefficients(b0, b1, b2, b1, b0)
 
 
 def rbj_first_order_all_pass_coefficients(
@@ -93,9 +102,18 @@ def evaluate_biquad(
         raise TypeError("coefficients must be BiquadCoefficients")
     z1 = np.exp(-2j * np.pi * f / sample_rate_hz)
     z2 = z1 * z1
-    numerator = coefficients.b0 + coefficients.b1*z1 + coefficients.b2*z2
-    denominator = 1.0 + coefficients.a1*z1 + coefficients.a2*z2
-    response = np.asarray(numerator / denominator, dtype=np.complex128)
+    with np.errstate(over="ignore", under="ignore", divide="ignore", invalid="ignore"):
+        numerator = coefficients.b0 + coefficients.b1*z1 + coefficients.b2*z2
+        denominator = 1.0 + coefficients.a1*z1 + coefficients.a2*z2
+        response = np.asarray(numerator / denominator, dtype=np.complex128)
+    if (not np.all(np.isfinite(denominator.real))
+            or not np.all(np.isfinite(denominator.imag))
+            or np.any(np.abs(denominator) == 0.0)
+            or not np.all(np.isfinite(response.real))
+            or not np.all(np.isfinite(response.imag))):
+        raise ValueError(
+            "biquad response is singular or not numerically representable on the requested frequency grid"
+        )
     response.setflags(write=False)
     return response
 
