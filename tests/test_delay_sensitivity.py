@@ -1,0 +1,55 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.delay_sensitivity import analyze_delay_band_sensitivity
+
+
+def test_band_sensitivity_recovers_same_delay_across_broadband_support():
+    frequency = np.geomspace(80.0, 16000.0, 601)
+    true_delay = 0.75
+    reference = np.ones(len(frequency), dtype=complex)
+    target = np.exp(2j * np.pi * frequency * true_delay / 1000.0)
+    candidates = np.arange(0.0, 1.501, 0.125)
+
+    result = analyze_delay_band_sensitivity(
+        frequency, reference, target, candidates
+    )
+
+    assert result.full_band_delay_ms == pytest.approx(true_delay)
+    assert result.low_band_delay_ms == pytest.approx(true_delay)
+    assert result.middle_band_delay_ms == pytest.approx(true_delay)
+    assert result.high_band_delay_ms == pytest.approx(true_delay)
+    assert result.spread_ms == pytest.approx(0.0)
+
+
+def test_band_sensitivity_exposes_different_low_and_high_band_optima():
+    frequency = np.geomspace(80.0, 16000.0, 601)
+    reference = np.ones(len(frequency), dtype=complex)
+    low_delay = 0.5
+    high_delay = 1.0
+    log_f = np.log2(frequency)
+    split = (log_f[0] + log_f[-1]) / 2.0
+    delay = np.where(log_f < split, low_delay, high_delay)
+    target = np.exp(2j * np.pi * frequency * delay / 1000.0)
+    candidates = np.arange(0.0, 1.501, 0.125)
+
+    result = analyze_delay_band_sensitivity(
+        frequency, reference, target, candidates
+    )
+
+    assert result.low_band_delay_ms == pytest.approx(low_delay)
+    assert result.high_band_delay_ms == pytest.approx(high_delay)
+    assert result.spread_ms >= 0.375
+
+
+@pytest.mark.parametrize(
+    "frequency,reference,target,delays",
+    [
+        (np.geomspace(100, 1000, 8), np.ones(8), np.ones(8), [0.0]),
+        (np.geomspace(100, 1000, 9), np.ones(8), np.ones(8), [0.0]),
+        (np.geomspace(100, 1000, 9), np.ones(9), np.ones(9), [-1.0, 1.0]),
+    ],
+)
+def test_band_sensitivity_rejects_invalid_inputs(frequency, reference, target, delays):
+    with pytest.raises(ValueError):
+        analyze_delay_band_sensitivity(frequency, reference, target, delays)
