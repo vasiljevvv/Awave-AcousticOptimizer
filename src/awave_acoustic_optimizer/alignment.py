@@ -579,10 +579,13 @@ def crossover_weighted_log_frequency_weights(
     *,
     multiplier: float = 8.0,
     sigma_octaves: float = 0.5,
+    allow_outside_support: bool = False,
 ) -> np.ndarray:
     """Build normalized-in-shape log-frequency weights with additive anchors.
 
     Each declared acoustic junction contributes one Gaussian emphasis term.
+    allow_outside_support is intended for sub-band diagnostics retaining a
+    globally declared anchor; normal optimization keeps strict in-band checks.
     Contributions are added, not multiplied, so overlapping junctions cannot
     cause exponential weight amplification as the number of junctions grows.
     A single anchor preserves the previous single-crossover weighting curve.
@@ -604,7 +607,10 @@ def crossover_weighted_log_frequency_weights(
     if any(isinstance(anchor, bool) or not isinstance(anchor, (int, float))
            or not math.isfinite(anchor) or anchor <= 0.0 for anchor in anchors):
         raise ValueError("crossover frequencies must be finite and positive")
-    if any(float(anchor) < f[0] or float(anchor) > f[-1] for anchor in anchors):
+    if type(allow_outside_support) is not bool:
+        raise TypeError("allow_outside_support must be a bool")
+    if (not allow_outside_support
+            and any(float(anchor) < f[0] or float(anchor) > f[-1] for anchor in anchors)):
         raise ValueError(
             "every crossover anchor must lie inside the measured frequency support"
         )
