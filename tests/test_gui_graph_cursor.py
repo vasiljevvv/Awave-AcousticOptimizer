@@ -108,4 +108,5 @@ def test_impulse_comparison_uses_original_rew_time_axes_without_sample_rate_matc
     assert "Different start times and sample clocks are valid" in source
     assert "candidate.time_ms, candidate.amplitude" in gui
     assert "Частоты дискретизации могут различаться" in gui
+    assert "одной позиции" in gui
     assert "пересчёт и" in gui
