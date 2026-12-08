@@ -1,0 +1,40 @@
+import ast
+import tomllib
+from pathlib import Path
+
+
+ROOT = Path(__file__).parents[1]
+GUI = ROOT / "src" / "awave_acoustic_optimizer" / "gui"
+
+
+def test_gui_modules_are_syntactically_valid_without_importing_optional_qt_stack():
+    for path in GUI.glob("*.py"):
+        ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
+def test_gui_is_an_optional_extra_and_console_entry_point_is_registered():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert "PySide6" in project["optional-dependencies"]["gui"][0]
+    assert "pyqtgraph" in project["optional-dependencies"]["gui"][1]
+    assert project["scripts"]["awave-acoustic-optimizer"] == (
+        "awave_acoustic_optimizer.gui.app:main"
+    )
+
+
+def test_gui_uses_zero_phase_rotation_for_the_initial_rew_baseline():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "rotation.setValue(0)" in source
+    assert "rotation.setEnabled(False)" in source
+    assert "phase_rotation_deg=self.table.cellWidget(index, 4).value()" in source
+
+
+def test_gui_imports_rew_text_and_does_not_claim_to_control_dsp():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "from ..rew_import import load_rew_text" in source
+    assert "self.engine.attach_measurements(stage_id, measurements)" in source
+    assert "DSP write" not in source
+    core = (ROOT / "src" / "awave_acoustic_optimizer" / "project_engine.py").read_text(
+        encoding="utf-8"
+    )
+    assert "PySide6" not in core
+    assert "pyqtgraph" not in core
