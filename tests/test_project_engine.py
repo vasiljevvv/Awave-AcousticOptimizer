@@ -112,6 +112,7 @@ def test_stage_acceptance_updates_only_adjustable_emitter_and_history():
     assert len(after.stage_records) == 1
     assert after.stage_records[0].before_states == before
     assert after.stage_records[0].after_states == after.current_states
+    assert after.stage_records[0].evidence_fingerprints == engine.measurement_fingerprint("cdt_pair")
     assert after.progress.completed_stage_ids == frozenset({"cdt_pair"})
 
 
@@ -358,6 +359,47 @@ def test_schema_version_and_corrupt_json_are_rejected():
         ProjectEngine.from_json(json.dumps(data))
     with pytest.raises(ValueError, match="valid JSON"):
         ProjectEngine.from_json("{broken")
+
+def test_schema_v1_migration_marks_existing_acceptance_provenance_unverified():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="legacy accepted stage",
+    )
+    legacy = json.loads(engine.to_json())
+    legacy["schema_version"] = 1
+    for record in legacy["stage_records"]:
+        record.pop("evidence_fingerprints")
+    restored = ProjectEngine.from_json(json.dumps(legacy))
+    record = restored.snapshot.stage_records[0]
+    assert restored.snapshot.schema_version == PROJECT_SCHEMA_VERSION
+    assert record.evidence_fingerprints is None
+    migrated = json.loads(restored.to_json())
+    assert migrated["schema_version"] == PROJECT_SCHEMA_VERSION
+    assert migrated["stage_records"][0]["evidence_fingerprints"] is None
+
+
+def test_schema_v2_rejects_missing_or_tampered_acceptance_fingerprints():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="accepted",
+    )
+    data = json.loads(engine.to_json())
+    missing = json.loads(json.dumps(data))
+    missing["stage_records"][0].pop("evidence_fingerprints")
+    with pytest.raises(ValueError, match="missing required fields"):
+        ProjectEngine.from_json(json.dumps(missing))
+    tampered = json.loads(json.dumps(data))
+    tampered["stage_records"][0]["evidence_fingerprints"][0][1] = "0" * 64
+    with pytest.raises(ValueError, match="measurement evidence provenance"):
+        ProjectEngine.from_json(json.dumps(tampered))
 
 
 def test_project_rejects_nonzero_initial_rotation_and_tampered_fixed_state():
