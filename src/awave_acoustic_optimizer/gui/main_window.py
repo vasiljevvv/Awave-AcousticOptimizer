@@ -545,8 +545,10 @@ class MainWindow(QMainWindow):
         feature_controls = QHBoxLayout()
         self.phase_rotation_toggle = QCheckBox("Phase Rotation")
         self.phase_rotation_toggle.setChecked(False)
+        self.phase_rotation_toggle.setEnabled(False)
         self.phase_rotation_toggle.setToolTip(
-            "Поиск доступен только при наличии подтверждённой комплексной модели A10D."
+            "Недоступно: предварительный REW-анализ пока не создаёт валидированную "
+            "комплексную модель всех 61 положений Phase Rotation A10D."
         )
         feature_controls.addWidget(self.phase_rotation_toggle)
         self.all_pass_toggle = QCheckBox("All-Pass — последний выбор")
