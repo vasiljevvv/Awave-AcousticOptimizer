@@ -245,6 +245,10 @@ def crossover_weighted_log_frequency_weights(
     if any(isinstance(anchor, bool) or not isinstance(anchor, (int, float))
            or not math.isfinite(anchor) or anchor <= 0.0 for anchor in anchors):
         raise ValueError("crossover frequencies must be finite and positive")
+    if any(float(anchor) < f[0] or float(anchor) > f[-1] for anchor in anchors):
+        raise ValueError(
+            "every crossover anchor must lie inside the measured frequency support"
+        )
     emphasis = np.ones(f.shape, dtype=np.float64)
     for anchor in anchors:
         distance = np.log2(f / float(anchor))
