@@ -55,6 +55,11 @@ def test_emitter_assignment_rejects_boolean_physical_index():
         EmitterAssignment(True, "speaker", (2,))  # type: ignore[arg-type]
 
 
+def test_emitter_assignment_rejects_boolean_channel_identifier():
+    with pytest.raises(TypeError, match="entries must be integers"):
+        EmitterAssignment(0, "speaker", (True,))  # type: ignore[arg-type]
+
+
 def test_emitter_assignment_requires_name_and_freezes_channel_group():
     channels = [1]
     assignment = EmitterAssignment(0, " CDT left ", channels)
