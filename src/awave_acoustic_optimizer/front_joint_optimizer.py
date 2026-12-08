@@ -224,6 +224,7 @@ def optimize_front_joint(
             transfer=model.transfer[:, common_mask],
             validated=model.validated,
             provenance=model.provenance,
+            validation_evidence=model.validation_evidence,
         )
 
     for index, candidates in candidate_states.items():
