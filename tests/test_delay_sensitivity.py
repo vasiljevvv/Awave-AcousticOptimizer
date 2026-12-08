@@ -291,3 +291,20 @@ def test_log_frequency_band_slices_reject_non_real_numeric_grids(frequency):
 
     with pytest.raises(ValueError, match="real numeric"):
         _log_frequency_band_slices(frequency)
+
+
+
+def test_band_sensitivity_rejects_unrepresentable_optimum_spread(monkeypatch):
+    import awave_acoustic_optimizer.delay_sensitivity as sensitivity
+
+    frequency = np.geomspace(80.0, 16000.0, 9)
+    reference = np.ones(9, dtype=complex)
+    target = np.ones(9, dtype=complex)
+    selected = iter((-1.0e308, -1.0e308, 1.0e308, 1.0e308))
+    monkeypatch.setattr(sensitivity, "_best_delay", lambda *args, **kwargs: next(selected))
+
+    with pytest.raises(ValueError, match="spread is not numerically representable"):
+        analyze_delay_band_sensitivity(
+            frequency, reference, target,
+            np.array([-1.0e308, 0.0, 1.0e308]),
+        )
