@@ -161,7 +161,7 @@ class ImpulseResponse:
         if sample_interval <= 0 or sample_rate <= 0:
             raise ValueError("impulse response sample interval and sample rate must be positive")
         if not math.isclose(
-            sample_interval * sample_rate, 1.0, rel_tol=2e-3, abs_tol=2e-3
+            sample_interval * sample_rate, 1.0, rel_tol=1e-6, abs_tol=1e-12
         ):
             raise ValueError("impulse response sample interval conflicts with sample rate")
         span_s = (len(values) - 1) * sample_interval
