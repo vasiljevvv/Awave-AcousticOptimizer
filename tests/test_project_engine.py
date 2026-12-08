@@ -868,3 +868,44 @@ def test_stage_acceptance_deep_freezes_mutable_evidence_fingerprint_pairs():
         (1, "b" * 64),
     )
     assert all(type(item) is tuple for item in acceptance.evidence_fingerprints)
+
+
+def test_project_rejects_reused_rew_measurement_ids_across_stages():
+    engine = make_engine()
+    attach_cdt(engine, ids={0: "rew-shared-id", 1: "cdt-right"})
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("rew-shared-id", "cdt-right"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="CDT pair accepted.",
+    )
+    with pytest.raises(ValueError, match="REW measurement ID.*is reused"):
+        engine.attach_measurements(
+            "r6_pair",
+            {
+                2: make_measurement(2, measurement_id="rew-shared-id", magnitude_offset=1.0),
+                3: make_measurement(3, measurement_id="r6-right"),
+            },
+        )
+
+
+def test_project_json_load_rejects_reused_rew_measurement_ids_across_stages():
+    engine = make_engine()
+    attach_cdt(engine, ids={0: "rew-shared-id", 1: "cdt-right"})
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("rew-shared-id", "cdt-right"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="CDT pair accepted.",
+    )
+    engine.attach_measurements(
+        "r6_pair",
+        {
+            2: make_measurement(2, measurement_id="r6-left"),
+            3: make_measurement(3, measurement_id="r6-right"),
+        },
+    )
+    data = json.loads(engine.to_json())
+    data["measurement_sets"][1]["measurements"][0]["measurement_id"] = "rew-shared-id"
+    with pytest.raises(ValueError, match="REW measurement ID.*is reused"):
+        ProjectEngine.from_json(json.dumps(data))
