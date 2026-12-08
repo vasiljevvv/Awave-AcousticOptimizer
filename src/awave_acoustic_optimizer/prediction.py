@@ -120,7 +120,7 @@ def predict_emitter_response(
             rotation_delta = proposed / baseline
         if (not np.all(np.isfinite(rotation_delta.real))
                 or not np.all(np.isfinite(rotation_delta.imag))
-                or np.any(np.abs(rotation_delta) == 0.0)):
+                or np.any((rotation_delta.real == 0.0) & (rotation_delta.imag == 0.0))):
             raise ValueError(
                 "relative Phase Rotation change is not numerically representable"
             )
@@ -128,7 +128,7 @@ def predict_emitter_response(
             transfer = transfer * rotation_delta
         if (not np.all(np.isfinite(transfer.real))
                 or not np.all(np.isfinite(transfer.imag))
-                or np.any(np.abs(transfer) == 0.0)):
+                or np.any((transfer.real == 0.0) & (transfer.imag == 0.0))):
             raise ValueError("combined DSP transfer is not numerically representable")
 
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
