@@ -249,3 +249,12 @@ def test_rear_front_level_metric_uses_log_domain_for_extreme_relative_groups():
     assert metrics.rear_to_front_level_db == pytest.approx(
         -12000.0 + 10.0 * np.log10(2.0 / 5.0), abs=1e-8
     )
+
+def test_rear_fill_rejects_wrong_phase_rotation_model_type():
+    _, measurements, states, candidates, policy = rear_fixture()
+    with pytest.raises(TypeError, match="PhaseRotationTransferModel instances"):
+        optimize_rear_fill(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, policy=policy,
+            phase_rotation_models={4: object()},
+        )
