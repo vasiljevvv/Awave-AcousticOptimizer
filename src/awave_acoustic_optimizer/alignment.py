@@ -11,6 +11,58 @@ from .numeric import complex_float_array, finite_real_float, real_float_array
 
 
 @dataclass(frozen=True)
+class PhaseRotationValidationEvidence:
+    """Structured repeatability evidence produced by the hardware validation protocol.
+
+    This is an auditable record of measured validation, not a cryptographic
+    signature or proof that the operator entered truthful acquisition metadata.
+    """
+
+    run_ids: tuple[str, str]
+    emitter_index: int
+    reference_emitter_index: int
+    measured_angles_deg: tuple[int, ...]
+    frequency_bin_count: int
+    max_complex_nrmse: float
+    max_magnitude_delta_rms_db: float
+    max_phase_delta_rms_deg: float
+    conditions_confirmed_by_user: bool
+    protocol: str = "awave-a10d-phase-rotation-repeatability-v1"
+
+    def __post_init__(self) -> None:
+        if (len(self.run_ids) != 2 or any(
+            not isinstance(value, str) or not value.strip() for value in self.run_ids
+        ) or self.run_ids[0] == self.run_ids[1]):
+            raise ValueError("validation evidence requires two distinct non-empty acquisition run IDs")
+        if type(self.emitter_index) is not int or self.emitter_index not in (0, 2, 3, 4, 5, 6):
+            raise ValueError("validation evidence must identify one non-reference physical emitter")
+        if type(self.reference_emitter_index) is not int or self.reference_emitter_index != 1:
+            raise ValueError("A10D validation must keep right CDT emitter 1 as the fixed reference")
+        if tuple(self.measured_angles_deg) != tuple(range(0, 361, 6)):
+            raise ValueError("validation evidence must cover all 61 A10D Phase Rotation settings")
+        if type(self.frequency_bin_count) is not int or self.frequency_bin_count < 8:
+            raise ValueError("validation evidence requires at least eight common frequency bins")
+        metrics = (
+            self.max_complex_nrmse,
+            self.max_magnitude_delta_rms_db,
+            self.max_phase_delta_rms_deg,
+        )
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               or not math.isfinite(value) or value < 0.0 for value in metrics):
+            raise ValueError("validation metrics must be finite non-negative real numbers")
+        if self.max_complex_nrmse > 0.10:
+            raise ValueError("repeatability complex NRMSE exceeds the 0.10 validation limit")
+        if self.max_magnitude_delta_rms_db > 0.5:
+            raise ValueError("repeatability magnitude deviation exceeds the 0.5 dB validation limit")
+        if self.max_phase_delta_rms_deg > 10.0:
+            raise ValueError("repeatability phase deviation exceeds the 10 degree validation limit")
+        if type(self.conditions_confirmed_by_user) is not bool or not self.conditions_confirmed_by_user:
+            raise ValueError("validation requires explicit confirmation of unchanged reference and DSP conditions")
+        if self.protocol != "awave-a10d-phase-rotation-repeatability-v1":
+            raise ValueError("unsupported Phase Rotation validation protocol")
+
+
+@dataclass(frozen=True)
 class PhaseRotationTransferModel:
     """Measured complex transfer response of an Awave DSP Phase Rotation control.
 
@@ -25,6 +77,7 @@ class PhaseRotationTransferModel:
     transfer: np.ndarray
     validated: bool = False
     provenance: str = ""
+    validation_evidence: PhaseRotationValidationEvidence | None = None
 
     def __post_init__(self) -> None:
         try:
@@ -39,12 +92,23 @@ class PhaseRotationTransferModel:
             raise TypeError("validated must be a boolean")
         if not isinstance(self.provenance, str):
             raise TypeError("provenance must be a string")
+        if self.validation_evidence is not None and not isinstance(
+            self.validation_evidence, PhaseRotationValidationEvidence
+        ):
+            raise TypeError("validation_evidence must be PhaseRotationValidationEvidence or None")
+        if self.validated != (self.validation_evidence is not None):
+            raise ValueError(
+                "validated Phase Rotation models require structured repeatability evidence; "
+                "a provenance string alone is insufficient"
+            )
         if self.validated and not self.provenance.strip():
             raise ValueError("a validated Phase Rotation model requires non-empty provenance")
         if self.validated and angles != tuple(range(0, 361, 6)):
             raise ValueError(
                 "a validated A10D Phase Rotation model must cover all 61 settings from 0 to 360 degrees"
             )
+        if self.validated and self.validation_evidence.measured_angles_deg != angles:
+            raise ValueError("validation evidence angles must match the validated transfer model")
         if f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f)):
             raise ValueError("Phase Rotation model needs a finite frequency grid")
         if np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0):
