@@ -173,3 +173,43 @@ def test_front_joint_optimizer_rejects_incomplete_measurement_set_and_bad_policy
             candidate_states=candidates, crossovers=crossovers,
             max_iterations=0,
         )
+
+
+def test_front_joint_optimizer_uses_only_common_contiguous_valid_bins():
+    f, measurements, crossovers, states, candidates = front_fixture()
+    mask = np.ones(len(f), dtype=bool)
+    mask[:8] = False
+    mask[-7:] = False
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"masked-{index}", item.response, item.timing_reference_id,
+            item.sample_rate_hz, phase_rotation_deg=0, reference_drift_ms=0.0,
+            clipped=False, valid_mask=mask,
+        )
+        for index, item in measurements.items()
+    }
+    result = optimize_front_joint(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+    )
+    assert result.validation.common_valid_bin_count == 106
+    assert result.measured_junctions[CrossoverPair(2, 0)].frequency_hz == pytest.approx(400.0, rel=0.05)
+
+
+def test_front_joint_optimizer_rejects_disjoint_valid_bins():
+    f, measurements, crossovers, states, candidates = front_fixture()
+    mask = np.ones(len(f), dtype=bool)
+    mask[50:55] = False
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"gap-{index}", item.response, item.timing_reference_id,
+            item.sample_rate_hz, phase_rotation_deg=0, reference_drift_ms=0.0,
+            clipped=False, valid_mask=mask,
+        )
+        for index, item in measurements.items()
+    }
+    with pytest.raises(ValueError, match="contiguous common valid frequency band"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+        )
