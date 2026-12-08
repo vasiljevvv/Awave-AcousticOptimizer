@@ -20,6 +20,7 @@ def _evidence(*, flat=False, band_spread=0.0, noise_width=0.0, refinement=0.0):
         alternative_delay_ms=-0.5,
         delay_resolution_ms=0.084,
         delay_alias_period_ms=None,
+        delay_local_peak_count=1,
     )
     band = DelayBandSensitivity(0.75, 0.75, 0.75 + band_spread, 0.75,
                                 band_spread, (300.0, 1500.0))
@@ -92,3 +93,32 @@ def test_delay_candidate_grid_is_validated():
     pair, band, robust = _evidence()
     with pytest.raises(ValueError, match="include zero"):
         assess_delay_reliability(pair, band, robust, np.array([0.1, 0.2]))
+
+
+
+def test_boundary_peak_withholds_delay_recommendation():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_boundary_peak": True,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("boundary" in reason for reason in result.reasons)
+
+
+def test_competing_equal_local_peaks_withhold_recommendation():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__,
+        "delay_local_peak_count": 3,
+        "competing_local_peak_margin": 0.0,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("local Delay peaks" in reason for reason in result.reasons)
+
+
+def test_candidate_grid_must_match_optimizer_recommendation():
+    pair, band, robust = _evidence()
+    with pytest.raises(ValueError, match="present in the supplied candidate grid"):
+        assess_delay_reliability(pair, band, robust, np.array([-1.0, 0.0, 1.0]))

@@ -84,6 +84,9 @@ class PairAlignmentResult:
     delay_resolution_ms: float = 0.0
     delay_alias_period_ms: float | None = None
     frequency_step_relative_deviation: float | None = None
+    delay_boundary_peak: bool = False
+    delay_local_peak_count: int = 0
+    competing_local_peak_margin: float | None = None
 
 
 def _delay_frequency_diagnostics(
@@ -137,6 +140,47 @@ def _delay_ambiguity_diagnostics(
         max(0.0, float(np.max(scores)) - alternative_score),
         float(delays[alternative_index]),
     )
+
+
+
+def _delay_peak_topology(
+    delays_ms: np.ndarray, scores: np.ndarray
+) -> tuple[bool, int, float | None]:
+    """Describe boundary maxima and separated interior local peaks.
+
+    Equal-score plateaus are treated as one peak. Endpoints are not counted as
+    interior peaks; a best endpoint is separately flagged because the search
+    interval may have truncated the optimum.
+    """
+    delays = np.asarray(delays_ms, dtype=np.float64)
+    values = np.asarray(scores, dtype=np.float64)
+    peak_value = float(np.max(values))
+    boundary_peak = bool(
+        values[0] >= peak_value - 1e-12
+        or values[-1] >= peak_value - 1e-12
+    )
+    runs: list[tuple[int, int, float]] = []
+    start = 0
+    for index in range(1, len(values) + 1):
+        if index == len(values) or abs(float(values[index]) - float(values[start])) > 1e-12:
+            runs.append((start, index - 1, float(values[start])))
+            start = index
+    local_peaks: list[tuple[float, float]] = []
+    for start, end, value in runs:
+        if start == 0 or end == len(values) - 1:
+            continue
+        left = float(values[start - 1])
+        right = float(values[end + 1])
+        if value >= left - 1e-12 and value >= right - 1e-12 and (
+            value > left + 1e-12 or value > right + 1e-12
+        ):
+            center = 0.5 * (float(delays[start]) + float(delays[end]))
+            local_peaks.append((value, center))
+    local_peaks.sort(reverse=True)
+    competing_margin = None
+    if len(local_peaks) >= 2:
+        competing_margin = max(0.0, local_peaks[0][0] - local_peaks[1][0])
+    return boundary_peak, len(local_peaks), competing_margin
 
 
 def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
@@ -326,6 +370,9 @@ def optimize_pair(
     delay_resolution, alias_period, frequency_step_deviation = (
         _delay_frequency_diagnostics(f)
     )
+    boundary_peak, local_peak_count, competing_peak_margin = _delay_peak_topology(
+        delays, delay_best_scores
+    )
 
     return PairAlignmentResult(
         delay_correction_ms=best_delay,
@@ -343,4 +390,7 @@ def optimize_pair(
         delay_resolution_ms=delay_resolution,
         delay_alias_period_ms=alias_period,
         frequency_step_relative_deviation=frequency_step_deviation,
+        delay_boundary_peak=boundary_peak,
+        delay_local_peak_count=local_peak_count,
+        competing_local_peak_margin=competing_peak_margin,
     )

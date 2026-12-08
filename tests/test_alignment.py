@@ -398,3 +398,32 @@ def test_pair_result_exposes_frequency_limited_delay_resolution():
     assert result.delay_resolution_ms == pytest.approx(1000.0 / 900.0)
     assert result.delay_alias_period_ms is None
     assert result.frequency_step_relative_deviation is not None
+
+
+
+def test_delay_search_flags_optimum_truncated_at_candidate_boundary():
+    frequency = np.arange(100.0, 1101.0, 100.0)
+    reference = response(frequency, np.zeros(len(frequency)))
+    target = response(frequency, 360.0 * frequency * 1.5 / 1000.0)
+    result = optimize_pair(
+        reference, target,
+        delay_candidates_ms=np.arange(-1.0, 1.01, 0.25),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert result.delay_correction_ms == pytest.approx(1.0)
+    assert result.delay_boundary_peak is True
+
+
+def test_delay_search_counts_competing_interior_alias_peaks():
+    frequency = np.arange(100.0, 1101.0, 100.0)
+    reference = response(frequency, np.zeros(len(frequency)))
+    target = reference
+    result = optimize_pair(
+        reference, target,
+        delay_candidates_ms=np.arange(-12.0, 12.01, 0.25),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert result.delay_correction_ms == pytest.approx(0.0)
+    assert result.delay_boundary_peak is False
+    assert result.delay_local_peak_count >= 3
+    assert result.competing_local_peak_margin == pytest.approx(0.0, abs=1e-12)

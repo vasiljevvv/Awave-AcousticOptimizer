@@ -28,6 +28,7 @@ class DelayReliabilityPolicy:
     max_noise_interval_resolution_factor: float = 1.0
     max_grid_refinement_step_factor: float = 0.5
     minimum_nonlocal_margin_fraction: float = 0.05
+    minimum_competing_peak_margin_fraction: float = 0.05
 
     def __post_init__(self) -> None:
         values = (
@@ -35,12 +36,15 @@ class DelayReliabilityPolicy:
             self.max_noise_interval_resolution_factor,
             self.max_grid_refinement_step_factor,
             self.minimum_nonlocal_margin_fraction,
+            self.minimum_competing_peak_margin_fraction,
         )
         if any(isinstance(v, bool) or not isinstance(v, (int, float))
                or not math.isfinite(v) or v < 0.0 for v in values):
             raise ValueError("policy thresholds must be finite non-negative numbers")
         if self.minimum_nonlocal_margin_fraction > 1.0:
             raise ValueError("minimum_nonlocal_margin_fraction cannot exceed 1")
+        if self.minimum_competing_peak_margin_fraction > 1.0:
+            raise ValueError("minimum_competing_peak_margin_fraction cannot exceed 1")
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,9 @@ class DelayReliabilityAssessment:
     grid_refinement_delta_ms: float | None
     delay_alias_period_ms: float | None
     diagnostics_complete: bool
+    delay_boundary_peak: bool
+    delay_local_peak_count: int
+    competing_local_peak_margin_fraction: float | None
 
 
 def assess_delay_reliability(
@@ -88,6 +95,8 @@ def assess_delay_reliability(
         raise ValueError("pair result must contain a positive delay resolution")
     step = float(np.min(np.diff(delays)))
     candidate = float(pair_result.delay_correction_ms)
+    if not math.isfinite(candidate) or not np.any(np.isclose(delays, candidate, atol=1e-9, rtol=0.0)):
+        raise ValueError("pair result Delay must be present in the supplied candidate grid")
     reasons: list[str] = []
     blockers: list[str] = []
     cautions: list[str] = []
@@ -95,6 +104,21 @@ def assess_delay_reliability(
     spread = float(pair_result.delay_score_spread)
     margin = pair_result.nonlocal_delay_margin
     margin_fraction = None
+    if pair_result.delay_boundary_peak:
+        blockers.append("Best score reaches a Delay search boundary; the search interval may truncate the optimum")
+    if type(pair_result.delay_local_peak_count) is not int or pair_result.delay_local_peak_count < 0:
+        blockers.append("Local-peak topology diagnostic is invalid")
+    elif pair_result.delay_local_peak_count == 0 and not pair_result.delay_boundary_peak:
+        blockers.append("No interior local maximum was resolved on the Delay candidate grid")
+    competing_peak_fraction = None
+    if pair_result.delay_local_peak_count >= 2:
+        peak_margin = pair_result.competing_local_peak_margin
+        if peak_margin is None or not math.isfinite(float(peak_margin)) or float(peak_margin) < 0.0:
+            blockers.append("Competing local Delay peaks lack a valid separation measure")
+        elif spread > 0.0:
+            competing_peak_fraction = float(peak_margin) / spread
+            if competing_peak_fraction < policy.minimum_competing_peak_margin_fraction:
+                blockers.append("Two or more local Delay peaks have insufficient score separation")
     if not math.isfinite(spread) or spread <= 1e-12:
         blockers.append("Delay objective is flat or numerically indistinguishable across the tested grid")
     if margin is None or pair_result.alternative_delay_ms is None:
@@ -162,4 +186,7 @@ def assess_delay_reliability(
         grid_refinement_delta_ms=refinement_delta,
         delay_alias_period_ms=pair_result.delay_alias_period_ms,
         diagnostics_complete=not blockers and band_sensitivity is not None and robustness is not None,
+        delay_boundary_peak=bool(pair_result.delay_boundary_peak),
+        delay_local_peak_count=int(pair_result.delay_local_peak_count),
+        competing_local_peak_margin_fraction=competing_peak_fraction,
     )
