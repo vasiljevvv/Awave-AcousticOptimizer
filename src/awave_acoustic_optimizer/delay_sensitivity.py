@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .numeric import finite_real_float, scale_complex_arrays
+from .numeric import finite_real_float, real_float_array, scale_complex_arrays
 from .alignment import (
     _log2_frequency_ratio,
     _log_frequency_weights,
@@ -95,7 +95,10 @@ def _log_frequency_band_slices(
     Geometric boundary frequencies are evaluated in log space to avoid
     overflow from exponentiating absolute log2 frequencies.
     """
-    f = np.asarray(frequency_hz, dtype=np.float64)
+    try:
+        f = real_float_array(frequency_hz, "Delay sensitivity frequency grid")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("frequency grid must contain real numeric values") from exc
     if (f.ndim != 1 or len(f) < 9 or not np.all(np.isfinite(f))
             or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
         raise ValueError("frequency grid must be finite, increasing and contain at least 9 bins")
