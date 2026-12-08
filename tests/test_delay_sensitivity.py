@@ -226,3 +226,20 @@ def test_band_sensitivity_handles_finite_complex_components_with_overflowing_hyp
         frequency, large, large, np.array([0.0, 1e-20])
     )
     assert result.full_band_delay_ms == pytest.approx(0.0)
+
+
+def test_log_frequency_band_edges_preserve_adjacent_float64_bins_near_large_anchor():
+    from awave_acoustic_optimizer.delay_sensitivity import _log_frequency_band_slices
+
+    frequency = [1.0e16]
+    for _ in range(8):
+        frequency.append(np.nextafter(frequency[-1], np.inf))
+    frequency = np.asarray(frequency)
+    assert np.all(np.diff(frequency) > 0.0)
+
+    bands, edges = _log_frequency_band_slices(frequency)
+
+    assert [band.stop - band.start for band in bands] == [3, 3, 3]
+    assert frequency[0] <= edges[0] < edges[1] <= frequency[-1]
+    assert edges[0] in frequency[1:4]
+    assert edges[1] in frequency[4:7]
