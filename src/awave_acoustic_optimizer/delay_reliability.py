@@ -9,8 +9,14 @@ from typing import Literal
 import numpy as np
 
 from .alignment import PairAlignmentResult
-from .delay_robustness import DelayRobustnessResult
-from .delay_sensitivity import DelayBandSensitivity
+from .delay_robustness import (
+    DelayRobustnessResult,
+    analyze_delay_robustness,
+)
+from .delay_sensitivity import (
+    DelayBandSensitivity,
+    analyze_delay_band_sensitivity,
+)
 from .numeric import real_float_array
 
 
@@ -443,4 +449,60 @@ def assess_delay_reliability(
         frequency_span_octaves=None if span_octaves is None else float(span_octaves),
         bins_per_octave=None if bins_per_octave is None else float(bins_per_octave),
         maximum_gap_to_median_ratio=None if gap_ratio is None else float(gap_ratio),
+    )
+
+
+
+def analyze_pair_delay_reliability(
+    pair_result: PairAlignmentResult,
+    frequency_hz: np.ndarray,
+    reference_complex: np.ndarray,
+    target_complex: np.ndarray,
+    delay_candidates_ms: np.ndarray,
+    *,
+    policy: DelayReliabilityPolicy = DelayReliabilityPolicy(),
+    phase_noise_rms_levels_deg: tuple[float, ...] | list[float] = (0.25, 0.5, 1.0, 2.0),
+    trials_per_level: int = 100,
+    seed: int = 0,
+) -> DelayReliabilityAssessment:
+    """Run all Delay reliability diagnostics with the exact pair objective.
+
+    The caller must pass the same contiguous, validated common-band FRFs and
+    Delay candidate grid used by optimize_pair. Phase Rotation is deliberately
+    excluded because the current band/noise perturbation models do not model
+    a frequency-dependent DSP Phase Rotation transfer.
+    """
+    if not isinstance(pair_result, PairAlignmentResult):
+        raise TypeError("pair_result must be a PairAlignmentResult")
+    if type(pair_result.phase_rotation_optimized) is not bool:
+        raise ValueError("pair result has an invalid Phase Rotation optimization flag")
+    if pair_result.phase_rotation_optimized:
+        raise ValueError(
+            "integrated Delay reliability does not support Phase Rotation-optimized results"
+        )
+    band_sensitivity = analyze_delay_band_sensitivity(
+        frequency_hz,
+        reference_complex,
+        target_complex,
+        delay_candidates_ms,
+        crossover_priority_hz=pair_result.crossover_priority_hz,
+        crossover_priority_multiplier=pair_result.crossover_priority_multiplier,
+    )
+    robustness = analyze_delay_robustness(
+        frequency_hz,
+        reference_complex,
+        target_complex,
+        delay_candidates_ms,
+        phase_noise_rms_levels_deg=phase_noise_rms_levels_deg,
+        trials_per_level=trials_per_level,
+        seed=seed,
+        crossover_priority_hz=pair_result.crossover_priority_hz,
+        crossover_priority_multiplier=pair_result.crossover_priority_multiplier,
+    )
+    return assess_delay_reliability(
+        pair_result,
+        band_sensitivity,
+        robustness,
+        delay_candidates_ms,
+        policy=policy,
     )
