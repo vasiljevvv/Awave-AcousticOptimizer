@@ -113,3 +113,29 @@ def test_complex_frf_reconstruction_rejects_unresolvable_phase_cycle_count():
         FrequencyResponse(
             frequency, np.zeros(3), np.array([0.0, 360.0 * (2.0 ** 53), 0.0])
         )
+
+
+def test_frequency_response_exposes_wrapped_and_unwrapped_phase_views():
+    response = FrequencyResponse(
+        np.array([100.0, 200.0, 400.0]),
+        np.zeros(3),
+        np.array([170.0, -170.0, -150.0]),
+    )
+    assert response.wrapped_phase_deg.tolist() == pytest.approx(
+        [170.0, -170.0, -150.0]
+    )
+    assert response.unwrapped_phase_deg.tolist() == pytest.approx(
+        [170.0, 190.0, 210.0]
+    )
+    assert not response.wrapped_phase_deg.flags.writeable
+    assert not response.unwrapped_phase_deg.flags.writeable
+
+
+def test_phase_views_reject_magnitude_only_response():
+    response = FrequencyResponse(
+        np.array([100.0, 200.0, 400.0]), np.zeros(3)
+    )
+    with pytest.raises(ValueError, match="no phase column"):
+        _ = response.wrapped_phase_deg
+    with pytest.raises(ValueError, match="no phase column"):
+        _ = response.unwrapped_phase_deg
