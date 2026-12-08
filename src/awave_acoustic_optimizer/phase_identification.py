@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .alignment import _log_frequency_weights as _alignment_log_frequency_weights
-from .numeric import finite_real_float, real_float_array
+from .numeric import finite_real_float, real_float_array, scale_complex_arrays
 from .phase_models import first_order_all_pass, second_order_all_pass
 
 
@@ -135,10 +135,12 @@ def _candidate_metrics(
     # Normalize before subtraction/squaring: finite complex FRFs near the
     # float64 ceiling otherwise overflow even though their relative error is
     # perfectly representable.
-    scale = max(float(np.max(np.abs(candidate))), float(np.max(np.abs(measured))))
-    if not math.isfinite(scale) or scale <= 0.0:
+    scale, (normalized_candidate, normalized_measured) = scale_complex_arrays(
+        (candidate, measured), "candidate fit responses"
+    )
+    if scale <= 0.0:
         raise ValueError("candidate fit has no finite non-zero complex scale")
-    residual = candidate / scale - measured / scale
+    residual = normalized_candidate - normalized_measured
     residual_rms = float(np.sqrt(np.sum(weights * np.square(np.abs(residual)))))
     if residual_rms == 0.0:
         complex_error = 0.0
@@ -155,10 +157,16 @@ def _candidate_metrics(
         complex_error = math.exp(log_complex_error)
     phase_delta = np.angle(candidate, deg=True) - np.angle(measured, deg=True)
     phase_error = np.remainder(phase_delta + 180.0, 360.0) - 180.0
+    candidate_magnitude = np.hypot(
+        normalized_candidate.real, normalized_candidate.imag
+    )
+    measured_magnitude = np.hypot(
+        normalized_measured.real, normalized_measured.imag
+    )
     magnitude_floor = np.nextafter(0.0, 1.0)
     magnitude_error = 20.0 * (
-        np.log10(np.maximum(np.abs(candidate), magnitude_floor))
-        - np.log10(np.maximum(np.abs(measured), magnitude_floor))
+        np.log10(np.maximum(candidate_magnitude, magnitude_floor))
+        - np.log10(np.maximum(measured_magnitude, magnitude_floor))
     )
     return complex_error, _weighted_rms(phase_error, weights), _weighted_rms(magnitude_error, weights)
 
@@ -185,13 +193,19 @@ def _fit_candidates(
     does not imply that either ideal all-pass family describes the A10D circuit.
     """
     weights = _log_frequency_weights(frequency_hz)
-    measured_peak = float(np.max(np.abs(measured)))
-    if not math.isfinite(measured_peak) or measured_peak <= 0.0:
-        raise ValueError("measured relative transfer has no finite non-zero magnitude")
-    normalized_measured = np.abs(measured) / measured_peak
-    measured_rms = measured_peak * float(
-        np.sqrt(np.sum(weights * np.square(normalized_measured)))
+    measured_component_scale, (normalized_measured,) = scale_complex_arrays(
+        (measured,), "measured relative transfer"
     )
+    normalized_magnitude = np.hypot(
+        normalized_measured.real, normalized_measured.imag
+    )
+    if measured_component_scale <= 0.0 or not np.all(np.isfinite(normalized_magnitude)):
+        raise ValueError("measured relative transfer has no finite non-zero magnitude")
+    normalized_rms = float(
+        np.sqrt(np.sum(weights * np.square(normalized_magnitude)))
+    )
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        measured_rms = measured_component_scale * normalized_rms
     if not math.isfinite(measured_rms) or measured_rms <= 0.0:
         raise ValueError(
             "measured relative transfer RMS is below the representable float64 range"
@@ -203,8 +217,10 @@ def _fit_candidates(
     def score(candidate: np.ndarray) -> float:
         # A common scale leaves the candidate ordering unchanged while
         # preventing overflow in complex residual energy.
-        scale = max(float(np.max(np.abs(candidate))), measured_peak)
-        residual = candidate / scale - measured / scale
+        _, (normalized_candidate, normalized_response) = scale_complex_arrays(
+            (candidate, measured), "candidate search responses"
+        )
+        residual = normalized_candidate - normalized_response
         return float(np.sum(weights * np.square(np.abs(residual))))
 
     # First-order: coarse global scan followed by four local log-frequency refinements.
@@ -312,12 +328,18 @@ def identify_phase_rotation(
     f = baseline.frequency_hz
     weights = _log_frequency_weights(f)
     h0 = baseline.complex_response
-    baseline_peak = float(np.max(np.abs(h0)))
-    if not math.isfinite(baseline_peak) or baseline_peak <= 0.0:
+    baseline_scale, (normalized_baseline,) = scale_complex_arrays(
+        (h0,), "0-degree baseline"
+    )
+    baseline_magnitude = np.hypot(
+        normalized_baseline.real, normalized_baseline.imag
+    )
+    baseline_peak = float(np.max(baseline_magnitude))
+    if baseline_scale <= 0.0 or not math.isfinite(baseline_peak) or baseline_peak <= 0.0:
         raise ValueError("0-degree baseline has no finite non-zero magnitude")
     # Conditioning is scale invariant: compare each bin with the baseline's
-    # own peak rather than an arbitrary absolute amplitude threshold.
-    if np.any(np.abs(h0) / baseline_peak <= 1e-12):
+    # own normalized peak rather than an absolute amplitude threshold.
+    if np.any(baseline_magnitude / baseline_peak <= 1e-12):
         raise ValueError("0-degree baseline contains near-zero bins relative to its peak; complex ratios would be ill-conditioned")
     diagnostics: list[AngleDiagnostics] = []
     warnings = [
@@ -329,8 +351,17 @@ def identify_phase_rotation(
         measured = _relative_complex_response(
             by_angle[angle].complex_response, h0, f"{angle}-degree"
         )
-        magnitude_floor = np.nextafter(0.0, 1.0)
-        magnitude_db = 20.0 * np.log10(np.maximum(np.abs(measured), magnitude_floor))
+        measured_component_scale, (normalized_measured,) = scale_complex_arrays(
+            (measured,), "measured relative transfer"
+        )
+        normalized_magnitude = np.hypot(
+            normalized_measured.real, normalized_measured.imag
+        )
+        if measured_component_scale <= 0.0 or np.any(normalized_magnitude <= 0.0):
+            raise ValueError("measured relative transfer has no finite non-zero magnitude")
+        magnitude_db = 20.0 * (
+            math.log10(measured_component_scale) + np.log10(normalized_magnitude)
+        )
         phase_unwrapped = np.rad2deg(np.unwrap(np.angle(measured)))
         candidates = _fit_candidates(f, measured, angle)
         diagnostics.append(AngleDiagnostics(
