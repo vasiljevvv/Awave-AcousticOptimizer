@@ -320,3 +320,16 @@ def test_measurement_page_has_one_plot_and_a_selector_for_all_three_graphs():
     assert 'self.graph_selector.addItem("Фаза", "phase")' in source
     assert "QTabWidget" not in source
     assert "self.graph_tabs" not in source
+
+
+def test_phase_rotation_experiment_keeps_right_cdt_reference_fixed():
+    page = source.split("def _build_phase_rotation_page", 1)[1].split(
+        "def _invalidate_phase_rotation_report", 1
+    )[0]
+    run = source.split("def _run_phase_rotation_identification", 1)[1].split(
+        "def _export_phase_rotation_report", 1
+    )[0]
+    assert "канал 2 (правый CDT" in page
+    assert "канал 2 (правый CDT, опора) не изменялся" in page
+    assert "if emitter_index == 1:" in run
+    assert "self, \"Опорный канал\"" in run
