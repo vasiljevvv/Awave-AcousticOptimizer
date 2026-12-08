@@ -13,7 +13,7 @@ from typing import Mapping
 
 import numpy as np
 
-from .alignment import PhaseRotationTransferModel
+from .alignment import PhaseRotationTransferModel, delay_phase_transfer
 from .models import A10DEmitterState, FrequencyResponse
 
 
@@ -84,8 +84,8 @@ def predict_emitter_response(
         raise TypeError("proposed_state must be A10DEmitterState")
 
     f = measured.frequency_hz
-    transfer = np.exp(
-        -2j * np.pi * f * (proposed_state.delay_ms - baseline_state.delay_ms) / 1000.0
+    transfer = delay_phase_transfer(
+        f, proposed_state.delay_ms - baseline_state.delay_ms
     )
     if proposed_state.polarity_deg != baseline_state.polarity_deg:
         transfer = -transfer
