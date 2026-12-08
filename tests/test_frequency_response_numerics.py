@@ -50,6 +50,25 @@ def test_complex_interpolation_preserves_wrapped_phase_continuity():
     assert np.all(np.isfinite(result.complex_response))
 
 
+def test_complex_interpolation_preserves_adjacent_float64_frequency_bins():
+    first = 1.0e16
+    second = np.nextafter(first, np.inf)
+    third = np.nextafter(second, np.inf)
+    frequency = np.array([first, second, third])
+    assert np.all(np.diff(np.log(frequency)) == 0.0)
+
+    source = FrequencyResponse(
+        frequency,
+        np.array([-3.0, 0.0, 6.0]),
+        np.array([15.0, 95.0, 175.0]),
+    )
+    result = interpolate_complex_response(source, frequency.copy())
+
+    np.testing.assert_array_equal(result.complex_response, source.complex_response)
+    np.testing.assert_array_equal(result.magnitude_db, source.magnitude_db)
+    np.testing.assert_array_equal(result.phase_deg, source.wrapped_phase_deg)
+
+
 def test_complex_interpolation_rejects_extrapolation_and_bad_grid():
     source = FrequencyResponse(np.array([100.0, 200.0, 400.0]), np.zeros(3), np.zeros(3))
     with pytest.raises(ValueError, match="does not extrapolate"):
