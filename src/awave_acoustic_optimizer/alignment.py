@@ -416,7 +416,7 @@ def _frequency_support_diagnostics(
     maximum_log_gap = float(np.max(log_steps))
     # Subtract logarithms instead of dividing endpoints: f[-1] / f[0] can overflow
     # even when both frequencies are finite and their octave span is representable.
-    span_octaves = float(np.log2(f[-1]) - np.log2(f[0]))
+    span_octaves = float(math.fsum(float(value) for value in log_steps))
     bins_per_octave = float((len(f) - 1) / span_octaves)
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
         gap_ratio = float(maximum_log_gap / median_log_step)

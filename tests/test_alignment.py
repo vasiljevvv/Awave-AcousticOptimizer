@@ -638,6 +638,21 @@ def test_frequency_support_diagnostics_detects_a_log_frequency_gap():
     assert gap_ratio > 20.0
 
 
+def test_frequency_support_diagnostics_preserves_adjacent_float_bins():
+    frequency = np.empty(9, dtype=np.float64)
+    frequency[0] = 1e16
+    for index in range(1, len(frequency)):
+        frequency[index] = np.nextafter(frequency[index - 1], np.inf)
+    span, _, _, gap_ratio, bins_per_octave, median_log_step, maximum_log_gap = (
+        _frequency_support_diagnostics(frequency)
+    )
+    assert span > 0.0
+    assert median_log_step > 0.0
+    assert maximum_log_gap == pytest.approx(median_log_step)
+    assert gap_ratio == pytest.approx(1.0)
+    assert bins_per_octave > 0.0
+
+
 @pytest.mark.parametrize("multiplier", [True, "2", float("nan"), float("inf"), -1.0])
 @pytest.mark.parametrize("priority_hz", [None, 500.0])
 def test_pair_optimizer_rejects_invalid_crossover_multiplier(multiplier, priority_hz):
