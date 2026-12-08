@@ -152,13 +152,13 @@ class MainWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(190)
+        sidebar.setFixedWidth(224)
         sidebar_layout = QVBoxLayout(sidebar)
         brand = QLabel("AWAVE")
-        brand.setStyleSheet("font-size: 19pt; font-weight: 700; letter-spacing: 2px;")
+        brand.setObjectName("Brand")
         sidebar_layout.addWidget(brand)
         subtitle = QLabel("ACOUSTIC OPTIMIZER")
-        subtitle.setStyleSheet("color: #8d9aa8; font-size: 8pt;")
+        subtitle.setObjectName("BrandAccent")
         sidebar_layout.addWidget(subtitle)
         sidebar_layout.addSpacing(20)
 
@@ -173,27 +173,30 @@ class MainWindow(QMainWindow):
         self.page_titles = ("Проект", "Акустические кроссоверы", "Измерения REW", "Этапы", "Отчёт")
         self.nav_buttons = []
         for index, title in enumerate(self.page_titles):
-            button = QPushButton(title)
+            button = QPushButton(f"{index + 1:02d}   {title}")
+            button.setObjectName("Navigation")
             button.setCheckable(True)
+            button.setMinimumHeight(44)
             button.clicked.connect(lambda checked=False, page=index: self._select_page(page))
             sidebar_layout.addWidget(button)
             self.nav_buttons.append(button)
         sidebar_layout.addStretch(1)
-        footer = QLabel("Awave A10D\\nWindows desktop")
+        footer = QLabel("AWAVE A10D\nWINDOWS DESKTOP")
+        footer.setObjectName("Muted")
         footer.setObjectName("Muted")
         sidebar_layout.addWidget(footer)
 
         content = QWidget()
         content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(22, 18, 22, 16)
-        content_layout.setSpacing(12)
+        content_layout.setContentsMargins(28, 22, 26, 20)
+        content_layout.setSpacing(16)
         header = QHBoxLayout()
         self.page_title = QLabel("Проект")
         self.page_title.setObjectName("PageTitle")
         header.addWidget(self.page_title)
         header.addStretch(1)
-        self.project_label = QLabel("Проект не открыт")
-        self.project_label.setObjectName("Muted")
+        self.project_label = QLabel("ПРОЕКТ НЕ ОТКРЫТ")
+        self.project_label.setObjectName("ProjectBadge")
         header.addWidget(self.project_label)
         content_layout.addLayout(header)
         for page in self.pages:
@@ -203,7 +206,7 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(sidebar)
         root_layout.addWidget(content, 1)
         self.setCentralWidget(root)
-        self.statusBar().showMessage("Готово")
+        self.statusBar().showMessage("Готово  ·  Awave AcousticOptimizer")
         self._select_page(0)
 
     def _select_page(self, index: int) -> None:
@@ -237,7 +240,7 @@ class MainWindow(QMainWindow):
             "Создайте проект и подтвердите исходные настройки семи физических излучателей."
         )
         self.project_info.setWordWrap(True)
-        self.project_info.setObjectName("Muted")
+        self.project_info.setObjectName("Hint")
         layout.addWidget(self.project_info)
 
         self.emitter_table = QTableWidget(7, 7)
@@ -260,7 +263,7 @@ class MainWindow(QMainWindow):
             "Снятый флажок означает явно выключенную границу."
         )
         info.setWordWrap(True)
-        info.setObjectName("Muted")
+        info.setObjectName("Hint")
         layout.addWidget(info)
         self.crossover_table = QTableWidget(7, 7)
         self.crossover_table.setHorizontalHeaderLabels([
@@ -319,14 +322,18 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.measurement_table, 1)
 
         graphs = QHBoxLayout()
-        self.magnitude_plot = pg.PlotWidget(background="#111419")
+        self.magnitude_plot = pg.PlotWidget(background="#101720")
         self.magnitude_plot.setLabel("left", "SPL", units="dB")
         self.magnitude_plot.setLabel("bottom", "Frequency", units="Hz")
-        self.magnitude_plot.showGrid(x=True, y=True, alpha=0.25)
-        self.phase_plot = pg.PlotWidget(background="#111419")
+        self.magnitude_plot.showGrid(x=True, y=True, alpha=0.32)
+        self.magnitude_plot.getAxis("left").setTextPen("#a9bacb")
+        self.magnitude_plot.getAxis("bottom").setTextPen("#a9bacb")
+        self.phase_plot = pg.PlotWidget(background="#101720")
         self.phase_plot.setLabel("left", "Phase", units="°")
         self.phase_plot.setLabel("bottom", "Frequency", units="Hz")
-        self.phase_plot.showGrid(x=True, y=True, alpha=0.25)
+        self.phase_plot.showGrid(x=True, y=True, alpha=0.32)
+        self.phase_plot.getAxis("left").setTextPen("#a9bacb")
+        self.phase_plot.getAxis("bottom").setTextPen("#a9bacb")
         graphs.addWidget(self.magnitude_plot)
         graphs.addWidget(self.phase_plot)
         layout.addLayout(graphs, 2)
@@ -617,7 +624,7 @@ class MainWindow(QMainWindow):
         if self.engine is None:
             return
         snapshot = self.engine.snapshot
-        self.project_label.setText(snapshot.project_name)
+        self.project_label.setText(f"●  {snapshot.project_name}")
         self.project_info.setText(
             f"Проект {snapshot.project_id} · профиль {snapshot.dsp_profile_id} · "
             f"завершено {len(snapshot.progress.completed_stage_ids)}/6 этапов"
