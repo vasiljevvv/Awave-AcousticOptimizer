@@ -582,6 +582,9 @@ class MainWindow(QMainWindow):
             "Phase Rotation", "Измерение REW", "Импорт",
         ])
         self.rotation_table.verticalHeader().setVisible(False)
+        self.rotation_table.setMinimumHeight(5 * 42 + 32)
+        for row in range(5):
+            self.rotation_table.setRowHeight(row, 42)
         self.rotation_table.horizontalHeader().setSectionResizeMode(
             1, QHeaderView.ResizeMode.Stretch
         )
