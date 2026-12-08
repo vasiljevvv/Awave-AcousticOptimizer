@@ -33,7 +33,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QProgressBar,
     QInputDialog,
-    QTabWidget,
 )
 
 from ..models import (
@@ -401,54 +400,39 @@ class MainWindow(QMainWindow):
         self.measurement_table.verticalHeader().setVisible(False)
         layout.addWidget(self.measurement_table, 1)
 
-        self.graph_tabs = QTabWidget()
-        self.graph_tabs.setObjectName("MeasurementGraphTabs")
-        self.magnitude_plot = pg.PlotWidget(background="#101720")
-        self.magnitude_plot.setObjectName("FrequencyPlot")
-        self.magnitude_plot.setMinimumHeight(230)
-        self.magnitude_plot.setLabel("left", "SPL", units="dB", **{"color": "#c3d2e1", "font-size": "10pt"})
-        self.magnitude_plot.setLabel("bottom", "Frequency", units="Hz", **{"color": "#c3d2e1", "font-size": "10pt"})
-        self.magnitude_plot.showGrid(x=True, y=True, alpha=0.22)
-        self.phase_plot = pg.PlotWidget(background="#101720")
-        self.phase_plot.setObjectName("FrequencyPlot")
-        self.phase_plot.setMinimumHeight(230)
-        self.phase_plot.setLabel("left", "Phase", units="°", **{"color": "#c3d2e1", "font-size": "10pt"})
-        self.phase_plot.setLabel("bottom", "Frequency", units="Hz", **{"color": "#c3d2e1", "font-size": "10pt"})
-        self.impulse_plot = pg.PlotWidget(background="#101720")
-        self.impulse_plot.setObjectName("ImpulsePlot")
-        self.impulse_plot.setMinimumHeight(230)
-        self.impulse_plot.setLabel("left", "Amplitude", units="%", **{"color": "#c3d2e1", "font-size": "10pt"})
-        self.impulse_plot.setLabel("bottom", "Time", units="ms", **{"color": "#c3d2e1", "font-size": "10pt"})
-        self.impulse_plot.setTitle("Импульсная характеристика — загрузите измерение из REW", color="#d6a85b")
-        self.graph_tabs.addTab(self.magnitude_plot, "АЧХ")
-        self.graph_tabs.addTab(self.impulse_plot, "Импульс")
-        self.graph_tabs.addTab(self.phase_plot, "Фаза")
+        graph_controls = QHBoxLayout()
+        graph_controls.addWidget(QLabel("Отображаемый график:"))
+        self.graph_selector = QComboBox()
+        self.graph_selector.addItem("АЧХ", "magnitude")
+        self.graph_selector.addItem("Импульсная характеристика", "impulse")
+        self.graph_selector.addItem("Фаза", "phase")
+        self.graph_selector.currentIndexChanged.connect(self._refresh_active_plot)
+        graph_controls.addWidget(self.graph_selector, 1)
+        graph_controls.addStretch(2)
+        layout.addLayout(graph_controls)
+
+        self.graph_plot = pg.PlotWidget(background="#101720")
+        self.graph_plot.setObjectName("MeasurementPlot")
+        self.graph_plot.setMinimumHeight(260)
+        self.graph_plot.getAxis("left").setPen("#435367")
+        self.graph_plot.getAxis("bottom").setPen("#435367")
+        self.graph_plot.getAxis("left").setTextPen("#aebfd0")
+        self.graph_plot.getAxis("bottom").setTextPen("#aebfd0")
+        self.graph_plot.showGrid(x=True, y=True, alpha=0.22)
+        self.graph_plot.getPlotItem().setClipToView(True)
+        self.graph_plot.getPlotItem().setDownsampling(auto=True, mode="peak")
+        self.graph_plot.setMouseEnabled(x=True, y=True)
         self._plot_response_data = None
         self._plot_impulse_data = None
-        self._plot_cursor_lines = {}
-        for plot_name, plot in (
-            ("magnitude", self.magnitude_plot),
-            ("impulse", self.impulse_plot),
-            ("phase", self.phase_plot),
-        ):
-            plot.getAxis("left").setPen("#435367")
-            plot.getAxis("bottom").setPen("#435367")
-            plot.getAxis("left").setTextPen("#aebfd0")
-            plot.getAxis("bottom").setTextPen("#aebfd0")
-            plot.showGrid(x=True, y=True, alpha=0.22)
-            plot.getPlotItem().setClipToView(True)
-            plot.getPlotItem().setDownsampling(auto=True, mode="peak")
-            plot.setMouseEnabled(x=True, y=True)
-            cursor = pg.InfiniteLine(
-                angle=90, movable=False,
-                pen=pg.mkPen("#75d8e2", width=1, style=Qt.PenStyle.DashLine),
-            )
-            plot.addItem(cursor, ignoreBounds=True)
-            self._plot_cursor_lines[plot_name] = cursor
-            plot.scene().sigMouseMoved.connect(
-                lambda position, source=plot_name: self._on_plot_mouse_moved(position, source)
-            )
-        layout.addWidget(self.graph_tabs, 2)
+        self._plot_cursor_line = pg.InfiniteLine(
+            angle=90, movable=False,
+            pen=pg.mkPen("#75d8e2", width=1, style=Qt.PenStyle.DashLine),
+        )
+        self.graph_plot.addItem(self._plot_cursor_line, ignoreBounds=True)
+        self.graph_plot.scene().sigMouseMoved.connect(
+            lambda position: self._on_plot_mouse_moved(position)
+        )
+        layout.addWidget(self.graph_plot, 2)
 
         self.plot_cursor_readout = QLabel(
             "Курсор: наведите на график для чтения ближайшей точки измерения"
@@ -1347,64 +1331,89 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(f"Отчёт Phase Rotation сохранён: {path}", 7000)
 
+    def _refresh_active_plot(self, *_args) -> None:
+        """Redraw the single measurement plot using the selected data domain."""
+        response = self._plot_response_data
+        impulse = self._plot_impulse_data
+        if response is not None:
+            self._plot_response(response, impulse)
+
     def _plot_response(self, response, impulse_response=None) -> None:
         self._plot_response_data = response
         self._plot_impulse_data = impulse_response
-        for plot in (self.magnitude_plot, self.phase_plot, self.impulse_plot):
-            plot.clear()
-        self.magnitude_plot.plot(
-            response.frequency_hz, response.magnitude_db,
-            pen=pg.mkPen("#55b9d5", width=2),
-        )
-        self.magnitude_plot.setLogMode(x=True, y=False)
-        self.magnitude_plot.setTitle("АЧХ", color="#c3d2e1")
-        if response.phase_deg is not None:
-            self.phase_plot.plot(
-                response.frequency_hz, response.phase_deg,
-                pen=pg.mkPen("#d6a85b", width=2),
-            )
-            self.phase_plot.setTitle("Фаза", color="#c3d2e1")
-        else:
-            self.phase_plot.setTitle("Фаза отсутствует в исходном файле", color="#d6a85b")
-        self.phase_plot.setLogMode(x=True, y=False)
+        plot = self.graph_plot
+        plot.clear()
+        plot.addItem(self._plot_cursor_line, ignoreBounds=True)
+        selected = self.graph_selector.currentData()
 
-        if impulse_response is not None:
-            self.impulse_plot.plot(
-                impulse_response.time_ms, impulse_response.amplitude,
-                pen=pg.mkPen("#75d8e2", width=1.6),
-            )
-            self.impulse_plot.setTitle(
-                f"Импульсная характеристика · {impulse_response.sample_rate_hz:g} Hz",
-                color="#c3d2e1",
-            )
+        if selected == "impulse":
+            plot.setLogMode(x=False, y=False)
+            plot.setLabel("left", "Амплитуда", units="%", **{
+                "color": "#c3d2e1", "font-size": "10pt"
+            })
+            plot.setLabel("bottom", "Время", units="ms", **{
+                "color": "#c3d2e1", "font-size": "10pt"
+            })
+            if impulse_response is None:
+                plot.setTitle(
+                    "Импульсная характеристика недоступна: импортируйте измерение из REW API",
+                    color="#d6a85b",
+                )
+            else:
+                plot.plot(
+                    impulse_response.time_ms, impulse_response.amplitude,
+                    pen=pg.mkPen("#75d8e2", width=1.6),
+                )
+                plot.setTitle(
+                    f"Импульсная характеристика · {impulse_response.sample_rate_hz:g} Hz",
+                    color="#c3d2e1",
+                )
+        elif selected == "phase":
+            plot.setLogMode(x=True, y=False)
+            plot.setLabel("left", "Фаза", units="°", **{
+                "color": "#c3d2e1", "font-size": "10pt"
+            })
+            plot.setLabel("bottom", "Частота", units="Hz", **{
+                "color": "#c3d2e1", "font-size": "10pt"
+            })
+            if response.phase_deg is None:
+                plot.setTitle("Фаза отсутствует в исходном файле", color="#d6a85b")
+            else:
+                plot.plot(
+                    response.frequency_hz, response.phase_deg,
+                    pen=pg.mkPen("#d6a85b", width=2),
+                )
+                plot.setTitle("Фаза", color="#c3d2e1")
         else:
-            self.impulse_plot.setTitle(
-                "Импульсная характеристика недоступна: импортируйте измерение из REW API",
-                color="#d6a85b",
+            plot.setLogMode(x=True, y=False)
+            plot.setLabel("left", "SPL", units="dB", **{
+                "color": "#c3d2e1", "font-size": "10pt"
+            })
+            plot.setLabel("bottom", "Частота", units="Hz", **{
+                "color": "#c3d2e1", "font-size": "10pt"
+            })
+            plot.plot(
+                response.frequency_hz, response.magnitude_db,
+                pen=pg.mkPen("#55b9d5", width=2),
             )
+            plot.setTitle("АЧХ", color="#c3d2e1")
 
-        for name, plot in (
-            ("magnitude", self.magnitude_plot),
-            ("impulse", self.impulse_plot),
-            ("phase", self.phase_plot),
-        ):
-            cursor = pg.InfiniteLine(
-                angle=90, movable=False,
-                pen=pg.mkPen("#75d8e2", width=1, style=Qt.PenStyle.DashLine),
-            )
-            plot.addItem(cursor, ignoreBounds=True)
-            self._plot_cursor_lines[name] = cursor
+        self._plot_cursor_line.setVisible(True)
         self.plot_cursor_readout.setText(
             "Курсор: наведите на график для чтения ближайшего исходного отсчёта"
         )
 
-    def _on_plot_mouse_moved(self, scene_position, source: str) -> None:
-        if source == "impulse":
+    def _on_plot_mouse_moved(self, scene_position) -> None:
+        plot = self.graph_plot
+        if not plot.sceneBoundingRect().contains(scene_position):
+            return
+        selected = self.graph_selector.currentData()
+        view_point = plot.getPlotItem().getViewBox().mapSceneToView(scene_position)
+
+        if selected == "impulse":
             impulse = self._plot_impulse_data
-            plot = self.impulse_plot
-            if impulse is None or not plot.sceneBoundingRect().contains(scene_position):
+            if impulse is None:
                 return
-            view_point = plot.getPlotItem().getViewBox().mapSceneToView(scene_position)
             time_ms = float(view_point.x())
             if not np.isfinite(time_ms):
                 return
@@ -1412,7 +1421,7 @@ class MainWindow(QMainWindow):
             index = int(np.argmin(np.abs(times - time_ms)))
             sample_time = float(times[index])
             amplitude = float(impulse.amplitude[index])
-            self._plot_cursor_lines["impulse"].setPos(sample_time)
+            self._plot_cursor_line.setPos(sample_time)
             self.plot_cursor_readout.setText(
                 f"Время: {sample_time:.4f} ms    |    "
                 f"Амплитуда: {amplitude:.6g} %    |    "
@@ -1421,34 +1430,40 @@ class MainWindow(QMainWindow):
             return
 
         response = self._plot_response_data
-        plot = self.magnitude_plot if source == "magnitude" else self.phase_plot
-        if response is None or not plot.sceneBoundingRect().contains(scene_position):
+        if response is None:
             return
         frequencies = np.asarray(response.frequency_hz, dtype=np.float64)
-        magnitudes = np.asarray(response.magnitude_db, dtype=np.float64)
-        if frequencies.size == 0 or magnitudes.size != frequencies.size:
+        if frequencies.size == 0 or np.any(~np.isfinite(frequencies)) or np.any(frequencies <= 0):
             return
-        if np.any(~np.isfinite(frequencies)) or np.any(frequencies <= 0):
-            return
-        view_point = plot.getPlotItem().getViewBox().mapSceneToView(scene_position)
         frequency_at_cursor = float(10.0 ** view_point.x())
         if not np.isfinite(frequency_at_cursor) or frequency_at_cursor <= 0:
             return
-        index = int(np.argmin(np.abs(np.log10(frequencies) - np.log10(frequency_at_cursor))))
+        index = int(np.argmin(
+            np.abs(np.log10(frequencies) - np.log10(frequency_at_cursor))
+        ))
         frequency = float(frequencies[index])
-        magnitude = float(magnitudes[index])
-        phase_values = response.phase_deg
-        phase_text = "—"
-        if phase_values is not None and len(phase_values) == frequencies.size:
+        if selected == "phase":
+            phase_values = response.phase_deg
+            if phase_values is None or len(phase_values) != frequencies.size:
+                return
             phase = float(phase_values[index])
-            if np.isfinite(phase):
-                phase_text = f"{phase:.2f}°"
-        cursor_x = float(np.log10(frequency))
-        self._plot_cursor_lines["magnitude"].setPos(cursor_x)
-        self._plot_cursor_lines["phase"].setPos(cursor_x)
+            if not np.isfinite(phase):
+                return
+            self._plot_cursor_line.setPos(float(np.log10(frequency)))
+            self.plot_cursor_readout.setText(
+                f"Частота: {frequency:.2f} Hz    |    Фаза: {phase:.2f}°    "
+                f"|    Точка: {index + 1} / {frequencies.size}"
+            )
+            return
+
+        magnitudes = np.asarray(response.magnitude_db, dtype=np.float64)
+        if magnitudes.size != frequencies.size:
+            return
+        magnitude = float(magnitudes[index])
+        self._plot_cursor_line.setPos(float(np.log10(frequency)))
         self.plot_cursor_readout.setText(
             f"Частота: {frequency:.2f} Hz    |    "
-            f"SPL: {magnitude:.2f} dB    |    Фаза: {phase_text}    "
+            f"SPL: {magnitude:.2f} dB    "
             f"|    Точка: {index + 1} / {frequencies.size}"
         )
 
