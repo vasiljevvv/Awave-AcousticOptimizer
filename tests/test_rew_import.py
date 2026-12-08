@@ -53,3 +53,12 @@ def test_a10d_state_constraints_and_confirmation():
 def test_subwoofer_is_one_physical_emitter():
     from awave_acoustic_optimizer.models import A10D_CHANNEL_GROUPS
     assert A10D_CHANNEL_GROUPS[6] == (7, 8)
+
+
+@pytest.mark.parametrize("payload", [
+    "20 1 0\\n30 broken 0\\n40 2 0\\n80 3 0",
+    "20 1 0\\n30\\n40 2 0\\n80 3 0",
+])
+def test_reject_malformed_numeric_rows_instead_of_silently_skipping(payload):
+    with pytest.raises(REWImportError, match="malformed numeric row|fewer than two columns"):
+        parse_rew_text(payload)
