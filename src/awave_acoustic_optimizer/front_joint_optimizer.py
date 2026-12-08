@@ -331,8 +331,8 @@ def optimize_front_joint(
                     maximum_score = score
                 # Tie eligibility is measured against the true maximum for
                 # this coordinate search, never against a moving selected score.
-                if (maximum_score - score <= 1e-12
-                        and (maximum_score - best_score > 1e-12
+                if (not score_drop_exceeds_tolerance(maximum_score, score, 1e-12)
+                        and (score_drop_exceeds_tolerance(maximum_score, best_score, 1e-12)
                              or candidate_preference < best_preference)):
                     best_score = score
                     best_state = candidate
@@ -408,9 +408,9 @@ def optimize_front_joint(
                 preference = (emitter_index, *all_pass_setting_preference(setting))
                 if score > maximum_ap_score:
                     maximum_ap_score = score
-                if (maximum_ap_score - score <= 1e-12
+                if (not score_drop_exceeds_tolerance(maximum_ap_score, score, 1e-12)
                         and (ap_setting is None
-                             or maximum_ap_score - (ap_score if ap_score is not None else proposed_group_score) > 1e-12
+                             or score_drop_exceeds_tolerance(maximum_ap_score, (ap_score if ap_score is not None else proposed_group_score), 1e-12)
                              or preference < best_ap_preference)):
                     ap_score = score
                     ap_emitter = emitter_index
