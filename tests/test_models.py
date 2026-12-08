@@ -274,3 +274,23 @@ def test_impulse_response_time_axis_is_finite_and_strictly_increasing():
     axis = impulse.time_ms
     assert np.all(np.isfinite(axis))
     assert np.all(np.diff(axis) > 0.0)
+
+
+def test_impulse_response_rejects_sample_clock_mismatch_above_one_ppm():
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    with pytest.raises(ValueError, match="conflicts with sample rate"):
+        ImpulseResponse(
+            0.0, (1.0 / 48000.0) * 1.001, 48000.0,
+            np.array([0.0, 1.0, 0.0]),
+        )
+
+
+def test_impulse_response_accepts_small_sample_clock_serialization_error():
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    impulse = ImpulseResponse(
+        0.0, (1.0 / 48000.0) * (1.0 + 5e-7), 48000.0,
+        np.array([0.0, 1.0, 0.0]),
+    )
+    assert impulse.sample_interval_s == pytest.approx((1.0 / 48000.0) * (1.0 + 5e-7))
