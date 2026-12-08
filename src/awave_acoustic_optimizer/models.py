@@ -25,6 +25,19 @@ def _finite_real_float(value: object, label: str) -> float:
         raise ValueError(f"{label} must be finite")
     return normalized
 
+def _real_float_array(values: object, label: str) -> np.ndarray:
+    """Accept only real numeric array dtypes; never silently coerce bool/text/complex."""
+    try:
+        raw = np.asarray(values)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"{label} must be a real numeric array") from exc
+    if raw.dtype.kind not in "iuf":
+        raise TypeError(f"{label} must be a real numeric array")
+    try:
+        return raw.astype(np.float64, copy=True)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"{label} cannot be represented as float64") from exc
+
 
 @dataclass(frozen=True)
 class DSPProfile:
@@ -73,9 +86,12 @@ class FrequencyResponse:
     source_name: str = ""
 
     def __post_init__(self) -> None:
-        f = np.asarray(self.frequency_hz, dtype=np.float64).copy()
-        mag = np.asarray(self.magnitude_db, dtype=np.float64).copy()
-        phase = None if self.phase_deg is None else np.asarray(self.phase_deg, dtype=np.float64).copy()
+        f = _real_float_array(self.frequency_hz, "frequency")
+        mag = _real_float_array(self.magnitude_db, "magnitude")
+        phase = (
+            None if self.phase_deg is None
+            else _real_float_array(self.phase_deg, "phase")
+        )
         if f.ndim != 1 or len(f) < 3 or mag.shape != f.shape:
             raise ValueError("frequency and magnitude must be matching 1D arrays with at least 3 bins")
         if not np.all(np.isfinite(f)) or np.any(f <= 0) or np.any(np.diff(f) <= 0):
@@ -155,7 +171,7 @@ class ImpulseResponse:
     source_name: str = ""
 
     def __post_init__(self) -> None:
-        values = np.asarray(self.amplitude, dtype=np.float64).copy()
+        values = _real_float_array(self.amplitude, "impulse response amplitude")
         if values.ndim != 1 or len(values) < 3 or not np.all(np.isfinite(values)):
             raise ValueError("impulse response must contain at least three finite 1D samples")
         for label, value in (
