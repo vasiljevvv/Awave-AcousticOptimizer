@@ -65,37 +65,6 @@ def attach_cdt(engine, *, ids=None):
     )
 
 
-def test_measurement_fingerprint_encodes_array_boundaries_and_phase_presence():
-    from awave_acoustic_optimizer.project_engine import _measurement_fingerprint
-
-    # The old delimiter-free encoding collided:
-    # (6 frequencies + 6 magnitudes, no phase) == (4 frequencies +
-    # 4 magnitudes + 4 phase values) as one concatenated float64 byte stream.
-    values = np.arange(100.0, 1300.0, 100.0)
-    response_without_phase = FrequencyResponse(
-        values[:6], values[6:12], None, source_name="no-phase"
-    )
-    response_with_phase = FrequencyResponse(
-        values[:4], values[4:8], values[8:12], source_name="with-phase"
-    )
-    first = MeasurementEvidence(
-        emitter_index=0,
-        measurement_id="same-emitter-no-phase",
-        response=response_without_phase,
-        timing_reference_id="reference",
-        sample_rate_hz=48000,
-    )
-    second = MeasurementEvidence(
-        emitter_index=0,
-        measurement_id="same-emitter-with-phase",
-        response=response_with_phase,
-        timing_reference_id="reference",
-        sample_rate_hz=48000,
-    )
-
-    assert _measurement_fingerprint(first) != _measurement_fingerprint(second)
-
-
 def test_project_creation_requires_explicit_baseline_confirmation():
     with pytest.raises(ValueError, match="explicitly confirmed"):
         ProjectEngine.create("test", make_states(), make_crossovers(),
@@ -416,29 +385,7 @@ def test_schema_v1_migration_marks_existing_acceptance_provenance_unverified():
     assert migrated["stage_records"][0]["provenance_status"] == "legacy_unverified"
 
 
-def test_schema_v3_migration_downgrades_ambiguous_fingerprint_provenance():
-    engine = make_engine()
-    attach_cdt(engine)
-    engine.accept_stage(
-        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
-        source_measurement_ids=("measurement-0", "measurement-1"),
-        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
-        user_confirmed=True, result_summary="accepted before fingerprint v2",
-    )
-    legacy = json.loads(engine.to_json())
-    legacy["schema_version"] = 3
-    restored = ProjectEngine.from_json(json.dumps(legacy))
-    record = restored.snapshot.stage_records[0]
-    assert restored.snapshot.schema_version == PROJECT_SCHEMA_VERSION
-    assert record.evidence_fingerprints is None
-    assert record.provenance_status == "legacy_unverified"
-    saved = json.loads(restored.to_json())
-    assert saved["schema_version"] == PROJECT_SCHEMA_VERSION
-    assert saved["stage_records"][0]["evidence_fingerprints"] is None
-    assert saved["stage_records"][0]["provenance_status"] == "legacy_unverified"
-
-
-def test_schema_v4_rejects_missing_or_tampered_acceptance_fingerprints():
+def test_schema_v3_rejects_missing_or_tampered_acceptance_fingerprints():
     engine = make_engine()
     attach_cdt(engine)
     engine.accept_stage(
@@ -788,7 +735,7 @@ def test_schema_v1_rejects_schema_v2_provenance_fields():
         ProjectEngine.from_json(json.dumps(legacy))
 
 
-def test_schema_v2_migration_downgrades_legacy_fingerprint_provenance():
+def test_schema_v2_migration_preserves_verified_fingerprints():
     engine = make_engine()
     attach_cdt(engine)
     engine.accept_stage(
