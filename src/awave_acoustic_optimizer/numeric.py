@@ -2,9 +2,18 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from numbers import Complex, Real
 
 import numpy as np
+
+
+def require_python_int_mapping_keys(values: object, label: str) -> None:
+    """Require a mapping whose keys are exact built-in Python integers."""
+    if not isinstance(values, Mapping):
+        raise TypeError(f"{label} must be a mapping")
+    if any(type(key) is not int for key in values):
+        raise TypeError(f"{label} keys must be Python integers")
 
 
 def finite_real_float(value: object, label: str) -> float:
