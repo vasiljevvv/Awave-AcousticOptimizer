@@ -853,3 +853,18 @@ def test_stage_acceptance_rejects_text_as_source_measurement_id_sequence():
             source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
             user_confirmed=True, result_summary="invalid scalar ID sequence",
         )
+
+
+def test_stage_acceptance_deep_freezes_mutable_evidence_fingerprint_pairs():
+    fingerprints = [[0, "a" * 64], [1, "b" * 64]]
+    acceptance = StageAcceptance(
+        "cdt_pair", make_states(), make_states(), ["left", "right"], "accepted",
+        evidence_fingerprints=fingerprints,
+    )
+    fingerprints[0][1] = "0" * 64
+    fingerprints.append([2, "c" * 64])
+    assert acceptance.evidence_fingerprints == (
+        (0, "a" * 64),
+        (1, "b" * 64),
+    )
+    assert all(type(item) is tuple for item in acceptance.evidence_fingerprints)
