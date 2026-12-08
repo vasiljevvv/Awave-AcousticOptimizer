@@ -250,3 +250,37 @@ def test_phase_rotation_model_requires_string_provenance():
             transfer=np.ones((2, 3), dtype=complex),
             provenance=None,
         )
+
+
+
+def test_pair_optimizer_breaks_equal_score_ties_with_minimum_hardware_change():
+    f = np.geomspace(80.0, 8000.0, 121)
+    a = response(f, np.zeros(len(f)))
+    result = optimize_pair(
+        a, a,
+        delay_candidates_ms=np.array([-2.0, -1.0, 0.0, 1.0, 2.0]),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert result.score == pytest.approx(1.0)
+    assert result.delay_correction_ms == 0.0
+    assert result.polarity_deg == 0
+    assert result.phase_rotation_deg == 0
+
+
+def test_pair_optimizer_equal_score_tie_prefers_zero_rotation_and_polarity():
+    f = np.geomspace(80.0, 8000.0, 121)
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(f)), dtype=complex)
+    model = PhaseRotationTransferModel(
+        f, angles, transfer, validated=True, provenance="flat synthetic test model"
+    )
+    a = response(f, np.zeros(len(f)))
+    result = optimize_pair(
+        a, a,
+        delay_candidates_ms=np.array([-1.0, 0.0, 1.0]),
+        dsp_profile=AWAVE_A10D_PROFILE,
+        phase_rotation_model=model,
+    )
+    assert result.delay_correction_ms == 0.0
+    assert result.polarity_deg == 0
+    assert result.phase_rotation_deg == 0
