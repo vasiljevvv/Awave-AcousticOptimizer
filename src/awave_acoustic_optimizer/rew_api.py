@@ -187,12 +187,22 @@ class RewApiClient:
         if not isinstance(payload, list):
             raise ValueError("REW API /measurements did not return a measurement list")
         summaries = []
-        for item in payload:
+        seen_uuids: set[str] = set()
+        for index, item in enumerate(payload):
             if not isinstance(item, dict):
-                continue
+                raise ValueError(
+                    f"REW API measurement entry at index {index} is not an object"
+                )
             measurement_uuid = item.get("uuid")
             if not isinstance(measurement_uuid, str) or not measurement_uuid.strip():
-                continue
+                raise ValueError(
+                    f"REW API measurement entry at index {index} has no valid UUID"
+                )
+            if measurement_uuid in seen_uuids:
+                raise ValueError(
+                    f"REW API returned duplicate measurement UUID {measurement_uuid!r}"
+                )
+            seen_uuids.add(measurement_uuid)
             title = item.get("title")
             if title is None or title == "":
                 title = measurement_uuid
