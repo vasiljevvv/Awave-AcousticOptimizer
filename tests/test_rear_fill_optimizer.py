@@ -258,3 +258,38 @@ def test_rear_fill_rejects_wrong_phase_rotation_model_type():
             candidate_states=candidates, policy=policy,
             phase_rotation_models={4: object()},
         )
+
+
+def test_rear_front_level_metric_is_invariant_to_frequency_bin_density():
+    from awave_acoustic_optimizer.alignment import _log_frequency_weights
+
+    sparse = np.geomspace(200.0, 8000.0, 31)
+    dense = np.unique(np.concatenate((
+        sparse, np.geomspace(700.0, 1400.0, 151)
+    )))
+
+    def responses_for(frequency):
+        x = np.log2(frequency / frequency[0]) / np.log2(frequency[-1] / frequency[0])
+        front_power = 0.5 + 2.0 * x
+        rear_power = 0.8 + 0.3 * x
+        return {
+            **{index: np.sqrt(front_power).astype(complex) for index in (0, 1, 2, 3, 6)},
+            **{index: np.sqrt(rear_power).astype(complex) for index in (4, 5)},
+        }
+
+    sparse_metrics = _rear_fill_metrics(responses_for(sparse), sparse)
+    dense_metrics = _rear_fill_metrics(responses_for(dense), dense)
+    assert dense_metrics.rear_to_front_level_db == pytest.approx(
+        sparse_metrics.rear_to_front_level_db, abs=2e-3
+    )
+
+    weights = _log_frequency_weights(dense)
+    responses = responses_for(dense)
+    expected_front = np.dot(weights, 5.0 * (0.5 + 2.0 * (
+        np.log2(dense / dense[0]) / np.log2(dense[-1] / dense[0])
+    ))) / np.sum(weights)
+    expected_rear = np.dot(weights, 2.0 * (0.8 + 0.3 * (
+        np.log2(dense / dense[0]) / np.log2(dense[-1] / dense[0])
+    ))) / np.sum(weights)
+    expected_db = 10.0 * np.log10(expected_rear / expected_front)
+    assert dense_metrics.rear_to_front_level_db == pytest.approx(expected_db, abs=1e-10)
