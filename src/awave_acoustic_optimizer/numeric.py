@@ -123,13 +123,22 @@ def require_below_nyquist(
     frequency_hz: np.ndarray, sample_rate_hz: float, label: str = "frequency grid"
 ) -> None:
     """Reject frequency samples materially above the acquisition Nyquist limit."""
-    frequency = np.asarray(frequency_hz, dtype=np.float64)
-    nyquist_hz = float(sample_rate_hz) * 0.5
+    try:
+        frequency = real_float_array(frequency_hz, label)
+        sample_rate = finite_real_float(sample_rate_hz, "sample rate")
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} and sample rate must be real numeric values") from exc
+    if (frequency.ndim != 1 or len(frequency) == 0
+            or not np.all(np.isfinite(frequency))
+            or np.any(frequency <= 0.0)
+            or np.any(np.diff(frequency) <= 0.0)):
+        raise ValueError(f"{label} must be finite, positive and strictly increasing")
+    if sample_rate <= 0.0:
+        raise ValueError("sample rate must be finite and positive")
+    nyquist_hz = sample_rate * 0.5
     # A tiny relative allowance accommodates decimal serialization/rounding at
     # an exact Nyquist endpoint; it is not permission to extend the measured band.
     maximum_hz = nyquist_hz * (1.0 + 1e-9)
-    if frequency.ndim != 1 or len(frequency) == 0:
-        raise ValueError(f"{label} must be a non-empty one-dimensional array")
     if not math.isfinite(nyquist_hz) or not math.isfinite(maximum_hz):
         raise ValueError("sample-rate Nyquist limit is not representable")
     if float(frequency[-1]) > maximum_hz:
