@@ -86,6 +86,8 @@ class FrequencyResponse:
     source_name: str = ""
 
     def __post_init__(self) -> None:
+        if not isinstance(self.source_name, str):
+            raise TypeError("source_name must be a string")
         f = _real_float_array(self.frequency_hz, "frequency")
         mag = _real_float_array(self.magnitude_db, "magnitude")
         phase = (
@@ -171,6 +173,10 @@ class ImpulseResponse:
     source_name: str = ""
 
     def __post_init__(self) -> None:
+        if not isinstance(self.timing_reference, str):
+            raise TypeError("timing_reference must be a string")
+        if not isinstance(self.source_name, str):
+            raise TypeError("source_name must be a string")
         values = _real_float_array(self.amplitude, "impulse response amplitude")
         if values.ndim != 1 or len(values) < 3 or not np.all(np.isfinite(values)):
             raise ValueError("impulse response must contain at least three finite 1D samples")
@@ -192,6 +198,13 @@ class ImpulseResponse:
             raise ValueError(
                 "impulse response sample interval is too small to preserve a strictly increasing time axis"
             )
+        time_axis_ms = (
+            start_time + np.arange(len(values), dtype=np.float64) * sample_interval
+        ) * 1000.0
+        if not np.all(np.isfinite(time_axis_ms)):
+            raise ValueError("impulse response millisecond time axis exceeds finite float64 range")
+        if np.any(np.diff(time_axis_ms) <= 0.0):
+            raise ValueError("impulse response millisecond time axis must be strictly increasing")
         values.setflags(write=False)
         object.__setattr__(self, "start_time_s", start_time)
         object.__setattr__(self, "sample_interval_s", sample_interval)
