@@ -1,0 +1,175 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
+from awave_acoustic_optimizer.rear_fill_optimizer import RearFillPolicy, optimize_rear_fill
+from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
+
+
+def rear_fixture(phases=None, magnitudes=None):
+    f = np.geomspace(80.0, 12000.0, 121)
+    indices = tuple(range(7))
+    phases = phases or {index: np.zeros(len(f)) for index in indices}
+    magnitudes = magnitudes or {index: np.zeros(len(f)) for index in indices}
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"rear-{index}", FrequencyResponse(f, magnitudes[index], phases[index]),
+            "independent-rear-ref", 48000, reference_drift_ms=0.0, clipped=False,
+        )
+        for index in indices
+    }
+    states = {index: A10DEmitterState(0.0, 0, 0) for index in indices}
+    candidates = {
+        4: (states[4], A10DEmitterState(0.0, 180, 0)),
+        5: (states[5], A10DEmitterState(0.0, 180, 0)),
+    }
+    policy = RearFillPolicy(
+        evaluation_band_hz=(200.0, 8000.0),
+        minimum_rear_to_front_level_db=-5.0,
+        maximum_rear_to_front_level_db=-3.0,
+        maximum_system_score_degradation=0.9,
+    )
+    return f, measurements, states, candidates, policy
+
+
+def test_rear_fill_optimizes_rear_only_and_preserves_fixed_front_sub():
+    f, measurements, states, candidates, policy = rear_fixture(
+        phases={index: np.full(121, 180.0) if index in (4, 5) else np.zeros(121)
+                for index in range(7)}
+    )
+    result = optimize_rear_fill(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, policy=policy,
+        validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
+    )
+    assert result.feasible
+    assert result.recommendation_ready
+    assert result.proposed_states[4].polarity_deg == 180
+    assert result.proposed_states[5].polarity_deg == 180
+    for index in (0, 1, 2, 3, 6):
+        assert result.proposed_states[index] == states[index]
+    assert result.proposed_metrics.combined_system_score > result.baseline_metrics.combined_system_score
+    assert result.proposed_metrics.rear_to_front_level_db == pytest.approx(
+        result.baseline_metrics.rear_to_front_level_db
+    )
+
+
+def test_rear_fill_rejects_one_sided_change_that_degrades_accepted_rear_pair():
+    f, measurements, states, candidates, policy = rear_fixture(
+        phases={index: np.full(121, 180.0) if index in (4, 5) else np.zeros(121)
+                for index in range(7)}
+    )
+    candidates = {
+        4: (states[4], A10DEmitterState(0.0, 180, 0)),
+        5: (states[5],),
+    }
+    result = optimize_rear_fill(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, policy=policy,
+    )
+    assert result.proposed_states[4] == states[4]
+    assert result.proposed_states[5] == states[5]
+    assert result.proposed_metrics.rear_pair_score >= result.baseline_metrics.rear_pair_score
+
+
+def test_rear_fill_requires_explicit_user_level_and_degradation_limits():
+    with pytest.raises(TypeError):
+        RearFillPolicy(evaluation_band_hz=(200.0, 8000.0))
+    with pytest.raises(ValueError, match="minimum rear/front level"):
+        RearFillPolicy((200.0, 8000.0), -3.0, -5.0, 0.2)
+    with pytest.raises(ValueError, match="within"):
+        RearFillPolicy((200.0, 8000.0), -20.0, -10.0, 1.1)
+
+
+def test_rear_fill_returns_infeasible_when_user_level_range_cannot_be_met():
+    f, measurements, states, candidates, _ = rear_fixture()
+    restrictive_policy = RearFillPolicy(
+        evaluation_band_hz=(200.0, 8000.0),
+        minimum_rear_to_front_level_db=-20.0,
+        maximum_rear_to_front_level_db=-10.0,
+        maximum_system_score_degradation=1.0,
+    )
+    result = optimize_rear_fill(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, policy=restrictive_policy,
+    )
+    assert not result.feasible
+    assert not result.recommendation_ready
+    assert "No rear L/R candidate" in result.explanation
+
+
+def test_rear_fill_requires_full_validated_rotation_model_for_nonzero_rotation():
+    f, measurements, states, candidates, policy = rear_fixture()
+    candidates[4] = (states[4], A10DEmitterState(0.0, 0, 6))
+    angles = tuple(range(0, 361, 6))
+    model = PhaseRotationTransferModel(
+        f, angles, np.ones((len(angles), len(f)), dtype=complex), validated=False
+    )
+    with pytest.raises(ValueError, match="not validated"):
+        optimize_rear_fill(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, policy=policy,
+            phase_rotation_models={4: model},
+        )
+    with pytest.raises(ValueError, match="require a validated transfer model"):
+        optimize_rear_fill(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, policy=policy,
+        )
+
+
+def test_rear_fill_uses_only_validated_contiguous_band_and_user_evaluation_band():
+    f, measurements, states, candidates, policy = rear_fixture()
+    mask = np.ones(len(f), dtype=bool)
+    mask[:5] = False
+    mask[-5:] = False
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"masked-{index}", item.response, item.timing_reference_id,
+            item.sample_rate_hz, reference_drift_ms=0.0, clipped=False, valid_mask=mask,
+        )
+        for index, item in measurements.items()
+    }
+    result = optimize_rear_fill(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, policy=policy,
+    )
+    assert result.validation.common_valid_bin_count == 111
+    assert result.evaluated_combinations == 4
+
+
+def test_rear_fill_rejects_disjoint_bins_missing_emitters_and_large_search_grid():
+    f, measurements, states, candidates, policy = rear_fixture()
+    mask = np.ones(len(f), dtype=bool)
+    mask[50:55] = False
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"gap-{index}", item.response, item.timing_reference_id,
+            item.sample_rate_hz, reference_drift_ms=0.0, clipped=False, valid_mask=mask,
+        )
+        for index, item in measurements.items()
+    }
+    with pytest.raises(ValueError, match="contiguous common valid frequency band"):
+        optimize_rear_fill(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, policy=policy,
+        )
+    del measurements[6]
+    with pytest.raises(ValueError, match="measurement validation failed"):
+        optimize_rear_fill(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, policy=policy,
+        )
+    _, clean, states, _, policy = rear_fixture()
+    many = {
+        4: tuple(A10DEmitterState(float(i) / 100, 0, 0) for i in range(101)),
+        5: tuple(A10DEmitterState(float(i) / 100, 0, 0) for i in range(101)),
+    }
+    many[4] = (states[4], *many[4][1:])
+    many[5] = (states[5], *many[5][1:])
+    with pytest.raises(ValueError, match="combinations"):
+        optimize_rear_fill(
+            measurements=clean, baseline_states=states,
+            candidate_states=many, policy=policy,
+        )
