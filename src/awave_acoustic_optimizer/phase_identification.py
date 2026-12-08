@@ -38,6 +38,12 @@ class RotationMeasurement:
                 or not np.all(np.isfinite(phase)) or np.any(f <= 0)
                 or np.any(np.diff(f) <= 0)):
             raise ValueError("measurement arrays must be finite, matching, and use an increasing frequency grid")
+        max_linear_db = 20.0 * math.log10(np.finfo(np.float64).max) - 10.0
+        min_linear_db = 20.0 * math.log10(np.nextafter(0.0, 1.0)) + 10.0
+        if np.any(mag > max_linear_db) or np.any(mag < min_linear_db):
+            raise ValueError(
+                "measurement magnitude exceeds the finite non-zero float64 complex-FRF range"
+            )
         for value in (f, mag, phase):
             value.setflags(write=False)
         object.__setattr__(self, "frequency_hz", f)
