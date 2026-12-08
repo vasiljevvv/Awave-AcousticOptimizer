@@ -441,6 +441,9 @@ def assess_delay_reliability(
                     robustness_valid = False
                     break
                 seen_noise_levels.add(level)
+            # A zero-noise control is useful, but cannot establish robustness.
+            if not any(level > 0.0 for level in seen_noise_levels):
+                robustness_valid = False
         except (AttributeError, TypeError, ValueError, OverflowError):
             robustness_valid = False
             noise_levels = ()
