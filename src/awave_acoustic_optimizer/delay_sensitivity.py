@@ -94,7 +94,7 @@ def analyze_delay_band_sensitivity(
             or not np.all(np.isfinite(b.real)) or not np.all(np.isfinite(b.imag))
             or np.any(np.abs(a) == 0.0) or np.any(np.abs(b) == 0.0)):
         raise ValueError("complex FRFs must be finite and non-zero")
-    if (delays.ndim != 1 or len(delays) == 0 or not np.all(np.isfinite(delays))
+    if (delays.ndim != 1 or len(delays) < 2 or not np.all(np.isfinite(delays))
             or np.any(np.diff(delays) <= 0.0) or not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0))):
         raise ValueError("Delay candidates must be finite, increasing and include zero")
 
