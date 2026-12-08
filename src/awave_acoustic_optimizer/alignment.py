@@ -317,6 +317,23 @@ class PairAlignmentResult:
     crossover_priority_multiplier: float = 8.0
 
 
+def _stable_positive_median(values: np.ndarray) -> float:
+    """Median positive finite values without overflowing an even midpoint."""
+    ordered = np.sort(np.asarray(values, dtype=np.float64))
+    if ordered.ndim != 1 or len(ordered) == 0:
+        raise ValueError("median requires a non-empty one-dimensional array")
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        result = float(ordered[middle])
+    else:
+        lower = float(ordered[middle - 1])
+        upper = float(ordered[middle])
+        result = lower + 0.5 * (upper - lower)
+    if not math.isfinite(result) or result <= 0.0:
+        raise ValueError("positive frequency-step median is not representable")
+    return result
+
+
 def _delay_frequency_diagnostics(
     frequency_hz: np.ndarray,
 ) -> tuple[float, float | None, float | None]:
@@ -325,19 +342,33 @@ def _delay_frequency_diagnostics(
     1000 / bandwidth_hz is the first-null scale for a rectangular frequency
     aperture, not a confidence interval. A discrete alias period is reported
     only when frequency spacing is numerically uniform; it is not inferred
-    from logarithmic or irregular grids.
+    from logarithmic or irregular grids. Unrepresentable diagnostics fail
+    closed instead of returning infinity in an otherwise valid result object.
     """
     f = np.asarray(frequency_hz, dtype=np.float64)
+    if (f.ndim != 1 or len(f) < 3 or not np.all(np.isfinite(f))
+            or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
+        raise ValueError("delay diagnostics require a finite positive increasing frequency grid")
     bandwidth = float(f[-1] - f[0])
     if not math.isfinite(bandwidth) or bandwidth <= 0.0:
         raise ValueError("frequency bandwidth must be finite and positive")
-    resolution_ms = 1000.0 / bandwidth
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        resolution_ms = float(1000.0 / bandwidth)
+    if not math.isfinite(resolution_ms) or resolution_ms <= 0.0:
+        raise ValueError("delay resolution is outside the representable float64 range")
     steps = np.diff(f)
-    median_step = float(np.median(steps))
-    relative_deviation = float(np.max(np.abs(steps - median_step)) / median_step)
+    median_step = _stable_positive_median(steps)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        relative_steps = steps / median_step
+        relative_deviation = float(np.max(np.abs(relative_steps - 1.0)))
+    if not math.isfinite(relative_deviation):
+        raise ValueError("frequency-step deviation is outside the representable float64 range")
     alias_period_ms = None
     if relative_deviation <= 1e-6:
-        alias_period_ms = 1000.0 / median_step
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            alias_period_ms = float(1000.0 / median_step)
+        if not math.isfinite(alias_period_ms) or alias_period_ms <= 0.0:
+            raise ValueError("delay alias period is outside the representable float64 range")
     return resolution_ms, alias_period_ms, relative_deviation
 
 
@@ -350,13 +381,18 @@ def _frequency_support_diagnostics(
             or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
         raise ValueError("frequency support must be finite, positive and increasing")
     steps = np.diff(f)
-    median_step = float(np.median(steps))
+    median_step = _stable_positive_median(steps)
     maximum_gap = float(np.max(steps))
     # Subtract logarithms instead of dividing endpoints: f[-1] / f[0] can overflow
     # even when both frequencies are finite and their octave span is representable.
     span_octaves = float(np.log2(f[-1]) - np.log2(f[0]))
     bins_per_octave = float((len(f) - 1) / span_octaves)
-    gap_ratio = maximum_gap / median_step
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        gap_ratio = float(maximum_gap / median_step)
+    if (not math.isfinite(span_octaves) or span_octaves <= 0.0
+            or not math.isfinite(bins_per_octave) or bins_per_octave <= 0.0
+            or not math.isfinite(gap_ratio) or gap_ratio <= 0.0):
+        raise ValueError("frequency support diagnostics are outside the representable float64 range")
     return span_octaves, median_step, maximum_gap, gap_ratio, bins_per_octave
 
 
