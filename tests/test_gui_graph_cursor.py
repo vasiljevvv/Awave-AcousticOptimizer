@@ -110,3 +110,12 @@ def test_impulse_comparison_uses_original_rew_time_axes_without_sample_rate_matc
     assert "Частоты дискретизации могут различаться" in gui
     assert "одной позиции" in gui
     assert "пересчёт и" in gui
+
+
+
+def test_impulse_cursor_reports_nearest_samples_for_every_compared_emitter():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "for paired_index in self._comparison_emitter_indices(self._plot_emitter_index):" in source
+    assert "paired_times = paired_impulse.time_ms" in source
+    assert "paired_sample_index = int(np.argmin(np.abs(paired_times - time_ms)))" in source
+    assert 'self.plot_cursor_readout.setText("\\n".join(rows))' in source
