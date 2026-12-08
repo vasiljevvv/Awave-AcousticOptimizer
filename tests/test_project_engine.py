@@ -377,9 +377,11 @@ def test_schema_v1_migration_marks_existing_acceptance_provenance_unverified():
     record = restored.snapshot.stage_records[0]
     assert restored.snapshot.schema_version == PROJECT_SCHEMA_VERSION
     assert record.evidence_fingerprints is None
+    assert record.provenance_status == "legacy_unverified"
     migrated = json.loads(restored.to_json())
     assert migrated["schema_version"] == PROJECT_SCHEMA_VERSION
     assert migrated["stage_records"][0]["evidence_fingerprints"] is None
+    assert migrated["stage_records"][0]["provenance_status"] == "legacy_unverified"
 
 
 def test_schema_v2_rejects_missing_or_tampered_acceptance_fingerprints():
@@ -396,6 +398,10 @@ def test_schema_v2_rejects_missing_or_tampered_acceptance_fingerprints():
     missing["stage_records"][0].pop("evidence_fingerprints")
     with pytest.raises(ValueError, match="missing required fields"):
         ProjectEngine.from_json(json.dumps(missing))
+    null_fingerprint = json.loads(json.dumps(data))
+    null_fingerprint["stage_records"][0]["evidence_fingerprints"] = None
+    with pytest.raises(ValueError, match="provenance_status must agree"):
+        ProjectEngine.from_json(json.dumps(null_fingerprint))
     tampered = json.loads(json.dumps(data))
     tampered["stage_records"][0]["evidence_fingerprints"][0][1] = "0" * 64
     with pytest.raises(ValueError, match="measurement evidence provenance"):
@@ -630,4 +636,39 @@ def test_project_json_load_rejects_boolean_schema_version():
     data = json.loads(engine.to_json())
     data["schema_version"] = True
     with pytest.raises(ValueError, match="schema version"):
+        ProjectEngine.from_json(json.dumps(data))
+
+
+def test_schema_v2_null_fingerprint_migrates_to_explicit_legacy_status():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="accepted",
+    )
+    legacy = json.loads(engine.to_json())
+    legacy["schema_version"] = 2
+    legacy["stage_records"][0]["evidence_fingerprints"] = None
+    legacy["stage_records"][0].pop("provenance_status")
+    restored = ProjectEngine.from_json(json.dumps(legacy))
+    record = restored.snapshot.stage_records[0]
+    assert record.evidence_fingerprints is None
+    assert record.provenance_status == "legacy_unverified"
+
+
+@pytest.mark.parametrize("fingerprints", [[[]], [[0]], [[0, "bad", "extra"]], [None], "bad"])
+def test_project_json_load_rejects_malformed_fingerprint_pairs(fingerprints):
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("measurement-0", "measurement-1"),
+        source_measurement_fingerprints=engine.measurement_fingerprint("cdt_pair"),
+        user_confirmed=True, result_summary="accepted",
+    )
+    data = json.loads(engine.to_json())
+    data["stage_records"][0]["evidence_fingerprints"] = fingerprints
+    with pytest.raises(ValueError, match="fingerprint"):
         ProjectEngine.from_json(json.dumps(data))
