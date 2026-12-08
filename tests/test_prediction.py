@@ -106,6 +106,19 @@ def test_magnitude_only_measurement_cannot_be_predicted_as_complex():
 
 
 
+def test_predicted_response_accepts_large_equivalent_unwrapped_phase():
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    phase = np.array([0.0, 360.0 * (2.0 ** 40), -360.0 * (2.0 ** 40)])
+    result = PredictedResponse(
+        frequency_hz=np.array([100.0, 200.0, 400.0]),
+        magnitude_db=np.zeros(3),
+        phase_deg=phase,
+        complex_response=np.ones(3, dtype=complex),
+    )
+    assert result.phase_deg == pytest.approx(phase)
+
+
 def test_predicted_response_rejects_magnitude_inconsistent_with_complex_data():
     from awave_acoustic_optimizer.prediction import PredictedResponse
 
