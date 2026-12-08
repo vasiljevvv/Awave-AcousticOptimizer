@@ -751,3 +751,10 @@ def test_schema_v2_migration_preserves_verified_fingerprints():
     record = restored.snapshot.stage_records[0]
     assert record.provenance_status == "verified"
     assert record.evidence_fingerprints == engine.measurement_fingerprint("cdt_pair")
+
+
+@pytest.mark.parametrize("indices", [(0,), (0, 1, 2)])
+def test_stage_measurement_set_rejects_missing_or_extra_emitters(indices):
+    measurements = tuple(make_measurement(index) for index in indices)
+    with pytest.raises(ValueError, match="must contain exactly emitters"):
+        StageMeasurementSet("cdt_pair", measurements, ValidationPolicy())
