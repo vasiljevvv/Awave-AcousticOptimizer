@@ -156,3 +156,27 @@ def test_rew_api_import_is_read_only_and_rejects_non_loopback_hosts():
     assert 'host not in {"127.0.0.1", "localhost"}' in source
     assert 'urlencode({"smoothing": no_smoothing})' in source
     assert "frequency_response_from_api(payload" in source
+
+
+def test_gui_phase_rotation_identification_requires_all_five_measured_angles():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "from ..phase_identification import RotationMeasurement, identify_phase_rotation" in source
+    assert "for row, angle in enumerate((0, 90, 180, 270, 360))" in source
+    assert "required_angles = (0, 90, 180, 270, 360)" in source
+    assert "self.rew_api_client.fetch_frequency_response(summary.uuid)" in source
+    assert "self.rotation_timing_reference.text().strip()" in source
+    assert "self.rotation_confirm.isChecked()" in source
+    assert "self.rotation_magnitude_tolerance.text()" in source
+    assert "maximum_magnitude_deviation_rms_db=tolerance" in source
+    assert "report = identify_phase_rotation(" in source
+
+
+def test_gui_phase_rotation_identification_never_unlocks_hardware_model():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    block = source.split("def _run_phase_rotation_identification", 1)[1].split(
+        "def _plot_response", 1
+    )[0]
+    assert "Phase Rotation не разблокирован" in block
+    assert "61 аппаратное положение" in block
+    assert "PhaseRotationTransferModel" not in block
+    assert "recommendation_allowed" not in block
