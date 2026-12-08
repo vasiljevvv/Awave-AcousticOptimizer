@@ -262,6 +262,20 @@ class ProjectSnapshot:
                         f"{previous_stage!r} and {measurement_set.stage_id!r}; remeasure after DSP changes"
                     )
                 seen_measurements[identity] = measurement_set.stage_id
+        seen_measurement_ids: dict[str, tuple[str, int]] = {}
+        for measurement_set in self.measurement_sets:
+            for evidence in measurement_set.measurements:
+                previous = seen_measurement_ids.get(evidence.measurement_id)
+                if previous is not None:
+                    previous_stage, previous_emitter = previous
+                    raise ValueError(
+                        f"REW measurement ID {evidence.measurement_id!r} is reused by "
+                        f"stage {measurement_set.stage_id!r}, emitter {evidence.emitter_index}; "
+                        f"already assigned to stage {previous_stage!r}, emitter {previous_emitter}"
+                    )
+                seen_measurement_ids[evidence.measurement_id] = (
+                    measurement_set.stage_id, evidence.emitter_index
+                )
         record_stage_ids = tuple(item.stage_id for item in self.stage_records)
         if len(set(record_stage_ids)) != len(record_stage_ids):
             raise ValueError("a stage may be accepted only once")
