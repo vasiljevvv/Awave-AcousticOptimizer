@@ -11,7 +11,6 @@ from .alignment import PhaseRotationTransferModel, _log_frequency_weights
 from .models import (
     A10DAcousticCrossoverSet,
     A10DEmitterState,
-    FrequencyResponse,
 )
 from .validation import (
     MeasurementEvidence,
