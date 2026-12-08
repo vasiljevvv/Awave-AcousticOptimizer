@@ -23,9 +23,9 @@ def test_band_sensitivity_recovers_same_delay_across_broadband_support():
 
 
 def test_band_sensitivity_uses_same_positive_delay_tie_break_as_pair_optimizer():
-    frequency = np.geomspace(490.0, 510.0,  nine := 9)
-    reference = np.ones(nine, dtype=complex)
-    target = np.full(nine, 1j, dtype=complex)
+    frequency = np.geomspace(490.0, 510.0, 9)
+    reference = np.ones(9, dtype=complex)
+    target = np.full(9, 1j, dtype=complex)
     result = analyze_delay_band_sensitivity(
         frequency, reference, target, np.array([-0.5, 0.0, 0.5])
     )
