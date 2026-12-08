@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+from awave_acoustic_optimizer.all_pass import A10DAllPassSetting
 from awave_acoustic_optimizer.models import A10DEmitterState, FrequencyResponse
 from awave_acoustic_optimizer.pair_optimizer import optimize_a10d_pair
 from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
@@ -125,6 +126,7 @@ def test_pair_optimizer_uses_only_validated_frequency_dependent_rotation_model()
         target_state=A10DEmitterState(3.0, 0, 0),
         delay_corrections_ms=np.array([0.0]),
         phase_rotation_model=model,
+        enable_phase_rotation=True,
     )
     assert decision.proposed_target_state.phase_rotation_deg == 60
     assert decision.alignment.phase_model_verified
@@ -213,3 +215,74 @@ def test_pair_optimizer_rejects_disjoint_valid_frequency_segments():
             target_state=A10DEmitterState(3.0, 0, 0),
             delay_corrections_ms=np.array([0.0]),
         )
+
+
+
+def test_all_pass_is_disabled_by_default_and_requires_explicit_opt_in():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    setting = A10DAllPassSetting(1, 400.0)
+    with pytest.raises(ValueError, match="disabled"):
+        optimize_a10d_pair(
+            reference_emitter_index=1,
+            target_emitter_index=0,
+            measurements=measurements,
+            reference_state=A10DEmitterState(2.0, 0, 0),
+            target_state=A10DEmitterState(3.0, 0, 0),
+            delay_corrections_ms=np.array([0.0]),
+            all_pass_candidates=(setting,),
+        )
+    with pytest.raises(ValueError, match="no explicit candidate"):
+        optimize_a10d_pair(
+            reference_emitter_index=1,
+            target_emitter_index=0,
+            measurements=measurements,
+            reference_state=A10DEmitterState(2.0, 0, 0),
+            target_state=A10DEmitterState(3.0, 0, 0),
+            delay_corrections_ms=np.array([0.0]),
+            enable_all_pass=True,
+        )
+
+
+def test_all_pass_fallback_runs_only_when_primary_alignment_is_insufficient():
+    f = np.geomspace(100.0, 1000.0, 81)
+    # First-order AP phase is the inverse of the target's measured phase.
+    from awave_acoustic_optimizer.all_pass import evaluate_a10d_all_pass
+
+    ap = evaluate_a10d_all_pass(f, A10DAllPassSetting(1, 400.0))
+    target_phase = -np.angle(ap, deg=True)
+    _, measurements = pair_evidence(np.zeros(len(f)), target_phase)
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([0.0]),
+        enable_all_pass=True,
+        all_pass_candidates=(A10DAllPassSetting(1, 400.0),),
+        minimum_score_improvement=0.005,
+    )
+    assert decision.all_pass_search_performed
+    assert decision.exploratory_all_pass_setting == A10DAllPassSetting(1, 400.0)
+    assert decision.exploratory_all_pass_score == pytest.approx(1.0, abs=1e-8)
+    assert not decision.recommendation_ready
+    assert "not a hardware recommendation" in decision.explanation
+
+
+def test_all_pass_fallback_is_not_run_when_primary_controls_succeed():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), -0.36 * f)
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(5.0, 0, 0),
+        delay_corrections_ms=np.array([-1.0, 0.0, 1.0]),
+        enable_all_pass=True,
+        all_pass_candidates=(A10DAllPassSetting(2, 400.0, 0.707),),
+    )
+    assert decision.recommendation_ready
+    assert not decision.all_pass_search_performed
+    assert decision.exploratory_all_pass_setting is None
