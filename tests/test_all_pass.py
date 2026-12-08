@@ -140,3 +140,22 @@ def test_second_order_all_pass_rejects_unresolvable_high_q_singularity():
     setting = A10DAllPassSetting(2, 1000.0, 1e308)
     with pytest.raises(ValueError, match="singular or not numerically representable"):
         evaluate_a10d_all_pass(np.array([1000.0]), setting, 48000.0)
+
+
+def test_all_pass_setting_preference_is_canonical_and_type_checked():
+    from awave_acoustic_optimizer.all_pass import all_pass_setting_preference
+
+    settings = [
+        A10DAllPassSetting(2, 1000.0, 0.707, invert=True),
+        A10DAllPassSetting(1, 2000.0),
+        A10DAllPassSetting(2, 1000.0, 0.5),
+        A10DAllPassSetting(2, 500.0, 0.707),
+    ]
+    assert sorted(settings, key=all_pass_setting_preference) == [
+        A10DAllPassSetting(1, 2000.0),
+        A10DAllPassSetting(2, 500.0, 0.707),
+        A10DAllPassSetting(2, 1000.0, 0.5),
+        A10DAllPassSetting(2, 1000.0, 0.707, invert=True),
+    ]
+    with pytest.raises(TypeError, match="A10DAllPassSetting"):
+        all_pass_setting_preference(object())
