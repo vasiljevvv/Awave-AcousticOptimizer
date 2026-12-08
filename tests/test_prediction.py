@@ -261,3 +261,41 @@ def test_predicted_response_rejects_unresolvable_phase_cycle_count():
 def test_coherent_sum_requires_a_mapping():
     with pytest.raises(TypeError, match="responses must be a mapping"):
         sum_predicted_responses([object()])
+
+
+
+def test_coherent_sum_scales_before_intermediate_addition_overflow():
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    frequency = np.array([100.0, 200.0, 400.0])
+    pressure = np.array([1e308 + 0j, 1e308 + 0j, 1e308 + 0j])
+    negative = -pressure
+    magnitude = 20.0 * np.log10(np.abs(pressure))
+    positive_response = PredictedResponse(
+        frequency, magnitude, np.zeros(3), pressure
+    )
+    negative_response = PredictedResponse(
+        frequency, magnitude, np.full(3, 180.0), negative
+    )
+    # The first two terms overflow if summed directly; the exact result is
+    # still representable after the third term cancels one large term.
+    summed = sum_predicted_responses({
+        0: positive_response,
+        1: positive_response,
+        2: negative_response,
+    })
+    np.testing.assert_allclose(summed.complex_response, pressure, rtol=1e-15)
+    np.testing.assert_allclose(summed.magnitude_db, magnitude, rtol=0.0, atol=1e-12)
+
+
+def test_coherent_sum_rejects_unrepresentable_final_pressure():
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    frequency = np.array([100.0, 200.0, 400.0])
+    pressure = np.full(3, 1e308 + 0j)
+    magnitude = 20.0 * np.log10(np.abs(pressure))
+    response_value = PredictedResponse(
+        frequency, magnitude, np.zeros(3), pressure
+    )
+    with pytest.raises(ValueError, match="coherent sum exceeds float64 representability"):
+        sum_predicted_responses({0: response_value, 1: response_value})
