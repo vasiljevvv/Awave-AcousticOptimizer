@@ -868,6 +868,8 @@ class MainWindow(QMainWindow):
             values = np.append(values, upper)
         if not np.any(np.isclose(values, 0.0, atol=1e-9, rtol=0.0)):
             values = np.sort(np.append(values, 0.0))
+        if len(values) > 1001:
+            raise ValueError("Групповая сетка после добавления границ превышает 1001 значение.")
         return values
 
     def _run_group_optimization(self) -> None:
