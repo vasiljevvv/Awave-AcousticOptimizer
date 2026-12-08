@@ -138,8 +138,8 @@ class StageAcceptance:
     after_states: tuple[A10DEmitterState, ...]
     measurement_ids: tuple[str, ...]
     result_summary: str
-    evidence_fingerprints: tuple[tuple[int, str], ...] | None = None
     user_confirmed: bool = True
+    evidence_fingerprints: tuple[tuple[int, str], ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.stage_id, str):
