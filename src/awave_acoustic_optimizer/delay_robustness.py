@@ -109,6 +109,31 @@ def _best_delay(
 
 
 
+def _linear_percentiles(values: np.ndarray, quantiles: tuple[float, ...]) -> tuple[float, ...]:
+    """Compute NumPy-style linear quantiles without opposite-sign overflow."""
+    ordered = np.sort(np.asarray(values, dtype=np.float64))
+    if ordered.ndim != 1 or len(ordered) == 0 or not np.all(np.isfinite(ordered)):
+        raise ValueError("quantile samples must be a non-empty finite one-dimensional array")
+    results = []
+    for quantile in quantiles:
+        if not np.isfinite(quantile) or not 0.0 <= quantile <= 1.0:
+            raise ValueError("quantiles must be finite values in [0, 1]")
+        rank = (len(ordered) - 1) * float(quantile)
+        lower_index = int(np.floor(rank))
+        upper_index = min(lower_index + 1, len(ordered) - 1)
+        fraction = rank - lower_index
+        lower = float(ordered[lower_index])
+        upper = float(ordered[upper_index])
+        if (lower < 0.0 < upper) or (upper < 0.0 < lower):
+            value = lower * (1.0 - fraction) + upper * fraction
+        else:
+            value = lower + (upper - lower) * fraction
+        if not np.isfinite(value):
+            raise ValueError("linear quantile is not numerically representable")
+        results.append(float(value))
+    return tuple(results)
+
+
 def _noise_level_rng(seed: int, level_deg: float) -> np.random.Generator:
     """Create an order-independent deterministic RNG stream for one noise level."""
     payload = f"{seed}:{float(level_deg).hex()}".encode("ascii")
@@ -228,7 +253,7 @@ def analyze_delay_robustness(
                 )
             estimates[trial] = _best_delay(f, a, noisy_target, delays, **objective)
         unique_fraction = len(np.unique(estimates)) / trials_per_level
-        p05, median, p95 = np.percentile(estimates, (5.0, 50.0, 95.0))
+        p05, median, p95 = _linear_percentiles(estimates, (0.05, 0.50, 0.95))
         results.append(DelayNoiseLevelResult(
             phase_noise_rms_deg=float(level),
             median_delay_ms=float(median),
