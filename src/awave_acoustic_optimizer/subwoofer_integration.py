@@ -17,7 +17,7 @@ from .alignment import (
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
-from .numeric import nonnegative_real_float
+from .numeric import nonnegative_real_float, require_python_int_mapping_keys
 from .models import A10DAcousticCrossoverSet, A10DEmitterState, FrequencyResponse
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
 from .workflow import CrossoverJunction, CrossoverPair, stage_crossover_junctions
@@ -112,6 +112,7 @@ def optimize_subwoofer_integration(
     if len(set(ap_items)) != len(ap_items):
         raise ValueError("All-Pass candidate settings must be unique")
 
+    require_python_int_mapping_keys(baseline_states, "baseline_states")
     if set(baseline_states) != set(SUB_FRONT_EMITTERS):
         raise ValueError("baseline_states must contain exactly emitters 0, 1, 2, 3, and 6")
     if any(not isinstance(state, A10DEmitterState) for state in baseline_states.values()):
