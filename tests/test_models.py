@@ -294,3 +294,29 @@ def test_impulse_response_accepts_small_sample_clock_serialization_error():
         np.array([0.0, 1.0, 0.0]),
     )
     assert impulse.sample_interval_s == pytest.approx((1.0 / 48000.0) * (1.0 + 5e-7))
+
+@pytest.mark.parametrize("cycles", [2.0 ** 30, -(2.0 ** 30)])
+def test_frequency_response_accepts_phase_cycles_with_sub_001_degree_spacing(cycles):
+    from awave_acoustic_optimizer.models import FrequencyResponse
+
+    phase = np.array([cycles * 360.0 + 90.0] * 3)
+    response = FrequencyResponse(
+        np.array([100.0, 200.0, 400.0]),
+        np.zeros(3),
+        phase,
+    )
+    np.testing.assert_allclose(response.wrapped_phase_deg, 90.0, atol=0.01)
+
+
+@pytest.mark.parametrize("cycles", [2.0 ** 40, -(2.0 ** 40)])
+def test_frequency_response_rejects_phase_with_insufficient_modulo_precision(cycles):
+    from awave_acoustic_optimizer.models import FrequencyResponse
+
+    phase = np.array([cycles * 360.0 + 90.0] * 3)
+    with pytest.raises(ValueError, match="phase precision is insufficient"):
+        FrequencyResponse(
+            np.array([100.0, 200.0, 400.0]),
+            np.zeros(3),
+            phase,
+        )
+
