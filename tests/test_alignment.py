@@ -3,8 +3,6 @@ import pytest
 
 from awave_acoustic_optimizer.models import FrequencyResponse
 
-
-
 from awave_acoustic_optimizer.alignment import (
     PhaseRotationTransferModel,
     apply_phase_rotation_transfer,
@@ -22,6 +20,8 @@ from awave_acoustic_optimizer.models import (
     AWAVE_A10D_PROFILE,
     GENERIC_DSP_PROFILE,
 )
+
+
 def _synthetic_validation_evidence(emitter_index=2):
     from awave_acoustic_optimizer.alignment import PhaseRotationValidationEvidence
 
