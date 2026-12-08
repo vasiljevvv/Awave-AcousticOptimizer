@@ -962,3 +962,27 @@ def test_frequency_support_octave_span_avoids_endpoint_ratio_overflow():
     assert np.isfinite(maximum_gap)
     assert np.isfinite(gap_ratio)
     assert bins_per_octave == pytest.approx(2.0 / span_octaves)
+
+
+
+def test_delay_diagnostics_reject_unrepresentable_resolution():
+    frequency = np.array([1e-320, 2e-320, 3e-320])
+    with pytest.raises(ValueError, match="delay resolution is outside"):
+        _delay_frequency_diagnostics(frequency)
+
+
+def test_delay_diagnostics_reject_unrepresentable_uniform_grid_alias_period():
+    frequency = np.array([1e-305, 1.5e-305, 2e-305])
+    with pytest.raises(ValueError, match="delay alias period is outside"):
+        _delay_frequency_diagnostics(frequency)
+
+
+def test_delay_diagnostics_rejects_malformed_frequency_grid():
+    with pytest.raises(ValueError, match="finite positive increasing"):
+        _delay_frequency_diagnostics(np.array([100.0, 200.0]))
+
+
+def test_frequency_support_diagnostics_rejects_unrepresentable_gap_ratio():
+    frequency = np.array([1e-300, 2e-300, 3e-300, 4e-300, 1e300])
+    with pytest.raises(ValueError, match="outside the representable float64 range"):
+        _frequency_support_diagnostics(frequency)
