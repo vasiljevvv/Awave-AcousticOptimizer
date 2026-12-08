@@ -5,6 +5,7 @@ import pytest
 
 from awave_acoustic_optimizer.rew_api import (
     RewApiClient,
+    RewMeasurementSummary,
     frequency_response_from_api,
     impulse_response_from_api,
 )
@@ -204,3 +205,28 @@ def test_rew_api_client_rejects_non_real_timeout(timeout):
 def test_rew_api_client_rejects_non_string_host():
     with pytest.raises(ValueError, match="localhost"):
         RewApiClient(host=["localhost"])
+
+
+
+@pytest.mark.parametrize("sample_rate", [True, np.bool_(False), "48000", 48000 + 0j, float("inf"), 0.0])
+def test_rew_measurement_summary_rejects_invalid_sample_rate(sample_rate):
+    with pytest.raises(ValueError, match="sample rate"):
+        RewMeasurementSummary("uuid", "title", sample_rate)
+
+
+def test_rew_measurement_summary_normalizes_numpy_real_sample_rate():
+    summary = RewMeasurementSummary("uuid", "title", np.float32(48000.0))
+    assert summary.sample_rate_hz == 48000.0
+    assert type(summary.sample_rate_hz) is float
+
+
+@pytest.mark.parametrize("sample_rate", [True, "48000", 48000 + 0j, 0.0, float("inf")])
+def test_rew_measurement_list_keeps_invalid_optional_sample_rate_unknown(sample_rate):
+    client = RewApiClient()
+    client._get_json = lambda path: [{
+        "uuid": "measurement-uuid",
+        "title": "CDT Left",
+        "sampleRate": sample_rate,
+    }]
+    summary = client.list_measurements()[0]
+    assert summary.sample_rate_hz is None
