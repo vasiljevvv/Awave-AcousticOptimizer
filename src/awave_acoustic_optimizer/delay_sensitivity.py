@@ -10,7 +10,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .alignment import _log_frequency_weights, delay_phase_transfer
+from .alignment import (
+    _log2_frequency_ratio,
+    _log_frequency_weights,
+    delay_phase_transfer,
+)
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,43 @@ def _best_delay(
     return best_delay
 
 
+
+def _log_frequency_band_slices(
+    frequency_hz: np.ndarray,
+) -> tuple[tuple[slice, slice, slice], tuple[float, float]]:
+    """Partition support into disjoint equal-width log-frequency bands.
+
+    A sample exactly on a boundary belongs to the higher-frequency band.
+    Geometric boundary frequencies are evaluated in log space to avoid
+    overflow from exponentiating absolute log2 frequencies.
+    """
+    f = np.asarray(frequency_hz, dtype=np.float64)
+    if (f.ndim != 1 or len(f) < 9 or not np.all(np.isfinite(f))
+            or np.any(f <= 0.0) or np.any(np.diff(f) <= 0.0)):
+        raise ValueError("frequency grid must be finite, increasing and contain at least 9 bins")
+    log_f = _log2_frequency_ratio(f, float(f[0]))
+    span = float(log_f[-1])
+    if not np.isfinite(span) or span <= 0.0:
+        raise ValueError("log-frequency support is not numerically resolvable")
+    edges = (span / 3.0, 2.0 * span / 3.0)
+    first = int(np.searchsorted(log_f, edges[0], side="right"))
+    second = int(np.searchsorted(log_f, edges[1], side="right"))
+    if first < 3 or second - first < 3 or len(f) - second < 3:
+        raise ValueError("each log-frequency band must contain at least three bins")
+    log_start = float(np.log(f[0]))
+    hz_edges = tuple(
+        float(np.exp(log_start + edge * np.log(2.0))) for edge in edges
+    )
+    if (any(not np.isfinite(value) or value <= 0.0 for value in hz_edges)
+            or not f[0] <= hz_edges[0] < hz_edges[1] <= f[-1]):
+        raise ValueError("log-frequency band edges are not numerically representable")
+    return (
+        (slice(0, first), slice(first, second), slice(second, len(f))),
+        (hz_edges[0], hz_edges[1]),
+    )
+
+
+
 def analyze_delay_band_sensitivity(
     frequency_hz: np.ndarray,
     reference_complex: np.ndarray,
@@ -102,18 +143,13 @@ def analyze_delay_band_sensitivity(
             or np.any(np.diff(delays) <= 0.0) or not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0))):
         raise ValueError("Delay candidates must be finite, increasing and include zero")
 
-    log_f = np.log2(f)
-    edges = np.linspace(log_f[0], log_f[-1], 4)
-    masks = (
-        np.ones(len(f), dtype=bool),
-        (log_f >= edges[0]) & (log_f <= edges[1]),
-        (log_f >= edges[1]) & (log_f <= edges[2]),
-        (log_f >= edges[2]) & (log_f <= edges[3]),
-    )
-    if any(np.count_nonzero(mask) < 3 for mask in masks):
-        raise ValueError("each log-frequency band must contain at least three bins")
-    optima = tuple(
-        _best_delay(f[mask], a[mask], b[mask], delays) for mask in masks
+    band_slices, band_edges_hz = _log_frequency_band_slices(f)
+    optima = (
+        _best_delay(f, a, b, delays),
+        *(
+            _best_delay(f[band], a[band], b[band], delays)
+            for band in band_slices
+        ),
     )
     spread = max(optima) - min(optima)
     return DelayBandSensitivity(
@@ -122,5 +158,5 @@ def analyze_delay_band_sensitivity(
         middle_band_delay_ms=optima[2],
         high_band_delay_ms=optima[3],
         spread_ms=float(spread),
-        band_edges_hz=(float(2.0 ** edges[1]), float(2.0 ** edges[2])),
+        band_edges_hz=band_edges_hz,
     )
