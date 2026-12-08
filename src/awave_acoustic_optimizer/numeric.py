@@ -1,0 +1,34 @@
+"""Shared strict numeric coercion helpers for measurement-domain inputs."""
+from __future__ import annotations
+
+import math
+from numbers import Real
+
+import numpy as np
+
+
+def finite_real_float(value: object, label: str) -> float:
+    """Accept a finite real scalar, excluding bool, and normalize to Python float."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
+        raise TypeError(f"{label} must be a real number")
+    try:
+        normalized = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must be finite") from exc
+    if not math.isfinite(normalized):
+        raise ValueError(f"{label} must be finite")
+    return normalized
+
+
+def real_float_array(values: object, label: str) -> np.ndarray:
+    """Accept real integer/float arrays only; reject bool, complex, text and object."""
+    try:
+        raw = np.asarray(values)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"{label} must be a real numeric array") from exc
+    if raw.dtype.kind not in "iuf":
+        raise TypeError(f"{label} must be a real numeric array")
+    try:
+        return raw.astype(np.float64, copy=True)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(f"{label} cannot be represented as float64") from exc
