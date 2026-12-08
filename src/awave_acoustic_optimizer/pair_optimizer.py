@@ -280,7 +280,8 @@ def optimize_a10d_pair(
         pre_ap = delayed * polarity_factor * rotation_factor
         best_ap_score = alignment.score
         for candidate in ap_items:
-            transfer = evaluate_a10d_all_pass(f, candidate)
+            sample_rate_hz = measurements[target_emitter_index].sample_rate_hz
+            transfer = evaluate_a10d_all_pass(f, candidate, sample_rate_hz)
             score = _pair_score(a, pre_ap * transfer, weights, denominator)
             if score > best_ap_score + 1e-12:
                 best_ap_score = score

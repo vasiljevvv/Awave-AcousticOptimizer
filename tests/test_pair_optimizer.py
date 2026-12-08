@@ -250,7 +250,7 @@ def test_all_pass_fallback_runs_only_when_primary_alignment_is_insufficient():
     # First-order AP phase is the inverse of the target's measured phase.
     from awave_acoustic_optimizer.all_pass import evaluate_a10d_all_pass
 
-    ap = evaluate_a10d_all_pass(f, A10DAllPassSetting(1, 400.0))
+    ap = evaluate_a10d_all_pass(f, A10DAllPassSetting(1, 400.0), 48000)
     target_phase = -np.angle(ap, deg=True)
     _, measurements = pair_evidence(np.zeros(len(f)), target_phase)
     decision = optimize_a10d_pair(

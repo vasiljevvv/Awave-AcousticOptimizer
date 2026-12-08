@@ -1,8 +1,8 @@
-"""Optional analytical candidates for the Awave A10D All-Pass controls.
+"""Optional digital RBJ-style All-Pass candidates for Awave A10D.
 
-A10D UI observations support first- and second-order controls, but the
-firmware transfer functions and parameter limits have not been independently
-verified. These functions are therefore exploratory candidates only.
+Second order follows the Audio EQ Cookbook biquad coefficients; first order
+uses a prewarped bilinear-transform section. This is not proof of A10D firmware
+implementation. Results remain exploratory pending hardware transfer tests.
 """
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
-
-from .phase_models import first_order_all_pass, second_order_all_pass
 
 
 @dataclass(frozen=True)
@@ -42,19 +40,16 @@ class A10DAllPassSetting:
 
 
 def evaluate_a10d_all_pass(
-    frequency_hz: np.ndarray, setting: A10DAllPassSetting
+    frequency_hz: np.ndarray,
+    setting: A10DAllPassSetting,
+    sample_rate_hz: float,
 ) -> np.ndarray:
-    """Evaluate an ideal candidate response; this is not firmware emulation."""
+    """Evaluate an RBJ-style digital candidate, not A10D firmware emulation."""
     if not isinstance(setting, A10DAllPassSetting):
         raise TypeError("setting must be an A10DAllPassSetting")
-    f = np.asarray(frequency_hz, dtype=np.float64)
-    if setting.order == 1:
-        response = first_order_all_pass(f, setting.frequency_hz)
-    else:
-        assert setting.q is not None
-        response = second_order_all_pass(f, setting.frequency_hz, setting.q)
-    if setting.invert:
-        response = -response
-    response = np.asarray(response, dtype=np.complex128)
-    response.setflags(write=False)
-    return response
+    from .rbj_all_pass import evaluate_rbj_all_pass
+    return evaluate_rbj_all_pass(
+        frequency_hz, order=setting.order,
+        frequency_hz_center=setting.frequency_hz,
+        sample_rate_hz=sample_rate_hz, q=setting.q, invert=setting.invert,
+    )
