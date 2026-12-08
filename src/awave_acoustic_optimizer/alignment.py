@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .models import DSPProfile, FrequencyResponse, GENERIC_DSP_PROFILE
+from .numeric import finite_real_float, real_float_array
 
 
 @dataclass(frozen=True)
@@ -472,25 +473,33 @@ def optimize_pair(
     f = reference.frequency_hz
     if not np.array_equal(f, target.frequency_hz):
         raise ValueError("pair FRFs must use the same frequency grid; resampling is not implicit")
-    raw = np.asarray(delay_candidates_ms)
-    if raw.dtype.kind not in "iuf":
-        raise ValueError("delay candidates must be numeric")
-    delays = np.asarray(raw, dtype=np.float64)
+    try:
+        delays = real_float_array(delay_candidates_ms, "delay candidates")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("delay candidates must be a real numeric array") from exc
     if (delays.ndim != 1 or len(delays) == 0 or not np.all(np.isfinite(delays))
             or np.any(np.diff(delays) <= 0.0)):
         raise ValueError("delay candidates must be finite and strictly increasing")
-    if not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0)):
-        raise ValueError("delay candidate grid must include zero")
+    if not np.any(delays == 0.0):
+        raise ValueError("delay candidate grid must contain an exact zero baseline")
     if crossover_priority_hz is not None:
-        if (isinstance(crossover_priority_hz, bool)
-                or not isinstance(crossover_priority_hz, (int, float))
-                or not math.isfinite(crossover_priority_hz)
-                or crossover_priority_hz <= 0):
+        try:
+            crossover_priority_hz = finite_real_float(
+                crossover_priority_hz, "crossover priority frequency"
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("crossover priority frequency must be finite and positive") from exc
+        if crossover_priority_hz <= 0:
             raise ValueError("crossover priority frequency must be finite and positive")
-    if (isinstance(crossover_priority_multiplier, bool)
-            or not isinstance(crossover_priority_multiplier, (int, float))
-            or not math.isfinite(crossover_priority_multiplier)
-            or crossover_priority_multiplier < 0):
+    try:
+        crossover_priority_multiplier = finite_real_float(
+            crossover_priority_multiplier, "crossover priority multiplier"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "crossover priority multiplier must be finite and non-negative"
+        ) from exc
+    if crossover_priority_multiplier < 0:
         raise ValueError("crossover priority multiplier must be finite and non-negative")
 
     if type(measurement_phase_rotation_deg) is not int or measurement_phase_rotation_deg != 0:
