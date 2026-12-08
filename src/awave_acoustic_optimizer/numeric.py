@@ -95,7 +95,9 @@ def scale_complex_arrays(
         raise ValueError(f"{label} must contain at least one array")
     shape = items[0].shape
     if len(shape) != 1 or shape[0] == 0 or any(item.shape != shape for item in items):
-        raise ValueError(f"{label} arrays must be non-empty one-dimensional arrays sharing a grid")
+        raise ValueError(
+            f"{label} arrays must be non-empty one-dimensional arrays sharing a grid"
+        )
     if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
            for item in items):
         raise ValueError(f"{label} arrays must contain only finite values")
@@ -111,7 +113,9 @@ def scale_complex_arrays(
         or np.any((item.imag != 0.0) & (scaled.imag == 0.0))
         for item, scaled in zip(items, normalized)
     ):
-        raise ValueError(f"{label} loses a non-zero component during float64 normalization")
+        raise ValueError(
+            f"{label} loses a non-zero component during float64 normalization"
+        )
     return scale, normalized
 
 
