@@ -23,6 +23,8 @@ class PhaseRotationValidationEvidence:
     reference_emitter_index: int
     measured_angles_deg: tuple[int, ...]
     frequency_bin_count: int
+    sample_rate_hz: float
+    measurement_ids: tuple[str, ...]
     max_complex_nrmse: float
     max_magnitude_delta_rms_db: float
     max_phase_delta_rms_deg: float
@@ -42,6 +44,17 @@ class PhaseRotationValidationEvidence:
             raise ValueError("validation evidence must cover all 61 A10D Phase Rotation settings")
         if type(self.frequency_bin_count) is not int or self.frequency_bin_count < 8:
             raise ValueError("validation evidence requires at least eight common frequency bins")
+        if (isinstance(self.sample_rate_hz, bool)
+                or not isinstance(self.sample_rate_hz, (int, float))
+                or not math.isfinite(self.sample_rate_hz) or self.sample_rate_hz <= 0.0):
+            raise ValueError("validation evidence requires a finite positive sample rate")
+        measurement_ids = tuple(self.measurement_ids)
+        if (len(measurement_ids) != 122
+                or any(not isinstance(value, str) or not value.strip() for value in measurement_ids)
+                or len(set(measurement_ids)) != len(measurement_ids)):
+            raise ValueError("validation evidence requires 122 unique REW measurement IDs")
+        object.__setattr__(self, "measurement_ids", measurement_ids)
+        object.__setattr__(self, "sample_rate_hz", float(self.sample_rate_hz))
         metrics = (
             self.max_complex_nrmse,
             self.max_magnitude_delta_rms_db,
