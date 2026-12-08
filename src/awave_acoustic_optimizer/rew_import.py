@@ -27,15 +27,15 @@ def parse_rew_text(text: str, *, source_name: str = "") -> FrequencyResponse:
         line = raw.strip().lstrip("\ufeff")
         if not line or line.startswith(("#", "!", "*", "//")):
             continue
-        fields = [part for part in re.split(r"[\\s,;]+", line) if part]
+        fields = [part for part in re.split(r"[\s,;]+", line) if part]
         try:
-            values = tuple(float(part.replace(",", ".")) for part in fields)
+            values = tuple(float(part) for part in fields)
         except ValueError as exc:
             # Header/comment text may be skipped, but a row whose first
             # token is numeric is measurement data and must not disappear
             # silently when one of its remaining columns is malformed.
             try:
-                float(fields[0].replace(",", "."))
+                float(fields[0])
             except (ValueError, IndexError):
                 continue
             raise REWImportError(
