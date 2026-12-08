@@ -24,8 +24,11 @@ class RotationMeasurement:
     magnitude_db: np.ndarray
     phase_deg: np.ndarray
     timing_reference_id: str
+    measurement_id: str = ""
 
     def __post_init__(self) -> None:
+        if not isinstance(self.measurement_id, str):
+            raise TypeError("measurement_id must be a string")
         if (type(self.angle_deg) is not int or not 0 <= self.angle_deg <= 360
                 or self.angle_deg % 6):
             raise ValueError("measurement angle must be an A10D 6-degree setting")
