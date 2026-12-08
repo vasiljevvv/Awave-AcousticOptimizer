@@ -98,3 +98,15 @@ def test_robustness_rejects_non_real_frequency_or_delay_arrays(frequency, delays
             frequency, reference, target, delays,
             trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
         )
+
+
+def test_robustness_uses_stable_log_weights_for_narrow_frequency_spacing():
+    frequency = 1e12 + np.arange(9, dtype=float) * 0.000244140625
+    assert np.all(np.diff(frequency) > 0.0)
+    reference = np.ones(9, dtype=complex)
+    target = np.ones(9, dtype=complex)
+    result = analyze_delay_robustness(
+        frequency, reference, target, np.array([0.0, 0.001]),
+        trials_per_level=10, phase_noise_rms_levels_deg=(0.0,),
+    )
+    assert np.isfinite(result.baseline_delay_ms)
