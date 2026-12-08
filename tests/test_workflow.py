@@ -283,13 +283,8 @@ def test_measured_junction_interpolation_preserves_adjacent_float_frequency_step
 
 def test_measured_junction_fails_closed_when_db_difference_overflows():
     frequency = np.array([100.0, 200.0, 400.0])
-    low = make_response(frequency, [1e308, -1e308, -1e308], np.zeros(3))
-    high = make_response(frequency, [-1e308, 1e308, 1e308], np.zeros(3))
-
-    with pytest.raises(ValueError, match="magnitude difference is outside"):
-        find_measured_acoustic_junction(
-            low, high, hint_frequency_hz=200.0, search_half_width_octaves=1.0
-        )
+    with pytest.raises(ValueError, match="magnitude values exceed"):
+        make_response(frequency, [1e308, -1e308, -1e308], np.zeros(3))
 
 
 
