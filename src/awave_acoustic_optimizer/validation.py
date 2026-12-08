@@ -136,7 +136,7 @@ class ValidationIssue:
     emitter_indices: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.severity not in {"error", "warning"}:
+        if not isinstance(self.severity, str) or self.severity not in {"error", "warning"}:
             raise ValueError("validation issue severity must be 'error' or 'warning'")
         if not isinstance(self.code, str) or not self.code.strip():
             raise ValueError("validation issue code must not be empty")
@@ -242,8 +242,11 @@ def validate_measurement_set(
         required = tuple(required_emitters)
     except TypeError as exc:
         raise TypeError("required_emitters must be an iterable of physical indices") from exc
-    if (not required or len(set(required)) != len(required)
-            or any(type(index) is not int or not 0 <= index < 7 for index in required)):
+    if not required or any(
+        type(index) is not int or not 0 <= index < 7 for index in required
+    ):
+        raise ValueError("required_emitters must contain unique physical indices in range 0..6")
+    if len(set(required)) != len(required):
         raise ValueError("required_emitters must contain unique physical indices in range 0..6")
     if any(type(index) is not int or not 0 <= index < 7 for index in measurements):
         raise ValueError("measurement mapping keys must be physical emitter indices in range 0..6")
