@@ -133,8 +133,26 @@ def optimize_a10d_pair(
         required_emitters=(reference_emitter_index, target_emitter_index),
         policy=validation_policy,
     ).require_valid()
-    reference = measurements[reference_emitter_index].response
-    target = measurements[target_emitter_index].response
+    common_mask = validation.common_valid_mask
+    if common_mask is None:
+        raise ValueError("measurement validation did not produce a common valid-bin mask")
+    valid_indices = np.flatnonzero(common_mask)
+    if len(valid_indices) < 3 or np.any(np.diff(valid_indices) != 1):
+        raise ValueError(
+            "pair optimizer requires one contiguous common valid frequency band; "
+            "split disjoint bands into separate qualified analyses"
+        )
+
+    def trim_response(response: FrequencyResponse) -> FrequencyResponse:
+        return FrequencyResponse(
+            response.frequency_hz[common_mask],
+            response.magnitude_db[common_mask],
+            response.phase_deg[common_mask],
+            source_name=response.source_name,
+        )
+
+    reference = trim_response(measurements[reference_emitter_index].response)
+    target = trim_response(measurements[target_emitter_index].response)
 
     raw = np.asarray(delay_corrections_ms)
     if raw.dtype.kind not in "iuf":
