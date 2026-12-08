@@ -1540,6 +1540,16 @@ class MainWindow(QMainWindow):
                     f"Импульсная характеристика · {impulse_response.sample_rate_hz:g} Hz",
                     color="#c3d2e1",
                 )
+                if self.graph_compare_button.isChecked() and compatible:
+                    self.graph_comparison_readout.setText(
+                        "Импульсы наложены по исходной временной шкале REW. "
+                        "Частоты дискретизации могут различаться; пересчёт и "
+                        "сдвиг временных данных не выполняются."
+                    )
+                elif self.graph_compare_button.isChecked():
+                    self.graph_comparison_readout.setText(
+                        "Сравнение импульсов недоступно: проверьте общую временную опору REW."
+                    )
         elif selected == "phase":
             plot.setLogMode(x=True, y=False)
             plot.setLabel("left", "Фаза", units="°", **{
