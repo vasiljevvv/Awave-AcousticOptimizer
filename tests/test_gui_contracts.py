@@ -54,15 +54,15 @@ def test_gui_theme_has_accessible_graphite_palette_and_clear_navigation_states()
     assert 'QPushButton#Primary' in theme
     assert 'button.setObjectName("Navigation")' in window
     assert 'self.project_label.setObjectName("ProjectBadge")' in window
-    assert 'self.magnitude_plot = pg.PlotWidget(background="#101720")' in window
+    assert 'self.graph_plot = pg.PlotWidget(background="#101720")' in window
 
 
 def test_gui_plot_styling_uses_antialiasing_and_high_contrast_axes():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
     app = (GUI / "app.py").read_text(encoding="utf-8")
-    assert 'setObjectName("FrequencyPlot")' in source
-    assert 'plot.getAxis("left").setPen("#435367")' in source
-    assert 'plot.getAxis("bottom").setTextPen("#aebfd0")' in source
+    assert 'setObjectName("MeasurementPlot")' in source
+    assert 'self.graph_plot.getAxis("left").setPen("#435367")' in source
+    assert 'self.graph_plot.getAxis("bottom").setTextPen("#aebfd0")' in source
     assert "antialias=True" in app
     assert 'background="#101720"' in app
 
@@ -251,3 +251,14 @@ def test_gui_invalidates_phase_rotation_report_when_experiment_metadata_changes(
     assert "self.rotation_confirm.toggled.connect(self._invalidate_phase_rotation_report)" in source
     assert "self.rotation_emitter_selector.currentIndexChanged.connect(" in source
     assert "self.rotation_export_json_button.setEnabled(False)" in source
+
+
+def test_measurement_page_has_one_plot_and_a_selector_for_all_three_graphs():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "self.graph_plot = pg.PlotWidget(" in source
+    assert "self.graph_selector = QComboBox()" in source
+    assert 'self.graph_selector.addItem("АЧХ", "magnitude")' in source
+    assert 'self.graph_selector.addItem("Импульсная характеристика", "impulse")' in source
+    assert 'self.graph_selector.addItem("Фаза", "phase")' in source
+    assert "QTabWidget" not in source
+    assert "self.graph_tabs" not in source
