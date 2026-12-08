@@ -186,7 +186,11 @@ def _fit_candidates(
     measured_rms = measured_peak * float(
         np.sqrt(np.sum(weights * np.square(normalized_measured)))
     )
-    measured_scale = max(measured_rms, 1e-12)
+    if not math.isfinite(measured_rms) or measured_rms <= 0.0:
+        raise ValueError(
+            "measured relative transfer RMS is below the representable float64 range"
+        )
+    measured_scale = measured_rms
     log_low = math.log(float(frequency_hz[0]))
     log_high = math.log(float(frequency_hz[-1]))
 
