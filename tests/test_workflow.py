@@ -169,3 +169,21 @@ def test_alignment_progress_normalizes_mutable_iterables_to_frozenset():
     source.append("r6_pair")
     assert progress.completed_stage_ids == frozenset({"cdt_pair"})
     assert isinstance(progress.completed_stage_ids, frozenset)
+
+
+def test_completed_stage_cannot_be_started_or_completed_twice():
+    progress = AlignmentProgress().mark_completed("cdt_pair")
+    assert not progress.can_start("cdt_pair")
+    with pytest.raises(ValueError, match="already been completed"):
+        progress.mark_completed("cdt_pair")
+
+
+def test_stage_can_start_only_once_dependencies_are_satisfied_and_it_is_pending():
+    progress = AlignmentProgress()
+    assert progress.can_start("cdt_pair")
+    assert not progress.can_start("r6_pair")
+    progress = progress.mark_completed("cdt_pair")
+    assert progress.can_start("r6_pair")
+    assert not progress.can_start("front_joint")
+    progress = progress.mark_completed("r6_pair")
+    assert progress.can_start("front_joint")
