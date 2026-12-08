@@ -13,6 +13,8 @@ from .alignment import (
     _log_frequency_weights,
     crossover_weighted_log_frequency_weights,
     optimize_pair,
+    coherent_energy_ratio,
+    delay_phase_transfer,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .models import A10DEmitterState, AWAVE_A10D_PROFILE, FrequencyResponse
@@ -48,12 +50,9 @@ def _pair_score(
     reference: np.ndarray,
     adjusted_target: np.ndarray,
     weights: np.ndarray,
-    denominator: float,
 ) -> float:
-    score = float(
-        np.sum(weights * np.square(np.abs(reference + adjusted_target))) / denominator
-    )
-    return min(1.0, max(0.0, score))
+    """Use the shared scale-invariant coherent-energy objective."""
+    return coherent_energy_ratio((reference, adjusted_target), weights)
 
 
 def _unadjusted_pair_score(
@@ -80,10 +79,7 @@ def _unadjusted_pair_score(
         f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
         multiplier=float(crossover_priority_multiplier),
     )
-    denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
-    if not math.isfinite(denominator) or denominator <= 0.0:
-        raise ValueError("pair baseline has no usable energy")
-    return _pair_score(a, b, weights, denominator)
+    return _pair_score(a, b, weights)
 
 
 def optimize_a10d_pair(
@@ -268,8 +264,7 @@ def optimize_a10d_pair(
             f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
             multiplier=float(crossover_priority_multiplier),
         )
-        denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
-        delayed = b * np.exp(-2j * np.pi * f * alignment.delay_correction_ms / 1000.0)
+        delayed = b * delay_phase_transfer(f, alignment.delay_correction_ms)
         polarity_factor = -1.0 if alignment.polarity_deg == 180 else 1.0
         rotation_factor = (
             effective_phase_model.relative_response(int(alignment.phase_rotation_deg))
@@ -281,7 +276,7 @@ def optimize_a10d_pair(
         for candidate in ap_items:
             sample_rate_hz = measurements[target_emitter_index].sample_rate_hz
             transfer = evaluate_a10d_all_pass(f, candidate, sample_rate_hz)
-            score = _pair_score(a, pre_ap * transfer, weights, denominator)
+            score = _pair_score(a, pre_ap * transfer, weights)
             if score > best_ap_score + 1e-12:
                 best_ap_score = score
                 ap_setting = candidate
