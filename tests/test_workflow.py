@@ -73,6 +73,18 @@ def test_measured_junction_is_interpolated_and_not_assumed_from_hint():
     assert junction.low_band_level_db == pytest.approx(junction.high_band_level_db)
 
 
+def test_measured_junction_preserves_frequency_indices_after_stable_crossing_ratio():
+    frequency = np.array([100.0, 200.0, 400.0, 800.0, 1600.0])
+    low = make_response(frequency, [12.0, 6.0, 0.0, -6.0, -12.0], np.zeros(5))
+    high = make_response(frequency, [-12.0, -6.0, 0.0, 6.0, 12.0], np.zeros(5))
+    junction = find_measured_acoustic_junction(
+        low, high, hint_frequency_hz=450.0, search_half_width_octaves=1.0
+    )
+    assert junction is not None
+    assert junction.frequency_hz == pytest.approx(400.0)
+    assert junction.bracket_frequency_hz == pytest.approx((200.0, 400.0))
+
+
 def test_no_measured_intersection_returns_none():
     f = np.geomspace(100.0, 1600.0, 50)
     low = make_response(f, np.zeros(50), np.zeros(50))
