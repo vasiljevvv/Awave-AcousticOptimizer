@@ -287,3 +287,30 @@ def test_all_pass_fallback_is_not_run_when_primary_controls_succeed():
     assert decision.recommendation_ready
     assert not decision.all_pass_search_performed
     assert decision.exploratory_all_pass_setting is None
+
+
+@pytest.mark.parametrize("magnitude_db", [6000.0, -6000.0])
+def test_pair_baseline_and_all_pass_score_are_scale_invariant(magnitude_db):
+    f = np.geomspace(100.0, 1000.0, 81)
+    reference = FrequencyResponse(f, np.full(len(f), magnitude_db), np.zeros(len(f)))
+    target = FrequencyResponse(f, np.full(len(f), magnitude_db), np.full(len(f), 180.0))
+    measurements = {
+        1: MeasurementEvidence(1, "right-cdt", reference, "external-ref", 48000,
+                              reference_drift_ms=0.0, clipped=False),
+        0: MeasurementEvidence(0, "left-cdt", target, "external-ref", 48000,
+                              reference_drift_ms=0.0, clipped=False),
+    }
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([0.0]),
+        enable_all_pass=True,
+        all_pass_candidates=(A10DAllPassSetting(1, 400.0),),
+    )
+    assert np.isfinite(decision.baseline_score)
+    assert decision.baseline_score == pytest.approx(0.0, abs=1e-12)
+    assert np.isfinite(decision.alignment.score)
+    assert 0.0 <= decision.alignment.score <= 1.0
