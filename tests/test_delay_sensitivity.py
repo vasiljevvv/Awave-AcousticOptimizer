@@ -53,3 +53,27 @@ def test_band_sensitivity_exposes_different_low_and_high_band_optima():
 def test_band_sensitivity_rejects_invalid_inputs(frequency, reference, target, delays):
     with pytest.raises(ValueError):
         analyze_delay_band_sensitivity(frequency, reference, target, delays)
+
+
+@pytest.mark.parametrize("scale", [1e300, 1e-300])
+def test_band_sensitivity_is_invariant_to_extreme_common_frf_scale(scale):
+    frequency, reference, target, candidates = (
+        np.geomspace(80.0, 16000.0, 601),
+        np.ones(601, dtype=complex),
+        np.exp(2j * np.pi * np.geomspace(80.0, 16000.0, 601) * 0.75 / 1000.0),
+        np.arange(0.0, 1.501, 0.125),
+    )
+    result = analyze_delay_band_sensitivity(
+        frequency, reference * scale, target * scale, candidates
+    )
+    assert result.full_band_delay_ms == pytest.approx(0.75)
+
+
+def test_band_sensitivity_rejects_unresolvable_delay_phase_advance():
+    frequency = np.geomspace(1e15, 2e15,  nine := 9)
+    reference = np.ones(nine, dtype=complex)
+    target = np.ones(nine, dtype=complex)
+    with pytest.raises(ValueError, match="phase advance"):
+        analyze_delay_band_sensitivity(
+            frequency, reference, target, np.array([0.0, 10000.0])
+        )
