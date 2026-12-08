@@ -1237,7 +1237,6 @@ def test_frequency_diagnostics_reject_lossy_frequency_types(helper, frequency):
 ])
 def test_remaining_alignment_helpers_reject_boolean_real_inputs(helper, args):
     corrupted = list(args)
-    target_index = 1 if helper in (_delay_ambiguity_diagnostics, _delay_peak_topology) else 0
     if helper is _delay_ambiguity_diagnostics:
         corrupted[0] = [0.0, True, 2.0]
     elif helper is _delay_peak_topology:
