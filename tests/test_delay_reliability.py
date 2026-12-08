@@ -474,19 +474,27 @@ def test_pair_result_requires_integer_hardware_polarity(polarity):
 
 
 
+@pytest.mark.parametrize("field", ["delay_correction_ms", "delay_resolution_ms"])
+def test_required_pair_delay_values_reject_numeric_looking_text(field):
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{**pair.__dict__, field: "0.75"})
+    with pytest.raises(ValueError):
+        _assess((pair, band, robust))
+
+
 @pytest.mark.parametrize("field", [
-    "delay_correction_ms", "delay_resolution_ms", "score",
-    "delay_score_spread", "nonlocal_delay_margin",
+    "score", "delay_score_spread", "nonlocal_delay_margin",
     "alternative_delay_ms", "competing_local_peak_margin",
     "frequency_span_octaves", "median_frequency_step_hz",
     "maximum_frequency_gap_hz", "maximum_gap_to_median_ratio",
     "bins_per_octave",
 ])
-def test_numeric_pair_evidence_rejects_numeric_looking_text(field):
+def test_optional_pair_evidence_rejects_numeric_looking_text(field):
     pair, band, robust = _evidence()
     pair = PairAlignmentResult(**{**pair.__dict__, field: "0.75"})
-    with pytest.raises(ValueError):
-        _assess((pair, band, robust))
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert not result.diagnostics_complete
 
 
 @pytest.mark.parametrize("field", [
