@@ -317,6 +317,29 @@ def delay_phase_transfer(
     return np.exp(-2j * np.pi * phase_cycles)
 
 
+
+def apply_phase_rotation_transfer(
+    response: np.ndarray,
+    model: PhaseRotationTransferModel,
+    angle_deg: int,
+) -> np.ndarray:
+    """Apply a measured relative Phase Rotation response with range checks."""
+    values = np.asarray(response, dtype=np.complex128)
+    if (values.ndim != 1 or not np.all(np.isfinite(values.real))
+            or not np.all(np.isfinite(values.imag))):
+        raise ValueError("source response must be a finite complex vector")
+    relative = model.relative_response(angle_deg)
+    if relative.shape != values.shape:
+        raise ValueError("Phase Rotation model response must match source response shape")
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        adjusted = values * relative
+    if (not np.all(np.isfinite(adjusted.real))
+            or not np.all(np.isfinite(adjusted.imag))
+            or np.any((np.abs(values) > 0.0) & (np.abs(adjusted) == 0.0))):
+        raise ValueError("Phase Rotation application is not numerically representable")
+    return adjusted
+
+
 def optimize_pair(
     reference: FrequencyResponse,
     target: FrequencyResponse,
