@@ -89,40 +89,118 @@ class PhaseRotationIdentification:
     warnings: tuple[str, ...] = ()
 
 
-def _fit_candidates(frequency_hz: np.ndarray, measured: np.ndarray, angle_deg: int) -> tuple[CandidateFit, CandidateFit]:
-    """Grid-fit first/second-order ideal all-pass candidates to a complex ratio."""
-    centers = np.geomspace(float(frequency_hz[0]), float(frequency_hz[-1]), 64)
-    measured_scale = max(float(np.sqrt(np.mean(np.abs(measured) ** 2))), 1e-12)
-    fits: list[CandidateFit] = []
-    for center in centers:
-        first = first_order_all_pass(frequency_hz, float(center))
-        residual = first - measured
-        phase_error = np.angle(first * np.conj(measured), deg=True)
-        mag_error = 20.0 * np.log10(np.maximum(np.abs(first), 1e-12) / np.maximum(np.abs(measured), 1e-12))
-        fits.append(CandidateFit(
-            angle_deg, "first_order_all_pass", float(center), None,
-            float(np.sqrt(np.mean(np.abs(residual) ** 2)) / measured_scale),
-            float(np.sqrt(np.mean(np.square(phase_error)))),
-            float(np.sqrt(np.mean(np.square(mag_error)))),
-        ))
-    q_values = np.geomspace(0.25, 5.0, 24)
-    for center in centers:
-        for q in q_values:
-            candidate = second_order_all_pass(frequency_hz, float(center), float(q))
-            residual = candidate - measured
-            phase_error = np.angle(candidate * np.conj(measured), deg=True)
-            mag_error = 20.0 * np.log10(np.maximum(np.abs(candidate), 1e-12) / np.maximum(np.abs(measured), 1e-12))
-            fits.append(CandidateFit(
-                angle_deg, "second_order_all_pass", float(center), float(q),
-                float(np.sqrt(np.mean(np.abs(residual) ** 2)) / measured_scale),
-                float(np.sqrt(np.mean(np.square(phase_error)))),
-                float(np.sqrt(np.mean(np.square(mag_error)))),
-            ))
-    first_best = min((fit for fit in fits if fit.family == "first_order_all_pass"),
-                     key=lambda fit: fit.complex_nrmse)
-    second_best = min((fit for fit in fits if fit.family == "second_order_all_pass"),
-                      key=lambda fit: fit.complex_nrmse)
-    return tuple(sorted((first_best, second_best), key=lambda fit: fit.complex_nrmse))  # type: ignore[return-value]
+def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
+    """Trapezoidal quadrature weights for an RMS integral per log-frequency."""
+    x = np.log(frequency_hz)
+    weights = np.empty_like(x)
+    weights[0] = 0.5 * (x[1] - x[0])
+    weights[-1] = 0.5 * (x[-1] - x[-2])
+    if len(x) > 2:
+        weights[1:-1] = 0.5 * (x[2:] - x[:-2])
+    total = float(np.sum(weights))
+    if not math.isfinite(total) or total <= 0.0:
+        raise ValueError("frequency grid cannot define log-frequency integration weights")
+    return weights / total
+
+
+def _weighted_rms(values: np.ndarray, weights: np.ndarray) -> float:
+    return float(np.sqrt(np.sum(weights * np.square(values))))
+
+
+def _candidate_metrics(
+    candidate: np.ndarray,
+    measured: np.ndarray,
+    weights: np.ndarray,
+    measured_scale: float,
+) -> tuple[float, float, float]:
+    residual = candidate - measured
+    phase_error = np.angle(candidate * np.conj(measured), deg=True)
+    magnitude_error = 20.0 * np.log10(
+        np.maximum(np.abs(candidate), 1e-15) / np.maximum(np.abs(measured), 1e-15)
+    )
+    complex_error = float(np.sqrt(np.sum(weights * np.square(np.abs(residual)))) / measured_scale)
+    return complex_error, _weighted_rms(phase_error, weights), _weighted_rms(magnitude_error, weights)
+
+
+def _fit_candidates(
+    frequency_hz: np.ndarray, measured: np.ndarray, angle_deg: int
+) -> tuple[CandidateFit, CandidateFit]:
+    """Fit candidates with log-frequency quadrature and deterministic grid refinement.
+
+    Refinement reduces parameter quantization from a single coarse grid. It
+    does not imply that either ideal all-pass family describes the A10D circuit.
+    """
+    weights = _log_frequency_weights(frequency_hz)
+    measured_scale = max(
+        float(np.sqrt(np.sum(weights * np.square(np.abs(measured))))), 1e-12
+    )
+    log_low = math.log(float(frequency_hz[0]))
+    log_high = math.log(float(frequency_hz[-1]))
+
+    def score(candidate: np.ndarray) -> float:
+        residual = candidate - measured
+        return float(np.sum(weights * np.square(np.abs(residual))))
+
+    # First-order: coarse global scan followed by four local log-frequency refinements.
+    center_grid = np.linspace(log_low, log_high, 96)
+    first_best_log = min(
+        center_grid,
+        key=lambda value: score(first_order_all_pass(frequency_hz, math.exp(float(value)))),
+    )
+    half_width = (log_high - log_low) / 95.0
+    for _ in range(4):
+        local = np.linspace(max(log_low, first_best_log - half_width),
+                            min(log_high, first_best_log + half_width), 33)
+        first_best_log = min(
+            local,
+            key=lambda value: score(first_order_all_pass(frequency_hz, math.exp(float(value)))),
+        )
+        half_width = (local[-1] - local[0]) / 32.0
+    first_center = math.exp(float(first_best_log))
+    first_metrics = _candidate_metrics(
+        first_order_all_pass(frequency_hz, first_center), measured, weights, measured_scale
+    )
+    first_fit = CandidateFit(
+        angle_deg, "first_order_all_pass", first_center, None, *first_metrics
+    )
+
+    # Second-order: coarse two-dimensional scan, then local coordinate refinement.
+    log_q_low, log_q_high = math.log(0.15), math.log(10.0)
+    center_grid = np.linspace(log_low, log_high, 64)
+    q_grid = np.linspace(log_q_low, log_q_high, 40)
+    best = (math.inf, float(center_grid[0]), float(q_grid[0]))
+    for log_center in center_grid:
+        center = math.exp(float(log_center))
+        for log_q in q_grid:
+            q = math.exp(float(log_q))
+            value = score(second_order_all_pass(frequency_hz, center, q))
+            if value < best[0]:
+                best = (value, float(log_center), float(log_q))
+    center_half = (log_high - log_low) / 63.0
+    q_half = (log_q_high - log_q_low) / 39.0
+    for _ in range(4):
+        centers = np.linspace(max(log_low, best[1] - center_half),
+                              min(log_high, best[1] + center_half), 17)
+        qs = np.linspace(max(log_q_low, best[2] - q_half),
+                         min(log_q_high, best[2] + q_half), 17)
+        for log_center in centers:
+            center = math.exp(float(log_center))
+            for log_q in qs:
+                q = math.exp(float(log_q))
+                value = score(second_order_all_pass(frequency_hz, center, q))
+                if value < best[0]:
+                    best = (value, float(log_center), float(log_q))
+        center_half = (centers[-1] - centers[0]) / 16.0
+        q_half = (qs[-1] - qs[0]) / 16.0
+    second_center, second_q = math.exp(best[1]), math.exp(best[2])
+    second_metrics = _candidate_metrics(
+        second_order_all_pass(frequency_hz, second_center, second_q),
+        measured, weights, measured_scale,
+    )
+    second_fit = CandidateFit(
+        angle_deg, "second_order_all_pass", second_center, second_q, *second_metrics
+    )
+    return tuple(sorted((first_fit, second_fit), key=lambda fit: fit.complex_nrmse))  # type: ignore[return-value]
 
 
 def identify_phase_rotation(
@@ -134,11 +212,15 @@ def identify_phase_rotation(
 
     No per-measurement phase re-zeroing or linear-delay removal is performed.
     Such corrections would erase real DSP behavior unless independently
-    established by an external timing reference.
+    established by an external timing reference. Error metrics integrate over
+    log-frequency, so dense high-frequency bins do not dominate merely because
+    the REW grid contains more samples there.
     """
     items = tuple(measurements)
     if len(items) < 3:
         raise ValueError("at least three Phase Rotation measurements including 0 degrees are required")
+    if any(not isinstance(item, RotationMeasurement) for item in items):
+        raise TypeError("measurements must contain RotationMeasurement instances")
     if len({item.angle_deg for item in items}) != len(items):
         raise ValueError("measurement angles must be unique")
     by_angle = {item.angle_deg: item for item in items}
@@ -157,7 +239,10 @@ def identify_phase_rotation(
         raise ValueError("magnitude deviation threshold must be finite and non-negative")
 
     f = baseline.frequency_hz
+    weights = _log_frequency_weights(f)
     h0 = baseline.complex_response
+    if np.any(np.abs(h0) <= 1e-15):
+        raise ValueError("0-degree baseline contains near-zero bins; complex ratios would be ill-conditioned")
     diagnostics: list[AngleDiagnostics] = []
     warnings = [
         "Only measured hardware angles are characterized; intermediate 6-degree settings are unvalidated.",
@@ -166,12 +251,14 @@ def identify_phase_rotation(
     ]
     for angle in sorted(a for a in by_angle if a != 0):
         measured = by_angle[angle].complex_response / h0
+        if not np.all(np.isfinite(measured.real)) or not np.all(np.isfinite(measured.imag)):
+            raise ValueError(f"{angle}-degree relative transfer contains non-finite values")
         magnitude_db = 20.0 * np.log10(np.maximum(np.abs(measured), 1e-15))
         phase_unwrapped = np.rad2deg(np.unwrap(np.angle(measured)))
         candidates = _fit_candidates(f, measured, angle)
         diagnostics.append(AngleDiagnostics(
             angle_deg=angle,
-            magnitude_deviation_rms_db=float(np.sqrt(np.mean(np.square(magnitude_db)))),
+            magnitude_deviation_rms_db=_weighted_rms(magnitude_db, weights),
             phase_change_min_deg=float(np.min(phase_unwrapped)),
             phase_change_max_deg=float(np.max(phase_unwrapped)),
             best_candidate=candidates[0],
@@ -184,8 +271,8 @@ def identify_phase_rotation(
         ratio = by_angle[360].complex_response / h0
         mag = 20.0 * np.log10(np.maximum(np.abs(ratio), 1e-15))
         phase = np.angle(ratio, deg=True)
-        zero_to_360_mag = float(np.sqrt(np.mean(np.square(mag))))
-        zero_to_360_phase = float(np.sqrt(np.mean(np.square(phase))))
+        zero_to_360_mag = _weighted_rms(mag, weights)
+        zero_to_360_phase = _weighted_rms(phase, weights)
 
     excessive_magnitude = [
         d.angle_deg for d in diagnostics
