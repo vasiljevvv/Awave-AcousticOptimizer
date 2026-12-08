@@ -1089,3 +1089,33 @@ def test_pair_optimizer_uses_shared_scaler_output_without_a_second_division():
     )
     assert result.delay_correction_ms == pytest.approx(0.0)
     assert result.score == pytest.approx(1.0)
+
+
+
+def test_phase_rotation_objective_normalizes_each_candidate_for_measured_magnitude_change():
+    frequency = np.geomspace(100.0, 1000.0, 31)
+    angles = tuple(range(0, 361, 6))
+    transfer = np.ones((len(angles), len(frequency)), dtype=complex)
+    # At 6 degrees the adjusted target is 1.5∠45°: its unnormalized
+    # numerator exceeds the old fixed baseline denominator and was clipped to 1.
+    transfer[angles.index(6)] = 1.5 * np.exp(-1j * np.deg2rad(45.0))
+    # At 60 degrees the adjusted target is 1.1∠0° and is truly coherent.
+    transfer[angles.index(60)] = -1.1j
+    model = PhaseRotationTransferModel(
+        frequency_hz=frequency,
+        angles_deg=angles,
+        transfer=transfer,
+        validated=True,
+        provenance="synthetic validation fixture with measured magnitude variation",
+        validation_evidence=_synthetic_validation_evidence(
+            frequency_hz=frequency, transfer=transfer
+        ),
+    )
+    reference = response(frequency, np.zeros(len(frequency)))
+    target = response(frequency, np.full(len(frequency), 90.0))
+    result = optimize_pair(
+        reference, target, delay_candidates_ms=np.array([0.0]),
+        dsp_profile=AWAVE_A10D_PROFILE, phase_rotation_model=model,
+    )
+    assert result.phase_rotation_deg == 60
+    assert result.score == pytest.approx(1.0)
