@@ -190,6 +190,15 @@ class ProjectEngine:
         )
         return cls(snapshot)
 
+    def update_crossovers(self, crossovers: A10DAcousticCrossoverSet) -> ProjectSnapshot:
+        """Update acoustic crossover declarations before any measurement stage begins."""
+        if not isinstance(crossovers, A10DAcousticCrossoverSet):
+            raise TypeError("crossovers must be a complete A10DAcousticCrossoverSet")
+        if self._snapshot.measurement_sets or self._snapshot.stage_records:
+            raise ValueError("acoustic crossovers are locked after the first measurement set is attached")
+        self._snapshot = replace(self._snapshot, crossovers=crossovers)
+        return self._snapshot
+
     def attach_measurements(
         self,
         stage_id: str,
