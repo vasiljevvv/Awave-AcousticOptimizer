@@ -69,7 +69,10 @@ class MeasurementEvidence:
             coherence.setflags(write=False)
             object.__setattr__(self, "coherence", coherence)
         if self.valid_mask is not None:
-            valid = np.asarray(self.valid_mask, dtype=bool).copy()
+            raw_valid = np.asarray(self.valid_mask)
+            if raw_valid.dtype.kind != "b":
+                raise TypeError("valid_mask must contain boolean values; numeric truthiness is not accepted")
+            valid = raw_valid.copy()
             if valid.shape != self.response.frequency_hz.shape:
                 raise ValueError("valid_mask must match the FRF frequency grid")
             if not np.any(valid):
