@@ -20,6 +20,7 @@ from .numeric import (
     nonnegative_real_float,
     require_python_int_mapping_keys,
     snapshot_nonempty_sequence,
+    score_drop_exceeds_tolerance,
 )
 from .models import (
     A10DAcousticCrossoverSet,
@@ -313,7 +314,7 @@ def optimize_front_joint(
                     for pair in PROTECTED_PAIR_IDS
                 }
                 if any(
-                    pair_floors[pair] - pair_scores[pair] > pair_floor_tolerance
+                    score_drop_exceeds_tolerance(pair_floors[pair], pair_scores[pair], pair_floor_tolerance)
                     for pair in PROTECTED_PAIR_IDS
                 ):
                     continue
@@ -400,7 +401,7 @@ def optimize_front_joint(
                     )
                     for pair in PROTECTED_PAIR_IDS
                 }
-                if any(pair_floors[pair] - pair_scores[pair] > pair_floor_tolerance
+                if any(score_drop_exceeds_tolerance(pair_floors[pair], pair_scores[pair], pair_floor_tolerance)
                        for pair in PROTECTED_PAIR_IDS):
                     continue
                 score = _group_score(trial, frequency, junctions, float(crossover_multiplier))
