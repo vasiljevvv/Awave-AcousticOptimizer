@@ -45,8 +45,10 @@ def _measurement_fingerprint(item: MeasurementEvidence) -> tuple[int, str]:
     return item.emitter_index, digest.hexdigest()
 
 
-def _measurement_evidence_fingerprint(item: MeasurementEvidence) -> tuple[int, str]:
-    """Fingerprint every optimization- and validation-relevant part of REW evidence."""
+def _measurement_evidence_fingerprint(
+    item: MeasurementEvidence, policy: ValidationPolicy
+) -> tuple[int, str]:
+    """Fingerprint REW evidence together with the policy that qualifies its usable bins."""
     digest = hashlib.sha256()
     emitter_index, frf_digest = _measurement_fingerprint(item)
     digest.update(b"frf\0")
@@ -86,6 +88,19 @@ def _measurement_evidence_fingerprint(item: MeasurementEvidence) -> tuple[int, s
             array = np.asarray(values, dtype=dtype)
             shape = np.asarray(array.shape, dtype="<u8").tobytes()
             add_field(name, b"A", shape + array.tobytes(order="C"))
+
+    for name, value in (
+        ("policy.minimum_common_bins", policy.minimum_common_bins),
+        ("policy.maximum_reference_drift_ms", policy.maximum_reference_drift_ms),
+        ("policy.minimum_coherence", policy.minimum_coherence),
+        ("policy.require_phase_rotation_zero", policy.require_phase_rotation_zero),
+    ):
+        if value is None:
+            add_field(name, b"N")
+        elif isinstance(value, bool):
+            add_field(name, b"B", b"1" if value else b"0")
+        else:
+            add_field(name, b"F", np.asarray([value], dtype="<f8").tobytes())
     return emitter_index, digest.hexdigest()
 
 
@@ -277,7 +292,10 @@ class ProjectEngine:
         )
         if measurement_set is None:
             raise ValueError(f"stage {stage_id!r} has no validated REW measurement set")
-        return tuple(_measurement_evidence_fingerprint(item) for item in measurement_set.measurements)
+        return tuple(
+            _measurement_evidence_fingerprint(item, measurement_set.validation_policy)
+            for item in measurement_set.measurements
+        )
 
     @classmethod
     def create(
@@ -411,7 +429,8 @@ class ProjectEngine:
                 "source_measurement_fingerprints must contain unique physical emitters and SHA-256 digests"
             )
         active_fingerprints = tuple(
-            _measurement_evidence_fingerprint(item) for item in measurement_set.measurements
+            _measurement_evidence_fingerprint(item, measurement_set.validation_policy)
+            for item in measurement_set.measurements
         )
         if source_fingerprints != active_fingerprints:
             raise ValueError(
