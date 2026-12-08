@@ -545,6 +545,21 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
     version = data.get("schema_version")
     if version != PROJECT_SCHEMA_VERSION:
         raise ValueError(f"unsupported project schema version: {version}")
+    for item in data.get("measurement_sets", []):
+        _require_object_keys(
+            item,
+            required={"stage_id", "validation_policy", "measurements"},
+            label="stage measurement set",
+        )
+    for item in data.get("stage_records", []):
+        _require_object_keys(
+            item,
+            required={
+                "stage_id", "before_states", "after_states",
+                "measurement_ids", "result_summary", "user_confirmed",
+            },
+            label="stage acceptance",
+        )
     measurement_sets = tuple(
         StageMeasurementSet(
             stage_id=_require_object_keys(
