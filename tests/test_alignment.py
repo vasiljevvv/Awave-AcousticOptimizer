@@ -648,7 +648,7 @@ def test_coherent_energy_ratio_is_invariant_to_extreme_common_scale(scale):
     first = np.exp(1j * np.linspace(0.0, 1.0, len(frequency)))
     second = np.exp(1j * (np.linspace(0.0, 1.0, len(frequency)) + 0.7))
     expected = coherent_energy_ratio((first, second), weights)
-    actual = coherent_energy_ratio((first * scale, second * scale), weights)
+    actual = coherent_energy_ratio((first * scale, second * scale), weights * scale)
     assert actual == pytest.approx(expected, abs=1e-14)
 
 
