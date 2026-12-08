@@ -391,9 +391,8 @@ def assess_delay_reliability(
             refined_delay = float(robustness.refined_grid_delay_ms)
             refinement_raw = float(robustness.grid_refinement_delta_ms)
             noise_levels = tuple(robustness.noise_results)
-            refined_candidates = np.sort(np.concatenate((
-                delays, 0.5 * (delays[:-1] + delays[1:])
-            )))
+            refined_midpoints = delays[:-1] + 0.5 * (delays[1:] - delays[:-1])
+            refined_candidates = np.sort(np.concatenate((delays, refined_midpoints)))
             robustness_valid = (
                 math.isfinite(baseline) and math.isfinite(refined_delay)
                 and math.isfinite(refinement_raw)
