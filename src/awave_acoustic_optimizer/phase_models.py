@@ -7,7 +7,6 @@ from phase-coherent REW measurements and independently validated.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Iterable
 
