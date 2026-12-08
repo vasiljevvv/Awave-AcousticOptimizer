@@ -39,6 +39,8 @@ from ..models import (
 )
 from ..project_engine import ProjectEngine
 from ..pair_optimizer import optimize_a10d_pair
+from ..front_joint_optimizer import optimize_front_joint
+from ..subwoofer_integration import optimize_subwoofer_integration
 from ..reporting import build_project_report, render_markdown_report, save_report
 from ..rew_import import load_rew_text
 from ..validation import MeasurementEvidence
@@ -143,6 +145,8 @@ class MainWindow(QMainWindow):
         self.draft_metadata: dict[str, dict[int, dict[str, object]]] = {}
         self.latest_pair_decision = None
         self.latest_pair_stage_id: str | None = None
+        self.latest_group_decision = None
+        self.latest_group_stage_id: str | None = None
         self.setWindowTitle("Awave AcousticOptimizer")
         self.resize(1420, 900)
         self._build_shell()
@@ -415,6 +419,40 @@ class MainWindow(QMainWindow):
         self.accept_pair_button.setEnabled(False)
         self.accept_pair_button.clicked.connect(self._accept_pair_optimization)
         layout.addWidget(self.accept_pair_button)
+
+        group_title = QLabel("Совместная оптимизация групп")
+        group_title.setObjectName("SectionTitle")
+        layout.addWidget(group_title)
+        group_hint = QLabel(
+            "Фронт и сабвуфер рассчитываются отдельно. Используется та же сетка Delay. "
+            "Полярность можно включить в перебор; Phase Rotation остаётся 0°."
+        )
+        group_hint.setWordWrap(True)
+        group_hint.setObjectName("Hint")
+        layout.addWidget(group_hint)
+        group_controls = QHBoxLayout()
+        self.group_stage_selector = QComboBox()
+        self.group_stage_selector.addItem("Совместный фронт (CDT + R6)", "front_joint")
+        self.group_stage_selector.addItem("Сабвуфер + зафиксированный фронт", "sub_front")
+        group_controls.addWidget(self.group_stage_selector)
+        self.group_polarity_toggle = QCheckBox("Проверять 0° / 180°")
+        self.group_polarity_toggle.setChecked(False)
+        group_controls.addWidget(self.group_polarity_toggle)
+        self.run_group_button = QPushButton("Рассчитать группу")
+        self.run_group_button.setObjectName("Primary")
+        self.run_group_button.clicked.connect(self._run_group_optimization)
+        group_controls.addWidget(self.run_group_button)
+        layout.addLayout(group_controls)
+        self.group_result_view = QTextBrowser()
+        self.group_result_view.setMinimumHeight(130)
+        self.group_result_view.setMarkdown(
+            "Групповой расчёт требует завершённых предыдущих этапов и измерений всех участников группы."
+        )
+        layout.addWidget(self.group_result_view)
+        self.accept_group_button = QPushButton("Принять группу после ручного ввода в DSP")
+        self.accept_group_button.setEnabled(False)
+        self.accept_group_button.clicked.connect(self._accept_group_optimization)
+        layout.addWidget(self.accept_group_button)
         return page
 
     def _build_report_page(self) -> QWidget:
@@ -786,6 +824,176 @@ class MainWindow(QMainWindow):
         self.accept_pair_button.setEnabled(False)
         self._refresh_all()
         self.statusBar().showMessage(f"Этап {stage_id} принят по подтверждению пользователя.", 7000)
+
+    def _build_absolute_candidate_grid(self, emitter_index: int, corrections: np.ndarray):
+        """Build absolute A10D states from a user-defined Delay correction grid."""
+        current = self.engine.snapshot.current_states[emitter_index]
+        candidates = {
+            A10DEmitterState(
+                delay_ms=float(np.clip(current.delay_ms + correction, 0.0, 15.0)),
+                polarity_deg=current.polarity_deg,
+                phase_rotation_deg=0,
+            )
+            for correction in corrections
+            if 0.0 <= current.delay_ms + correction <= 15.0
+        }
+        candidates.add(current)
+        if self.group_polarity_toggle.isChecked():
+            candidates.update(
+                A10DEmitterState(
+                    delay_ms=state.delay_ms,
+                    polarity_deg=180 - state.polarity_deg,
+                    phase_rotation_deg=0,
+                )
+                for state in tuple(candidates)
+            )
+        return tuple(sorted(
+            candidates,
+            key=lambda state: (state.delay_ms, state.polarity_deg, state.phase_rotation_deg),
+        ))
+
+    def _read_group_delay_grid(self) -> np.ndarray:
+        lower = float(self.delay_min_edit.text().replace(",", "."))
+        upper = float(self.delay_max_edit.text().replace(",", "."))
+        step = float(self.delay_step_edit.text().replace(",", "."))
+        if not np.isfinite([lower, upper, step]).all() or lower >= upper or step <= 0:
+            raise ValueError("Укажите конечные значения сетки: От < До, шаг больше нуля.")
+        if lower > 0 or upper < 0:
+            raise ValueError("Диапазон поправки должен включать 0 ms.")
+        count = int(np.floor((upper - lower) / step + 1e-10)) + 1
+        if count > 1001:
+            raise ValueError("Групповая сетка ограничена 1001 значением Delay.")
+        values = lower + np.arange(count, dtype=np.float64) * step
+        if values[-1] < upper - 1e-9:
+            values = np.append(values, upper)
+        if not np.any(np.isclose(values, 0.0, atol=1e-9, rtol=0.0)):
+            values = np.sort(np.append(values, 0.0))
+        return values
+
+    def _run_group_optimization(self) -> None:
+        """Run front-joint or subwoofer integration with fixed-stage safeguards."""
+        if self.engine is None:
+            return
+        stage_id = self.group_stage_selector.currentData()
+        stage = get_stage(stage_id)
+        snapshot = self.engine.snapshot
+        if not snapshot.progress.can_start(stage_id):
+            QMessageBox.warning(
+                self, "Этап заблокирован",
+                "Сначала завершите предыдущие этапы: " + ", ".join(stage.dependencies),
+            )
+            return
+        measurement_sets = {item.stage_id: item for item in snapshot.measurement_sets}
+        if stage_id not in measurement_sets:
+            QMessageBox.warning(self, "Нет измерений", "Сначала прикрепите и проверьте набор REW для этого этапа.")
+            return
+        try:
+            corrections = self._read_group_delay_grid()
+            evidence = {
+                item.emitter_index: item
+                for item in measurement_sets[stage_id].measurements
+            }
+            if stage_id == "front_joint":
+                baseline = {index: snapshot.current_states[index] for index in (0, 1, 2, 3)}
+                candidates = {
+                    index: self._build_absolute_candidate_grid(index, corrections)
+                    for index in (0, 2, 3)
+                }
+                result = optimize_front_joint(
+                    measurements=evidence,
+                    baseline_states=baseline,
+                    candidate_states=candidates,
+                    crossovers=snapshot.crossovers,
+                    validation_policy=measurement_sets[stage_id].validation_policy,
+                )
+                adjustable = (0, 2, 3)
+                baseline_score = result.baseline_group_score
+                proposed_score = result.proposed_group_score
+                improvement = result.group_score_improvement
+                proposed_states = result.proposed_states
+            else:
+                baseline = {index: snapshot.current_states[index] for index in (0, 1, 2, 3, 6)}
+                candidates = self._build_absolute_candidate_grid(6, corrections)
+                result = optimize_subwoofer_integration(
+                    measurements=evidence,
+                    baseline_states=baseline,
+                    candidate_states=candidates,
+                    crossovers=snapshot.crossovers,
+                    validation_policy=measurement_sets[stage_id].validation_policy,
+                )
+                adjustable = (6,)
+                baseline_score = result.baseline_integration_score
+                proposed_score = result.proposed_integration_score
+                improvement = result.score_improvement
+                proposed_states = result.proposed_states
+        except (TypeError, ValueError, OverflowError) as exc:
+            self.latest_group_decision = None
+            self.latest_group_stage_id = None
+            self.accept_group_button.setEnabled(False)
+            self.group_result_view.setMarkdown(f"**Расчёт заблокирован**\n\n{exc}")
+            return
+
+        self.latest_group_decision = result
+        self.latest_group_stage_id = stage_id
+        changes = []
+        for index in adjustable:
+            before = snapshot.current_states[index]
+            after = proposed_states[index]
+            changes.append(
+                f"- {EMITTER_NAMES[index]}: Delay {before.delay_ms:.3f} → {after.delay_ms:.3f} ms; "
+                f"Polarity {before.polarity_deg}° → {after.polarity_deg}°"
+            )
+        self.group_result_view.setMarkdown(
+            f"### {'Кандидат найден' if result.recommendation_ready else 'Изменение не рекомендовано'}\n\n"
+            f"- Оценка до / после: **{baseline_score:.4f} / {proposed_score:.4f}**\n"
+            f"- Изменение: **{improvement:+.4f}**\n"
+            + "\n".join(changes)
+            + f"\n\n{result.explanation}\n\nPhase Rotation не оптимизировался. "
+              "DSP не изменён; настройки необходимо внести вручную."
+        )
+        self.accept_group_button.setEnabled(result.recommendation_ready)
+        self.statusBar().showMessage(f"Групповой расчёт {stage_id} завершён; DSP не изменён.", 7000)
+
+    def _accept_group_optimization(self) -> None:
+        if self.engine is None or self.latest_group_decision is None or self.latest_group_stage_id is None:
+            return
+        stage_id = self.latest_group_stage_id
+        stage = get_stage(stage_id)
+        result = self.latest_group_decision
+        proposed = {
+            index: result.proposed_states[index]
+            for index in stage.adjustable_emitters
+        }
+        details = "\n".join(
+            f"{EMITTER_NAMES[index]}: Delay {state.delay_ms:.3f} ms, Polarity {state.polarity_deg}°"
+            for index, state in proposed.items()
+        )
+        answer = QMessageBox.question(
+            self,
+            "Подтверждение групповых настроек",
+            "Вы вручную внесли в Awave A10D все перечисленные настройки?\n\n"
+            + details
+            + "\n\nПосле подтверждения этап будет записан в историю проекта.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.engine.accept_stage(
+                stage_id,
+                proposed,
+                user_confirmed=True,
+                result_summary=result.explanation,
+            )
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(self, "Не удалось принять этап", str(exc))
+            return
+        self.latest_group_decision = None
+        self.latest_group_stage_id = None
+        self.accept_group_button.setEnabled(False)
+        self._refresh_all()
+        self.statusBar().showMessage(f"Групповой этап {stage_id} принят по подтверждению пользователя.", 7000)
 
     def _refresh_all(self) -> None:
         if self.engine is None:
