@@ -18,6 +18,14 @@ from .models import A10DEmitterState, FrequencyResponse
 from .numeric import complex_float_array, real_float_array
 
 
+def _complex_magnitude_db(response: np.ndarray) -> np.ndarray:
+    """Convert complex pressure to dB without an arbitrary -300 dB floor."""
+    magnitude = np.hypot(response.real, response.imag)
+    minimum = np.nextafter(0.0, 1.0)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        return 20.0 * np.log10(np.maximum(magnitude, minimum))
+
+
 @dataclass(frozen=True)
 class PredictedResponse:
     """Immutable predicted response on the exact source REW frequency grid."""
@@ -50,7 +58,7 @@ class PredictedResponse:
             raise ValueError("predicted frequency grid must be positive and increasing")
         if np.any(np.abs(arrays[2] / 360.0) >= 2.0 ** 52):
             raise ValueError("predicted phase exceeds resolvable float64 cycle count")
-        expected_magnitude = 20.0 * np.log10(np.maximum(np.abs(arrays[3]), 1e-15))
+        expected_magnitude = _complex_magnitude_db(arrays[3])
         if not np.allclose(arrays[1], expected_magnitude, rtol=0.0, atol=1e-8):
             raise ValueError("predicted magnitude must match the complex response")
         # Compare phase modulo one turn. Reducing the supplied phase first
@@ -128,7 +136,7 @@ def predict_emitter_response(
         predicted = measured.complex_response * transfer
     if not np.all(np.isfinite(predicted.real)) or not np.all(np.isfinite(predicted.imag)):
         raise ValueError("predicted complex response exceeds float64 representability")
-    magnitude = 20.0 * np.log10(np.maximum(np.abs(predicted), 1e-15))
+    magnitude = _complex_magnitude_db(predicted)
     phase = np.angle(predicted, deg=True)
     return PredictedResponse(f, magnitude, phase, predicted)
 
@@ -153,6 +161,6 @@ def sum_predicted_responses(
     if any(not np.array_equal(item.frequency_hz, f) for item in items[1:]):
         raise ValueError("coherent sum requires an identical frequency grid; resampling is not implicit")
     total = np.sum(np.stack([item.complex_response for item in items]), axis=0)
-    magnitude = 20.0 * np.log10(np.maximum(np.abs(total), 1e-15))
+    magnitude = _complex_magnitude_db(total)
     phase = np.angle(total, deg=True)
     return PredictedResponse(f, magnitude, phase, total)
