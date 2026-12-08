@@ -1,0 +1,166 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+from awave_acoustic_optimizer.models import (
+    A10DAcousticCrossoverSet,
+    A10DEmitterState,
+    AcousticFilterEdge,
+    EmitterAcousticCrossover,
+    FrequencyResponse,
+)
+from awave_acoustic_optimizer.subwoofer_integration import optimize_subwoofer_integration
+from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
+from awave_acoustic_optimizer.workflow import CrossoverPair
+
+
+def sub_fixture(phases=None, magnitudes=None):
+    f = np.geomspace(30.0, 250.0, 121)
+    phases = phases or {index: np.zeros(len(f)) for index in (0, 1, 2, 3, 6)}
+    magnitudes = magnitudes or {index: np.zeros(len(f)) for index in (0, 1, 2, 3, 6)}
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"sub-front-{index}",
+            FrequencyResponse(f, magnitudes[index], phases[index]),
+            "independent-sub-ref", 48000,
+            reference_drift_ms=0.0, clipped=False,
+        )
+        for index in (0, 1, 2, 3, 6)
+    }
+    edge = AcousticFilterEdge(70.0, 24.0)
+    declarations = tuple(
+        EmitterAcousticCrossover(
+            physical_index=index,
+            high_pass=edge if index in (2, 3) else None,
+            low_pass=edge if index == 6 else None,
+        )
+        for index in range(7)
+    )
+    crossovers = A10DAcousticCrossoverSet(declarations)
+    states = {index: A10DEmitterState(0.0, 0, 0) for index in (0, 1, 2, 3, 6)}
+    candidates = (states[6], A10DEmitterState(0.0, 180, 0))
+    return f, measurements, crossovers, states, candidates
+
+
+def test_subwoofer_integration_improves_sum_and_keeps_front_fixed():
+    f, measurements, crossovers, states, candidates = sub_fixture(
+        phases={0: np.zeros(121), 1: np.zeros(121), 2: np.zeros(121),
+                3: np.zeros(121), 6: np.full(121, 180.0)}
+    )
+    result = optimize_subwoofer_integration(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+        validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
+    )
+    assert result.recommendation_ready
+    assert result.proposed_integration_score > result.baseline_integration_score
+    assert result.proposed_states[6].polarity_deg == 180
+    for index in (0, 1, 2, 3):
+        assert result.proposed_states[index] == states[index]
+    assert set(result.measured_junctions) == {CrossoverPair(6, 2), CrossoverPair(6, 3)}
+    assert all(result.proposed_pair_scores[pair] >= result.baseline_pair_scores[pair]
+               for pair in ((6, 2), (6, 3)))
+
+
+def test_subwoofer_optimizer_blocks_improvement_that_degrades_one_midbass_junction():
+    f = np.geomspace(30.0, 250.0, 121)
+    phases = {
+        0: np.full(len(f), 180.0),
+        1: np.full(len(f), 180.0),
+        2: np.zeros(len(f)),
+        3: np.full(len(f), 180.0),
+        6: np.zeros(len(f)),
+    }
+    _, measurements, crossovers, states, candidates = sub_fixture(phases=phases)
+    result = optimize_subwoofer_integration(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+    )
+    assert result.proposed_states[6] == states[6]
+    assert result.proposed_pair_scores[(6, 2)] >= result.baseline_pair_scores[(6, 2)]
+
+
+def test_subwoofer_optimizer_requires_measured_junctions():
+    f = np.geomspace(30.0, 250.0, 121)
+    magnitudes = {index: np.zeros(len(f)) for index in (0, 1, 2, 3, 6)}
+    magnitudes[6] = np.full(len(f), -20.0)
+    _, measurements, crossovers, states, candidates = sub_fixture(magnitudes=magnitudes)
+    with pytest.raises(ValueError, match="junction not found"):
+        optimize_subwoofer_integration(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+        )
+
+
+def test_subwoofer_optimizer_requires_validated_full_rotation_model():
+    f, measurements, crossovers, states, _ = sub_fixture()
+    candidates = (states[6], A10DEmitterState(0.0, 0, 6))
+    angles = tuple(range(0, 361, 6))
+    unvalidated = PhaseRotationTransferModel(
+        f, angles, np.ones((len(angles), len(f)), dtype=complex), validated=False
+    )
+    with pytest.raises(ValueError, match="must be validated"):
+        optimize_subwoofer_integration(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+            phase_rotation_model=unvalidated,
+        )
+
+
+def test_subwoofer_optimizer_uses_only_common_contiguous_valid_bins():
+    f, measurements, crossovers, states, candidates = sub_fixture()
+    mask = np.ones(len(f), dtype=bool)
+    mask[:5] = False
+    mask[-6:] = False
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"masked-{index}", item.response, item.timing_reference_id,
+            item.sample_rate_hz, reference_drift_ms=0.0, clipped=False, valid_mask=mask,
+        )
+        for index, item in measurements.items()
+    }
+    result = optimize_subwoofer_integration(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+    )
+    assert result.validation.common_valid_bin_count == 110
+    assert result.measured_junctions[CrossoverPair(6, 2)].frequency_hz == pytest.approx(70.0, rel=0.05)
+
+
+def test_subwoofer_optimizer_rejects_disjoint_valid_bins_and_missing_measurement():
+    f, measurements, crossovers, states, candidates = sub_fixture()
+    mask = np.ones(len(f), dtype=bool)
+    mask[50:55] = False
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"gap-{index}", item.response, item.timing_reference_id,
+            item.sample_rate_hz, reference_drift_ms=0.0, clipped=False, valid_mask=mask,
+        )
+        for index, item in measurements.items()
+    }
+    with pytest.raises(ValueError, match="contiguous common valid frequency band"):
+        optimize_subwoofer_integration(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+        )
+    del measurements[3]
+    with pytest.raises(ValueError, match="measurement validation failed"):
+        optimize_subwoofer_integration(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+        )
+
+
+def test_subwoofer_optimizer_requires_baseline_and_unique_candidate_states():
+    f, measurements, crossovers, states, candidates = sub_fixture()
+    with pytest.raises(ValueError, match="include the current baseline"):
+        optimize_subwoofer_integration(
+            measurements=measurements, baseline_states=states,
+            candidate_states=(A10DEmitterState(1.0, 0, 0),),
+            crossovers=crossovers,
+        )
+    with pytest.raises(ValueError, match="must be unique"):
+        optimize_subwoofer_integration(
+            measurements=measurements, baseline_states=states,
+            candidate_states=(states[6], states[6]), crossovers=crossovers,
+        )
