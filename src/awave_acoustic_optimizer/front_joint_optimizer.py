@@ -368,7 +368,7 @@ def optimize_front_joint(
     elif recommendation_ready:
         explanation = (
             f"Front group score improves by {improvement:.4f}; right CDT remains fixed and "
-            "both accepted pair scores remain above their baseline floors."
+            "both protected pair scores remain within the configured tolerance of their baseline floors."
         )
     else:
         explanation = (
@@ -407,7 +407,7 @@ def optimize_front_joint(
             ap_score = best_ap_score
             explanation += (
                 f" Exploratory All-Pass on emitter {ap_emitter} raises the mathematical "
-                f"front score to {ap_score:.4f}; protected pair floors are preserved. "
+                f"front score to {ap_score:.4f}; protected pair scores remain within the configured tolerance of their baseline floors. "
                 "This is not a hardware recommendation: A10D All-Pass behavior and limits "
                 "remain unvalidated. Last-resort candidate only."
             )
