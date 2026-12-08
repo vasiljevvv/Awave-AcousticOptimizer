@@ -106,29 +106,94 @@ def assess_delay_reliability(
             or not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0))):
         raise ValueError("delay candidates must be finite, increasing and include zero")
 
-    resolution = float(pair_result.delay_resolution_ms)
+    try:
+        resolution = float(pair_result.delay_resolution_ms)
+        candidate = float(pair_result.delay_correction_ms)
+    except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("pair result must contain numeric Delay and resolution values") from exc
     if not math.isfinite(resolution) or resolution <= 0.0:
         raise ValueError("pair result must contain a positive delay resolution")
     step = float(np.min(np.diff(delays)))
-    candidate = float(pair_result.delay_correction_ms)
     if not math.isfinite(candidate) or not np.any(np.isclose(delays, candidate, atol=1e-9, rtol=0.0)):
         raise ValueError("pair result Delay must be present in the supplied candidate grid")
     reasons: list[str] = []
     blockers: list[str] = []
     cautions: list[str] = []
 
+    # PairAlignmentResult is a public data object and may be reconstructed or
+    # loaded from external data. Validate its internal evidence before use.
+    try:
+        score = float(pair_result.score)
+        spread = float(pair_result.delay_score_spread)
+        overlap_bins = pair_result.overlap_bins
+        evaluated = pair_result.evaluated_candidates
+        polarity = pair_result.polarity_deg
+        boundary_peak = pair_result.delay_boundary_peak
+        local_peak_count = pair_result.delay_local_peak_count
+        margin_value = (
+            None if pair_result.nonlocal_delay_margin is None
+            else float(pair_result.nonlocal_delay_margin)
+        )
+        alternative_value = (
+            None if pair_result.alternative_delay_ms is None
+            else float(pair_result.alternative_delay_ms)
+        )
+        peak_margin_value = (
+            None if pair_result.competing_local_peak_margin is None
+            else float(pair_result.competing_local_peak_margin)
+        )
+        pair_valid = (
+            math.isfinite(score) and 0.0 <= score <= 1.0
+            and math.isfinite(spread) and spread >= 0.0
+            and type(overlap_bins) is int and overlap_bins >= 3
+            and type(evaluated) is int and evaluated > 0
+            and polarity in (0, 180)
+            and type(boundary_peak) is bool
+            and type(local_peak_count) is int and local_peak_count >= 0
+            and (margin_value is None or (
+                math.isfinite(margin_value) and margin_value >= 0.0
+            ))
+            and (alternative_value is None or math.isfinite(alternative_value))
+            and (peak_margin_value is None or (
+                math.isfinite(peak_margin_value) and peak_margin_value >= 0.0
+            ))
+        )
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        pair_valid = False
+        score = spread = math.nan
+        overlap_bins = evaluated = 0
+        polarity = None
+        boundary_peak = False
+        local_peak_count = -1
+        margin_value = alternative_value = peak_margin_value = None
+    if not pair_valid:
+        blockers.append("Pair alignment result contains invalid or inconsistent diagnostics")
+
     span_octaves = pair_result.frequency_span_octaves
     bins_per_octave = pair_result.bins_per_octave
     gap_ratio = pair_result.maximum_gap_to_median_ratio
-    if any(value is None or not math.isfinite(float(value))
-           for value in (span_octaves, bins_per_octave, gap_ratio)):
-        blockers.append("Frequency-support diagnostics are missing or invalid")
+    try:
+        support_values = tuple(float(value) for value in (
+            span_octaves, bins_per_octave, gap_ratio,
+            pair_result.median_frequency_step_hz,
+            pair_result.maximum_frequency_gap_hz,
+        ))
+        support_valid = (
+            all(math.isfinite(value) for value in support_values)
+            and all(value > 0.0 for value in support_values)
+            and support_values[3] <= support_values[4] + 1e-12
+            and support_values[2] >= 1.0 - 1e-12
+        )
+    except (TypeError, ValueError, OverflowError):
+        support_valid = False
+    if not support_valid:
+        blockers.append("Frequency-support diagnostics are missing, invalid or internally inconsistent")
     else:
-        if float(span_octaves) < policy.minimum_frequency_span_octaves:
+        if support_values[0] < policy.minimum_frequency_span_octaves:
             blockers.append("Measured frequency span is too narrow for the configured Delay policy")
-        if float(bins_per_octave) < policy.minimum_bins_per_octave:
+        if support_values[1] < policy.minimum_bins_per_octave:
             blockers.append("Frequency sampling is too sparse per octave for the configured Delay policy")
-        if float(gap_ratio) > policy.maximum_gap_to_median_ratio:
+        if support_values[2] > policy.maximum_gap_to_median_ratio:
             blockers.append("A frequency gap is too large relative to the median frequency step")
     if resolution / step > policy.maximum_resolution_to_delay_step_ratio:
         blockers.append("Frequency bandwidth cannot resolve Delay changes at the supplied candidate-grid spacing")
@@ -142,30 +207,27 @@ def assess_delay_reliability(
             if search_span_alias_fraction > policy.maximum_search_span_alias_fraction:
                 blockers.append("Delay search interval spans more than the permitted fraction of the uniform-grid alias period")
 
-    spread = float(pair_result.delay_score_spread)
-    margin = pair_result.nonlocal_delay_margin
     margin_fraction = None
-    if pair_result.delay_boundary_peak:
+    if boundary_peak:
         blockers.append("Best score reaches a Delay search boundary; the search interval may truncate the optimum")
-    if type(pair_result.delay_local_peak_count) is not int or pair_result.delay_local_peak_count < 0:
-        blockers.append("Local-peak topology diagnostic is invalid")
-    elif pair_result.delay_local_peak_count == 0 and not pair_result.delay_boundary_peak:
+    if local_peak_count == 0 and not boundary_peak:
         blockers.append("No interior local maximum was resolved on the Delay candidate grid")
     competing_peak_fraction = None
-    if pair_result.delay_local_peak_count >= 2:
-        peak_margin = pair_result.competing_local_peak_margin
-        if peak_margin is None or not math.isfinite(float(peak_margin)) or float(peak_margin) < 0.0:
+    if local_peak_count >= 2:
+        if peak_margin_value is None:
             blockers.append("Competing local Delay peaks lack a valid separation measure")
         elif spread > 0.0:
-            competing_peak_fraction = float(peak_margin) / spread
+            competing_peak_fraction = peak_margin_value / spread
             if competing_peak_fraction < policy.minimum_competing_peak_margin_fraction:
                 blockers.append("Two or more local Delay peaks have insufficient score separation")
     if not math.isfinite(spread) or spread <= 1e-12:
         blockers.append("Delay objective is flat or numerically indistinguishable across the tested grid")
-    if margin is None or pair_result.alternative_delay_ms is None:
+    if margin_value is None or alternative_value is None:
         blockers.append("No separated nonlocal Delay alternative is available for comparison")
+    elif abs(alternative_value - candidate) < 2.0 * step - 1e-12:
+        blockers.append("Reported nonlocal Delay alternative is not sufficiently separated from the selected candidate")
     elif spread > 0.0:
-        margin_fraction = float(margin) / spread
+        margin_fraction = margin_value / spread
         if not math.isfinite(margin_fraction) or margin_fraction < policy.minimum_nonlocal_margin_fraction:
             blockers.append("Best Delay is not sufficiently separated from the strongest nonlocal alternative")
 
@@ -273,11 +335,11 @@ def assess_delay_reliability(
         band_spread_ms=band_spread,
         worst_noise_interval_ms=noise_width,
         grid_refinement_delta_ms=refinement_delta,
-        delay_alias_period_ms=pair_result.delay_alias_period_ms,
+        delay_alias_period_ms=None if pair_result.delay_alias_period_ms is None else float(pair_result.delay_alias_period_ms),
         search_span_alias_fraction=search_span_alias_fraction,
         diagnostics_complete=not blockers and band_sensitivity is not None and robustness is not None,
-        delay_boundary_peak=bool(pair_result.delay_boundary_peak),
-        delay_local_peak_count=int(pair_result.delay_local_peak_count),
+        delay_boundary_peak=boundary_peak,
+        delay_local_peak_count=local_peak_count,
         competing_local_peak_margin_fraction=competing_peak_fraction,
         frequency_span_octaves=None if span_octaves is None else float(span_octaves),
         bins_per_octave=None if bins_per_octave is None else float(bins_per_octave),
