@@ -239,16 +239,22 @@ class RewApiClient:
             choices = choices.get("choices", choices.get("smoothingChoices", []))
         if not isinstance(choices, list):
             raise ValueError("REW API returned an invalid smoothing-choice list")
-        no_smoothing = next(
-            (
-                str(choice.get("value", choice.get("name", ""))) if isinstance(choice, dict)
-                else str(choice)
-                for choice in choices
-                if str(choice.get("value", choice.get("name", "")) if isinstance(choice, dict)
-                       else choice).strip().casefold() in {"none", "no smoothing", "off"}
-            ),
-            None,
-        )
+        no_smoothing = None
+        for choice in choices:
+            if isinstance(choice, str):
+                candidate = choice
+            elif isinstance(choice, dict):
+                candidate = choice.get("value")
+                if not isinstance(candidate, str) or not candidate.strip():
+                    candidate = choice.get("name")
+            else:
+                continue
+            if (
+                isinstance(candidate, str)
+                and candidate.strip().casefold() in {"none", "no smoothing", "off"}
+            ):
+                no_smoothing = candidate
+                break
         if no_smoothing is None:
             raise ValueError("REW API does not expose a no-smoothing option")
         query = urlencode({"smoothing": no_smoothing})
