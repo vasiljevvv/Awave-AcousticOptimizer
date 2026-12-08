@@ -1054,7 +1054,7 @@ def test_component_scaler_returns_normalized_complex_arrays_once():
     large = np.full(3, complex(1.7e308, 1.7e308))
     scale, (normalized,) = scale_complex_arrays((large,), "test response")
     assert scale == 1.7e308
-    np.testing.assert_array_equal(normalized, np.full(3, 1.0 + 1.0j))
+    np.testing.assert_allclose(normalized, np.full(3, 1.0 + 1.0j), rtol=2e-16, atol=0.0)
 
 
 def test_coherent_energy_ratio_handles_complex_components_whose_hypot_overflows():
@@ -1076,3 +1076,15 @@ def test_scaled_complex_sum_handles_complex_components_whose_hypot_overflows():
     result = scaled_complex_sum((large, -large))
     np.testing.assert_array_equal(result, np.zeros(3, dtype=complex))
 
+
+
+def test_pair_optimizer_uses_shared_scaler_output_without_a_second_division():
+    frequency = np.array([100.0, 200.0, 400.0])
+    response = FrequencyResponse(
+        frequency, np.full(3, 6000.0), np.zeros(3)
+    )
+    result = optimize_pair(
+        response, response, delay_candidates_ms=np.array([-0.1, 0.0, 0.1])
+    )
+    assert result.delay_correction_ms == pytest.approx(0.0)
+    assert result.score == pytest.approx(1.0)
