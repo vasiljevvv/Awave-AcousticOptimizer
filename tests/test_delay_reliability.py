@@ -644,3 +644,22 @@ def test_fine_delay_grid_accepts_distinct_exact_nonlocal_alternative():
     assert result.status == "supported"
     assert result.candidate_delay_ms == 0.75
     assert result.diagnostics_complete
+
+
+
+def test_fine_delay_refinement_delta_is_not_hidden_by_absolute_tolerance():
+    pair, band, robust = _evidence()
+    robust = DelayRobustnessResult(**{
+        **robust.__dict__,
+        "refined_grid_delay_ms": 0.7500000001,
+        "grid_refinement_delta_ms": 0.0,
+    })
+    candidates = np.array([
+        0.0, 0.5, 0.7499999996, 0.7499999997, 0.7499999998,
+        0.7499999999, 0.75, 0.7500000001, 0.7500000002, 1.0,
+    ])
+
+    result = assess_delay_reliability(pair, band, robust, candidates)
+
+    assert result.status == "insufficient_evidence"
+    assert any("refinement delta is inconsistent" in reason for reason in result.reasons)
