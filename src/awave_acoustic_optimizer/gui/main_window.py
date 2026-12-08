@@ -420,6 +420,15 @@ class MainWindow(QMainWindow):
         self.graph_reset_button.setToolTip("Показать весь диапазон текущего графика")
         self.graph_reset_button.clicked.connect(self._reset_graph_view)
         graph_controls.addWidget(self.graph_reset_button)
+        self.graph_compare_button = QPushButton("Сравнить L/R")
+        self.graph_compare_button.setObjectName("GraphCompare")
+        self.graph_compare_button.setCheckable(True)
+        self.graph_compare_button.setToolTip(
+            "Наложить на тот же график измерение парного левого/правого излучателя"
+        )
+        self.graph_compare_button.setEnabled(False)
+        self.graph_compare_button.toggled.connect(self._refresh_active_plot)
+        graph_controls.addWidget(self.graph_compare_button)
         graph_controls.addStretch(2)
         layout.addLayout(graph_controls)
 
@@ -436,6 +445,7 @@ class MainWindow(QMainWindow):
         self.graph_plot.setMouseEnabled(x=True, y=True)
         self._plot_response_data = None
         self._plot_impulse_data = None
+        self._plot_emitter_index: int | None = None
         self._plot_cursor_line = pg.InfiniteLine(
             angle=90, movable=False,
             pen=pg.mkPen("#75d8e2", width=1, style=Qt.PenStyle.DashLine),
@@ -1076,6 +1086,8 @@ class MainWindow(QMainWindow):
             )
             return
         impulse = self.impulse_drafts.get(stage_id, {}).get(emitter_index)
+        self._plot_emitter_index = emitter_index
+        self._update_comparison_control(stage_id, emitter_index)
         self._plot_response(response, impulse)
         self.statusBar().showMessage(
             f"График: {EMITTER_NAMES[emitter_index]} · {response.source_name}", 5000
@@ -1110,6 +1122,8 @@ class MainWindow(QMainWindow):
         )
         metadata["sample_rate"] = None
         self._rebuild_measurement_table()
+        self._plot_emitter_index = emitter_index
+        self._update_comparison_control(stage_id, emitter_index)
         self._plot_response(response)
         self.statusBar().showMessage(
             f"Импортировано: {response.source_name} — излучатель {emitter_index}", 5000
@@ -1380,6 +1394,22 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(f"Отчёт Phase Rotation сохранён: {path}", 7000)
 
+    @staticmethod
+    def _paired_emitter_index(emitter_index: int) -> int | None:
+        """Return the opposite side of a physical L/R pair; subwoofer has no pair."""
+        return {0: 1, 1: 0, 2: 3, 3: 2, 4: 5, 5: 4}.get(emitter_index)
+
+    def _update_comparison_control(self, stage_id: str, emitter_index: int) -> None:
+        paired = self._paired_emitter_index(emitter_index)
+        available = (
+            paired is not None
+            and paired in self.drafts.get(stage_id, {})
+            and self.graph_selector.currentData() != "impulse"
+        )
+        if not available and self.graph_compare_button.isChecked():
+            self.graph_compare_button.setChecked(False)
+        self.graph_compare_button.setEnabled(available)
+
     def _reset_graph_view(self) -> None:
         """Fit the current data to the single graph's visible area."""
         if self._plot_response_data is None:
@@ -1394,6 +1424,9 @@ class MainWindow(QMainWindow):
         response = self._plot_response_data
         impulse = self._plot_impulse_data
         if response is not None:
+            stage_id = self.measurement_stage.currentData()
+            if stage_id and self._plot_emitter_index is not None:
+                self._update_comparison_control(stage_id, self._plot_emitter_index)
             self._plot_response(response, impulse)
 
     def _plot_response(self, response, impulse_response=None) -> None:
@@ -1404,6 +1437,14 @@ class MainWindow(QMainWindow):
         plot.clear()
         plot.addItem(self._plot_cursor_line, ignoreBounds=True)
         selected = self.graph_selector.currentData()
+        stage_id = self.measurement_stage.currentData()
+        emitter_index = self._plot_emitter_index
+        paired_response = None
+        if (self.graph_compare_button.isChecked() and stage_id
+                and emitter_index is not None and selected != "impulse"):
+            paired_index = self._paired_emitter_index(emitter_index)
+            if paired_index is not None:
+                paired_response = self.drafts.get(stage_id, {}).get(paired_index)
 
         if selected == "impulse":
             plot.setLogMode(x=False, y=False)
@@ -1438,11 +1479,20 @@ class MainWindow(QMainWindow):
             if response.phase_deg is None:
                 plot.setTitle("Фаза отсутствует в исходном файле", color="#d6a85b")
             else:
+                plot.addLegend()
                 plot.plot(
                     response.frequency_hz, response.phase_deg,
                     pen=pg.mkPen("#d6a85b", width=2),
+                    name=EMITTER_NAMES[emitter_index] if emitter_index is not None else "Выбранный излучатель",
                 )
-                plot.setTitle("Фаза", color="#c3d2e1")
+                if paired_response is not None and paired_response.phase_deg is not None:
+                    paired_index = self._paired_emitter_index(emitter_index)
+                    plot.plot(
+                        paired_response.frequency_hz, paired_response.phase_deg,
+                        pen=pg.mkPen("#75d8e2", width=1.6, style=Qt.PenStyle.DashLine),
+                        name=EMITTER_NAMES[paired_index],
+                    )
+                plot.setTitle("Фаза · сравнение L/R" if paired_response is not None else "Фаза", color="#c3d2e1")
         else:
             plot.setLogMode(x=True, y=False)
             plot.setLabel("left", "SPL", units="dB", **{
@@ -1451,11 +1501,20 @@ class MainWindow(QMainWindow):
             plot.setLabel("bottom", "Частота", units="Hz", **{
                 "color": "#c3d2e1", "font-size": "10pt"
             })
+            plot.addLegend()
             plot.plot(
                 response.frequency_hz, response.magnitude_db,
                 pen=pg.mkPen("#55b9d5", width=2),
+                name=EMITTER_NAMES[emitter_index] if emitter_index is not None else "Выбранный излучатель",
             )
-            plot.setTitle("АЧХ", color="#c3d2e1")
+            if paired_response is not None:
+                paired_index = self._paired_emitter_index(emitter_index)
+                plot.plot(
+                    paired_response.frequency_hz, paired_response.magnitude_db,
+                    pen=pg.mkPen("#d6a85b", width=1.6, style=Qt.PenStyle.DashLine),
+                    name=EMITTER_NAMES[paired_index],
+                )
+            plot.setTitle("АЧХ · сравнение L/R" if paired_response is not None else "АЧХ", color="#c3d2e1")
 
         self._plot_cursor_line.setVisible(True)
         plot.getPlotItem().autoRange(padding=0.03)
