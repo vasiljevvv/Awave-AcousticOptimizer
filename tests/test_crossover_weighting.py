@@ -38,8 +38,10 @@ def test_duplicate_crossover_anchor_adds_one_declared_emphasis_each():
     f = np.geomspace(50.0, 1000.0, 101)
     once = crossover_weighted_log_frequency_weights(f, (250.0,))
     twice = crossover_weighted_log_frequency_weights(f, (250.0, 250.0))
-    np.testing.assert_allclose(twice, once + 8.0 * _log_frequency_weights(f) *
-                               np.exp(-0.5 * np.square(np.log2(f / 250.0) / 0.5)))
+    expected_increment = 8.0 * _log_frequency_weights(f) * np.exp(
+        -0.5 * np.square(np.log2(f / 250.0) / 0.5)
+    )
+    np.testing.assert_allclose(twice, once + expected_increment)
 
 
 @pytest.mark.parametrize("anchors", [(0.0,), (-10.0,), (float("nan"),)])

@@ -7,7 +7,11 @@ from typing import Mapping
 
 import numpy as np
 
-from .alignment import PhaseRotationTransferModel, _log_frequency_weights, crossover_weighted_log_frequency_weights
+from .alignment import (
+    PhaseRotationTransferModel,
+    _log_frequency_weights,
+    crossover_weighted_log_frequency_weights,
+)
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DAcousticCrossoverSet, A10DEmitterState, FrequencyResponse
