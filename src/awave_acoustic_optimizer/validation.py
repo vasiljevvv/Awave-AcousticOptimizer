@@ -184,11 +184,39 @@ class MeasurementValidationReport:
             or not self.common_timing_reference_id.strip()
         ):
             raise ValueError("common_timing_reference_id must be a non-empty string when supplied")
+        band = self.common_frequency_band_hz
+        if band is not None:
+            try:
+                band_values = tuple(band)
+            except TypeError as exc:
+                raise TypeError("common_frequency_band_hz must contain two real frequencies") from exc
+            if len(band_values) != 2:
+                raise ValueError("common_frequency_band_hz must contain exactly two frequencies")
+            try:
+                low_hz = finite_real_float(band_values[0], "common band lower frequency")
+                high_hz = finite_real_float(band_values[1], "common band upper frequency")
+            except (TypeError, ValueError) as exc:
+                raise ValueError("common frequency band must contain finite real frequencies") from exc
+            if low_hz <= 0 or high_hz <= low_hz:
+                raise ValueError("common frequency band must be positive and strictly increasing")
+            band = (low_hz, high_hz)
+        if (self.common_valid_bin_count > 0) != (band is not None):
+            raise ValueError("common frequency band must be present exactly when valid bins exist")
+        drift_spread = self.reference_drift_spread_ms
+        if drift_spread is not None:
+            try:
+                drift_spread = finite_real_float(drift_spread, "reference_drift_spread_ms")
+            except (TypeError, ValueError) as exc:
+                raise ValueError("reference_drift_spread_ms must be finite and non-negative") from exc
+            if drift_spread < 0:
+                raise ValueError("reference_drift_spread_ms must be finite and non-negative")
         has_errors = any(issue.severity == "error" for issue in issues)
         if self.valid == has_errors:
             raise ValueError("report valid flag must agree with error issue severity")
         object.__setattr__(self, "required_emitters", required)
         object.__setattr__(self, "issues", issues)
+        object.__setattr__(self, "common_frequency_band_hz", band)
+        object.__setattr__(self, "reference_drift_spread_ms", drift_spread)
         if self.common_valid_mask is not None:
             raw_mask = np.asarray(self.common_valid_mask)
             if raw_mask.dtype.kind != "b" or raw_mask.ndim != 1:
@@ -397,6 +425,25 @@ class SessionComparisonReport:
     comparable: bool
     compared_emitters: tuple[int, ...]
     issues: tuple[ValidationIssue, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.comparable) is not bool:
+            raise TypeError("session comparable flag must be boolean")
+        try:
+            emitters = tuple(self.compared_emitters)
+            issues = tuple(self.issues)
+        except TypeError as exc:
+            raise TypeError("session comparison emitters and issues must be iterable") from exc
+        if (any(type(index) is not int or not 0 <= index < 7 for index in emitters)
+                or tuple(sorted(set(emitters))) != emitters):
+            raise ValueError("compared_emitters must be unique sorted physical indices 0..6")
+        if any(not isinstance(issue, ValidationIssue) for issue in issues):
+            raise TypeError("session comparison issues must contain ValidationIssue instances")
+        has_errors = any(issue.severity == "error" for issue in issues)
+        if self.comparable == has_errors:
+            raise ValueError("session comparable flag must agree with error issue severity")
+        object.__setattr__(self, "compared_emitters", emitters)
+        object.__setattr__(self, "issues", issues)
 
     @property
     def errors(self) -> tuple[ValidationIssue, ...]:
