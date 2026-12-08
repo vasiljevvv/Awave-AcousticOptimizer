@@ -948,3 +948,17 @@ def test_phase_rotation_model_normalizes_numpy_numeric_arrays():
     assert model.transfer.dtype == np.complex128
     assert not model.frequency_hz.flags.writeable
     assert not model.transfer.flags.writeable
+
+
+
+def test_frequency_support_octave_span_avoids_endpoint_ratio_overflow():
+    span_octaves, median_step, maximum_gap, gap_ratio, bins_per_octave = (
+        _frequency_support_diagnostics(np.array([1e-300, 1.0, 1e300]))
+    )
+
+    assert np.isfinite(span_octaves)
+    assert span_octaves == pytest.approx(np.log2(1e300) - np.log2(1e-300))
+    assert np.isfinite(median_step)
+    assert np.isfinite(maximum_gap)
+    assert np.isfinite(gap_ratio)
+    assert bins_per_octave == pytest.approx(2.0 / span_octaves)
