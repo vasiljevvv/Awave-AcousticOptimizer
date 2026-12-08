@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from .models import FrequencyResponse
+from .numeric import finite_real_float, real_float_array
 
 
 def interpolate_complex_response(
@@ -23,13 +24,21 @@ def interpolate_complex_response(
         raise TypeError("response must be a FrequencyResponse")
     if not response.has_phase:
         raise ValueError("complex interpolation requires phase-bearing REW data")
-    if (isinstance(minimum_relative_amplitude, bool)
-            or not isinstance(minimum_relative_amplitude, (int, float))
-            or not np.isfinite(minimum_relative_amplitude)
-            or not 0.0 <= minimum_relative_amplitude < 1.0):
+    try:
+        minimum_relative_amplitude = finite_real_float(
+            minimum_relative_amplitude, "minimum_relative_amplitude"
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "minimum_relative_amplitude must be finite and in [0, 1)"
+        ) from exc
+    if not 0.0 <= minimum_relative_amplitude < 1.0:
         raise ValueError("minimum_relative_amplitude must be finite and in [0, 1)")
 
-    target = np.asarray(target_frequency_hz, dtype=np.float64)
+    try:
+        target = real_float_array(target_frequency_hz, "target frequency grid")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("target frequency grid must be a real numeric array") from exc
     if (target.ndim != 1 or target.size < 3 or not np.all(np.isfinite(target))
             or np.any(target <= 0.0) or np.any(np.diff(target) <= 0.0)):
         raise ValueError("target frequency grid must be finite, positive, strictly increasing and contain >=3 bins")
