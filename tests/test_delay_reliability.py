@@ -261,3 +261,41 @@ def test_invalid_phase_noise_trial_metadata_fails_closed(changes):
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
     assert any("robustness result is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("changes", [
+    {"score": float("nan")},
+    {"score": 1.2},
+    {"overlap_bins": 2},
+    {"evaluated_candidates": 0},
+    {"delay_score_spread": -0.1},
+    {"nonlocal_delay_margin": 0.3},
+    {"alternative_delay_ms": 0.75},
+    {"competing_local_peak_margin": 0.3},
+])
+def test_invalid_pair_alignment_metadata_fails_closed(changes):
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{**pair.__dict__, **changes})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("Pair alignment result contains invalid" in reason for reason in result.reasons)
+
+
+def test_frequency_support_ratio_must_match_reported_step_sizes():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "maximum_gap_to_median_ratio": 1.5,
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("Frequency-support diagnostics" in reason for reason in result.reasons)
+
+
+def test_invalid_alias_period_metadata_fails_closed_without_raising():
+    pair, band, robust = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "delay_alias_period_ms": float("nan"),
+    })
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("alias period is invalid" in reason for reason in result.reasons)
