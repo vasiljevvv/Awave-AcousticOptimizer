@@ -191,6 +191,8 @@ class EmitterAssignment:
             channels = tuple(self.channel_group)
         except TypeError as exc:
             raise TypeError("channel_group must be an iterable of channel numbers") from exc
+        if any(type(channel) is not int for channel in channels):
+            raise TypeError("channel_group entries must be integers")
         if channels != A10D_CHANNEL_GROUPS[self.physical_index]:
             raise ValueError("channel group does not match the fixed A10D physical map")
         object.__setattr__(self, "channel_group", channels)
