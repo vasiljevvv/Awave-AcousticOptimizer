@@ -152,3 +152,20 @@ def test_measured_junction_rejects_non_unique_coincident_curve_interval():
     assert find_measured_acoustic_junction(
         low, high, hint_frequency_hz=400.0
     ) is None
+
+
+@pytest.mark.parametrize("invalid", [
+    "cdt_pair", b"cdt_pair", {"cdt_pair": True}, [""],
+    ["cdt_pair", 1], ["unknown_stage"], None,
+])
+def test_alignment_progress_rejects_invalid_stage_id_collections(invalid):
+    with pytest.raises((TypeError, ValueError)):
+        AlignmentProgress(invalid)
+
+
+def test_alignment_progress_normalizes_mutable_iterables_to_frozenset():
+    source = ["cdt_pair"]
+    progress = AlignmentProgress(source)
+    source.append("r6_pair")
+    assert progress.completed_stage_ids == frozenset({"cdt_pair"})
+    assert isinstance(progress.completed_stage_ids, frozenset)
