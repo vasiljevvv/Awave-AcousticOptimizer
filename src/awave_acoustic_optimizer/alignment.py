@@ -181,6 +181,8 @@ def optimize_pair(
     if phase_rotation_model is not None and not dsp_profile.supports_phase_rotation:
         raise ValueError("selected DSP profile does not support Phase Rotation")
     if phase_rotation_model is not None:
+        if not phase_rotation_model.validated:
+            raise ValueError("Phase Rotation model must be validated before optimization")
         if not np.array_equal(f, phase_rotation_model.frequency_hz):
             raise ValueError("Phase Rotation model must use the same frequency grid as the REW FRFs")
         missing_angles = set(dsp_profile.phase_rotation_angles_deg) - set(phase_rotation_model.angles_deg)
