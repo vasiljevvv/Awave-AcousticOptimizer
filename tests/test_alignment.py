@@ -340,6 +340,37 @@ def test_pair_optimizer_breaks_equal_score_ties_with_minimum_hardware_change():
     assert result.phase_rotation_deg == 0
 
 
+def test_pair_optimizer_tie_tolerance_cannot_chain_below_global_maximum(monkeypatch):
+    import awave_acoustic_optimizer.alignment as alignment
+
+    f = np.array([100.0, 200.0, 300.0])
+    measured = FrequencyResponse(f, np.zeros(3), np.zeros(3))
+    # Each delay is evaluated at both polarities. The preferred delay moves
+    # toward zero, while its score falls by 0.9e-12 per step. Pairwise
+    # tolerance comparisons would incorrectly chain the three candidates.
+    scores = iter([
+        1.0, 1.0,
+        1.0 - 0.9e-12, 1.0 - 0.9e-12,
+        1.0 - 1.8e-12, 1.0 - 1.8e-12,
+    ])
+    monkeypatch.setattr(
+        alignment, "delay_phase_transfer",
+        lambda frequency, delay: np.ones(len(frequency), dtype=complex),
+    )
+    monkeypatch.setattr(
+        alignment, "coherent_energy_ratio",
+        lambda responses, weights: next(scores),
+    )
+
+    result = alignment.optimize_pair(
+        measured, measured,
+        delay_candidates_ms=np.array([-2.0, -1.0, 0.0]),
+    )
+
+    assert result.delay_correction_ms == -2.0
+    assert result.score == 1.0
+
+
 def test_pair_optimizer_equal_score_tie_prefers_zero_rotation_and_polarity():
     f = np.geomspace(80.0, 8000.0, 121)
     angles = tuple(range(0, 361, 6))
