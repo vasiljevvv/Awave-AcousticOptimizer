@@ -1048,6 +1048,14 @@ def test_scaled_complex_sum_rejects_unrepresentable_final_result():
         scaled_complex_sum((large, large))
 
 
+def test_coherent_energy_ratio_handles_complex_components_whose_hypot_overflows():
+    from awave_acoustic_optimizer.alignment import coherent_energy_ratio
+
+    large = np.full(3, complex(1.7e308, 1.7e308))
+    score = coherent_energy_ratio((large, -large), np.ones(3))
+    assert score == 0.0
+
+
 def test_scaled_complex_sum_handles_complex_components_whose_hypot_overflows():
     from awave_acoustic_optimizer.alignment import scaled_complex_sum
 
