@@ -52,6 +52,7 @@ def test_phase_rotation_report_preserves_provenance_and_preliminary_status():
         emitter_name="Best Balance R6 — левый",
         sample_rate_hz=48000.0,
         magnitude_tolerance_db=0.5,
+        conditions_confirmed_by_user=True,
         measurement_sources=sources,
     )
     decoded = json.loads(render_phase_rotation_json(payload))
@@ -59,6 +60,17 @@ def test_phase_rotation_report_preserves_provenance_and_preliminary_status():
     assert decoded["status"] == "preliminary_only"
     assert decoded["hardware_model_validated"] is False
     assert decoded["phase_rotation_optimization_allowed"] is False
+    assert decoded["experiment"]["conditions_confirmed_by_user"] is True
+    with pytest.raises(ValueError, match="explicitly confirmed"):
+        build_phase_rotation_report_payload(
+            report,
+            emitter_index=2,
+            emitter_name="Best Balance R6 — левый",
+            sample_rate_hz=48000.0,
+            magnitude_tolerance_db=0.5,
+            conditions_confirmed_by_user=False,
+            measurement_sources=sources,
+        )
     assert decoded["experiment"]["emitter_index"] == 2
     assert decoded["experiment"]["measurement_sources"][3]["uuid"] == "uuid-270"
     assert decoded["frequency_grid"]["resampling_performed"] is False
