@@ -101,6 +101,16 @@ def test_delay_candidate_grid_is_validated():
 
 
 
+@pytest.mark.parametrize("delays", [
+    np.array([1e-13, 0.25, 0.5, 0.75, 1.0]),
+    [False, 0.25, 0.5, 0.75, 1.0],
+])
+def test_delay_reliability_requires_exact_numeric_zero_baseline(delays):
+    pair, band, robust = _evidence()
+    with pytest.raises(ValueError, match="delay candidates"):
+        assess_delay_reliability(pair, band, robust, delays)
+
+
 def test_boundary_peak_withholds_delay_recommendation():
     pair, band, robust = _evidence()
     pair = PairAlignmentResult(**{
