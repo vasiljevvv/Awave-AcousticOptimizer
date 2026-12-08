@@ -142,3 +142,13 @@ def test_measured_junction_uses_log_distance_without_frequency_window_overflow()
     )
     assert junction is not None
     assert junction.frequency_hz == pytest.approx(np.sqrt(100.0 * 800.0), rel=0.1)
+
+
+def test_measured_junction_rejects_non_unique_coincident_curve_interval():
+    frequency = np.geomspace(100.0, 1600.0, 40)
+    response = np.linspace(-12.0, 3.0, len(frequency))
+    low = make_response(frequency, response, np.zeros(len(frequency)))
+    high = make_response(frequency, response, np.zeros(len(frequency)))
+    assert find_measured_acoustic_junction(
+        low, high, hint_frequency_hz=400.0
+    ) is None
