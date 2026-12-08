@@ -73,3 +73,42 @@ def test_complex_interpolation_requires_phase_and_valid_threshold():
     source = FrequencyResponse(np.array([100.0, 200.0, 400.0]), np.zeros(3), np.zeros(3))
     with pytest.raises(ValueError, match="minimum_relative_amplitude"):
         interpolate_complex_response(source, np.array([100.0, 200.0, 400.0]), minimum_relative_amplitude=1.0)
+
+
+
+@pytest.mark.parametrize("target", [
+    [True, 200.0, 400.0],
+    [100.0 + 1j, 200.0, 400.0],
+    [100.0, "200", 400.0],
+])
+def test_complex_interpolation_rejects_non_real_target_grid_types(target):
+    source = FrequencyResponse(
+        np.array([100.0, 200.0, 400.0]), np.zeros(3), np.zeros(3)
+    )
+    with pytest.raises(ValueError, match="real numeric array"):
+        interpolate_complex_response(source, target)
+
+
+@pytest.mark.parametrize("threshold", [True, "0.1", 0.1 + 0j, np.bool_(False)])
+def test_complex_interpolation_rejects_non_real_threshold_types(threshold):
+    source = FrequencyResponse(
+        np.array([100.0, 200.0, 400.0]), np.zeros(3), np.zeros(3)
+    )
+    with pytest.raises(ValueError, match="minimum_relative_amplitude"):
+        interpolate_complex_response(
+            source,
+            np.array([100.0, 200.0, 400.0]),
+            minimum_relative_amplitude=threshold,
+        )
+
+
+def test_complex_interpolation_accepts_numpy_real_threshold_and_grid():
+    source = FrequencyResponse(
+        np.array([100.0, 200.0, 400.0]), np.zeros(3), np.zeros(3)
+    )
+    result = interpolate_complex_response(
+        source,
+        np.array([100, 200, 400], dtype=np.int64),
+        minimum_relative_amplitude=np.float32(1e-8),
+    )
+    np.testing.assert_allclose(result.complex_response, source.complex_response)
