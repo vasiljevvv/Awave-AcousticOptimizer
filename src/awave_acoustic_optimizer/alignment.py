@@ -8,7 +8,12 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .models import DSPProfile, FrequencyResponse, GENERIC_DSP_PROFILE
-from .numeric import complex_float_array, finite_real_float, real_float_array, scale_complex_arrays
+from .numeric import (
+    complex_float_array,
+    finite_real_float,
+    real_float_array,
+    scale_complex_arrays,
+)
 
 
 _PHASE_ROTATION_VALIDATION_ISSUER = object()
