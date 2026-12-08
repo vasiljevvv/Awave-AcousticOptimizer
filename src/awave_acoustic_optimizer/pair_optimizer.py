@@ -9,7 +9,6 @@ import numpy as np
 
 from .alignment import PairAlignmentResult, PhaseRotationTransferModel, _log_frequency_weights, optimize_pair
 from .models import (
-    A10DAcousticCrossoverSet,
     A10DEmitterState,
     AWAVE_A10D_PROFILE,
     FrequencyResponse,
@@ -20,7 +19,6 @@ from .validation import (
     ValidationPolicy,
     validate_measurement_set,
 )
-
 
 @dataclass(frozen=True)
 class A10DPairOptimizationDecision:
