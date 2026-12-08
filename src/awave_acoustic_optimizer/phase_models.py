@@ -58,8 +58,18 @@ def first_order_all_pass(frequency_hz: np.ndarray, corner_hz: float) -> np.ndarr
     corner_hz = finite_real_float(corner_hz, "corner frequency")
     if corner_hz <= 0.0:
         raise ValueError("corner frequency must be finite and positive")
-    x = 1j * f / corner_hz
-    return (1.0 - x) / (1.0 + x)
+    # Evaluate the low- and high-frequency forms separately. Direct f/corner
+    # can overflow even though the all-pass limit is finite and well-defined.
+    low = f <= corner_hz
+    ratio = np.empty_like(f)
+    ratio[low] = f[low] / corner_hz
+    ratio[~low] = corner_hz / f[~low]
+    result = np.empty(f.shape, dtype=np.complex128)
+    result[low] = (1.0 - 1j * ratio[low]) / (1.0 + 1j * ratio[low])
+    result[~low] = (ratio[~low] - 1j) / (ratio[~low] + 1j)
+    if not np.all(np.isfinite(result.real)) or not np.all(np.isfinite(result.imag)):
+        raise ValueError("first-order all-pass response is not numerically representable")
+    return result
 
 
 def second_order_all_pass(
@@ -73,10 +83,23 @@ def second_order_all_pass(
         raise ValueError("center frequency must be finite and positive")
     if q <= 0.0:
         raise ValueError("Q must be finite and positive")
-    x = 1j * f / center_hz
-    numerator = x * x - (x / q) + 1.0
-    denominator = x * x + (x / q) + 1.0
-    return numerator / denominator
+    # Scale the high-frequency form by (center/f)^2 so neither x nor x*x
+    # overflows. Both branches use a ratio whose magnitude is at most one.
+    low = f <= center_hz
+    ratio = np.empty_like(f)
+    ratio[low] = f[low] / center_hz
+    ratio[~low] = center_hz / f[~low]
+    squared = np.square(ratio)
+    real_term = np.where(low, 1.0 - squared, squared - 1.0)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        imaginary_term = ratio / q
+        numerator = real_term - 1j * imaginary_term
+        denominator = real_term + 1j * imaginary_term
+        result = numerator / denominator
+    if (not np.all(np.isfinite(result.real))
+            or not np.all(np.isfinite(result.imag))):
+        raise ValueError("second-order all-pass response is not numerically representable")
+    return result
 
 
 def evaluate_all_pass_cascade(
