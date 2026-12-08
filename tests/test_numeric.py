@@ -1,7 +1,11 @@
 import numpy as np
 import pytest
 
-from awave_acoustic_optimizer.numeric import finite_real_float, real_float_array
+from awave_acoustic_optimizer.numeric import (
+    complex_float_array,
+    finite_real_float,
+    real_float_array,
+)
 
 
 def test_real_float_array_accepts_real_integer_and_float_arrays():
@@ -30,3 +34,22 @@ def test_finite_real_float_rejects_non_real_scalar_types(value):
 
 def test_finite_real_float_normalizes_numpy_real_scalars():
     assert type(finite_real_float(np.float32(1.25), "value")) is float
+
+
+
+def test_complex_float_array_accepts_real_and_complex_numeric_arrays():
+    result = complex_float_array([1, np.float32(2.0), 3.0 + 4.0j], "transfer")
+    assert result.dtype == np.complex128
+    np.testing.assert_array_equal(result, [1.0 + 0j, 2.0 + 0j, 3.0 + 4.0j])
+
+
+@pytest.mark.parametrize("values", [
+    [True, 1.0 + 0j],
+    [1.0 + 0j, np.bool_(False)],
+    ["1+0j", "2+0j"],
+    np.array([1.0, 2.0], dtype=object),
+    [1.0, object()],
+])
+def test_complex_float_array_rejects_bool_text_and_object_values(values):
+    with pytest.raises(TypeError, match="numeric real/complex array"):
+        complex_float_array(values, "transfer")
