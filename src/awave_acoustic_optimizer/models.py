@@ -3,40 +3,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from numbers import Real
-
 import numpy as np
+
+from .numeric import finite_real_float as _finite_real_float
+from .numeric import real_float_array as _real_float_array
 
 
 A10D_CHANNEL_GROUPS = ((1,), (2,), (3,), (4,), (5,), (6,), (7, 8))
 A10D_REFERENCE_EMITTER = 1
 A10D_MAX_DELAY_MS = 15.0
-
-
-def _finite_real_float(value: object, label: str) -> float:
-    """Validate a real scalar and normalize it to an immutable Python float."""
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
-        raise TypeError(f"{label} must be a real number")
-    try:
-        normalized = float(value)
-    except (OverflowError, TypeError, ValueError) as exc:
-        raise ValueError(f"{label} must be finite") from exc
-    if not math.isfinite(normalized):
-        raise ValueError(f"{label} must be finite")
-    return normalized
-
-def _real_float_array(values: object, label: str) -> np.ndarray:
-    """Accept only real numeric array dtypes; never silently coerce bool/text/complex."""
-    try:
-        raw = np.asarray(values)
-    except (TypeError, ValueError) as exc:
-        raise TypeError(f"{label} must be a real numeric array") from exc
-    if raw.dtype.kind not in "iuf":
-        raise TypeError(f"{label} must be a real numeric array")
-    try:
-        return raw.astype(np.float64, copy=True)
-    except (OverflowError, TypeError, ValueError) as exc:
-        raise ValueError(f"{label} cannot be represented as float64") from exc
 
 
 @dataclass(frozen=True)
