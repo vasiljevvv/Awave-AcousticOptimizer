@@ -5,6 +5,7 @@ from awave_acoustic_optimizer.models import FrequencyResponse
 from awave_acoustic_optimizer.validation import (
     MeasurementEvidence,
     MeasurementValidationReport,
+    SessionComparisonReport,
     ValidationIssue,
     ValidationPolicy,
     validate_measurement_set,
@@ -381,3 +382,106 @@ def test_validate_measurement_set_rejects_non_mapping_and_invalid_mapping_keys()
             {True: evidence(1), 0: evidence(0)},
             required_emitters=(0, 1),
         )
+
+
+
+@pytest.mark.parametrize("band", [
+    (True, 1000.0),
+    ("100", 1000.0),
+    (1000.0, 100.0),
+    (0.0, 100.0),
+    (100.0, float("inf")),
+    (100.0,),
+])
+def test_validation_report_rejects_invalid_common_frequency_band(band):
+    with pytest.raises((TypeError, ValueError), match="common|frequency"):
+        MeasurementValidationReport(
+            required_emitters=(0, 1),
+            valid=True,
+            issues=(),
+            common_frequency_band_hz=band,
+            common_valid_bin_count=3,
+            common_timing_reference_id="external-ref",
+            reference_drift_spread_ms=0.0,
+            common_valid_mask=np.array([True, True, True]),
+        )
+
+
+@pytest.mark.parametrize("drift", [True, "0.001", 0.001 + 0j, -0.001, float("nan")])
+def test_validation_report_rejects_invalid_reference_drift_spread(drift):
+    with pytest.raises(ValueError, match="reference_drift_spread_ms"):
+        MeasurementValidationReport(
+            required_emitters=(0, 1),
+            valid=True,
+            issues=(),
+            common_frequency_band_hz=None,
+            common_valid_bin_count=0,
+            common_timing_reference_id="external-ref",
+            reference_drift_spread_ms=drift,
+        )
+
+
+def test_validation_report_requires_band_and_mask_count_to_match():
+    with pytest.raises(ValueError, match="frequency band"):
+        MeasurementValidationReport(
+            required_emitters=(0, 1),
+            valid=True,
+            issues=(),
+            common_frequency_band_hz=None,
+            common_valid_bin_count=2,
+            common_timing_reference_id="external-ref",
+            reference_drift_spread_ms=None,
+        )
+    with pytest.raises(ValueError, match="count must match"):
+        MeasurementValidationReport(
+            required_emitters=(0, 1),
+            valid=True,
+            issues=(),
+            common_frequency_band_hz=(100.0, 1000.0),
+            common_valid_bin_count=2,
+            common_timing_reference_id="external-ref",
+            reference_drift_spread_ms=None,
+            common_valid_mask=np.array([True, True, True]),
+        )
+
+
+def test_validation_report_normalizes_real_band_and_drift_metadata():
+    report = MeasurementValidationReport(
+        required_emitters=(0, 1),
+        valid=True,
+        issues=(),
+        common_frequency_band_hz=[np.float32(100.0), np.float64(1000.0)],
+        common_valid_bin_count=3,
+        common_timing_reference_id="external-ref",
+        reference_drift_spread_ms=np.float32(0.001),
+        common_valid_mask=np.array([True, True, True]),
+    )
+    assert report.common_frequency_band_hz == (100.0, 1000.0)
+    assert all(type(value) is float for value in report.common_frequency_band_hz)
+    assert type(report.reference_drift_spread_ms) is float
+
+
+def test_session_comparison_report_normalizes_sequences_and_checks_status():
+    emitters = [0, 1]
+    issues = [ValidationIssue(
+        "warning", "not_repeatability", "metadata does not prove repeatability"
+    )]
+    report = SessionComparisonReport(True, emitters, issues)
+    emitters.clear()
+    issues.clear()
+    assert report.compared_emitters == (0, 1)
+    assert len(report.issues) == 1
+    assert report.quality_status == "qualified_with_warnings"
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"comparable": 1, "compared_emitters": (0,), "issues": ()},
+    {"comparable": True, "compared_emitters": (1, 0), "issues": ()},
+    {"comparable": True, "compared_emitters": (0,), "issues": (
+        ValidationIssue("error", "blocked", "comparison blocked"),
+    )},
+    {"comparable": False, "compared_emitters": (0,), "issues": ()},
+])
+def test_session_comparison_report_rejects_inconsistent_contract(kwargs):
+    with pytest.raises((TypeError, ValueError)):
+        SessionComparisonReport(**kwargs)
