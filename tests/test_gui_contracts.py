@@ -80,6 +80,14 @@ def test_gui_pair_optimizer_uses_validated_engine_evidence_and_explicit_acceptan
     assert "np.arange(count, dtype=np.float64)" in source
 
 
+def test_gui_phase_rotation_report_passes_the_actual_confirmation_checkbox():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    block = source.split("build_phase_rotation_report_payload(", 1)[1].split(
+        "except (TypeError, ValueError)", 1
+    )[0]
+    assert "conditions_confirmed_by_user=self.rotation_confirm.isChecked()" in block
+
+
 def test_gui_pair_optimizer_disables_unvalidated_phase_rotation_control():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
     block = source.split("self.phase_rotation_toggle = QCheckBox", 1)[1].split(
