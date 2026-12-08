@@ -6,6 +6,7 @@ from awave_acoustic_optimizer.validation import (
     MeasurementEvidence,
     ValidationPolicy,
     validate_measurement_set,
+    compare_measurement_sessions,
 )
 
 
@@ -151,7 +152,6 @@ def test_measurement_valid_mask_rejects_numeric_truthiness(mask):
         evidence(0, valid_mask=mask)
 
 
-from awave_acoustic_optimizer.validation import compare_measurement_sessions
 
 
 def test_sessions_with_matching_contract_are_comparable_but_not_certified_repeatable():
