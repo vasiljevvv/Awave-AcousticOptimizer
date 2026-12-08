@@ -12,7 +12,11 @@ from .alignment import PhaseRotationTransferModel, _log_frequency_weights, delay
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DEmitterState
-from .numeric import finite_real_float, scale_complex_arrays
+from .numeric import (
+    finite_real_float,
+    require_python_int_mapping_keys,
+    scale_complex_arrays,
+)
 from .validation import MeasurementEvidence, MeasurementValidationReport, ValidationPolicy, validate_measurement_set
 
 
@@ -190,6 +194,8 @@ def optimize_rear_fill(
 
     if not isinstance(policy, RearFillPolicy):
         raise TypeError("policy must be an explicit RearFillPolicy")
+    require_python_int_mapping_keys(baseline_states, "baseline_states")
+    require_python_int_mapping_keys(candidate_states, "candidate_states")
     if set(baseline_states) != set(ALL_SYSTEM_EMITTERS):
         raise ValueError("baseline_states must contain all seven physical emitters 0..6")
     if any(not isinstance(state, A10DEmitterState) for state in baseline_states.values()):
@@ -236,6 +242,8 @@ def optimize_rear_fill(
         response = measurements[index].response
         source_responses[index] = response.complex_response[common_mask][band_mask]
 
+    if phase_rotation_models is not None:
+        require_python_int_mapping_keys(phase_rotation_models, "phase_rotation_models")
     models = dict(phase_rotation_models or {})
     for index, model in models.items():
         if not isinstance(model, PhaseRotationTransferModel):
