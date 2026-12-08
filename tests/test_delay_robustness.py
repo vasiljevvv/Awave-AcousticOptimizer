@@ -309,3 +309,27 @@ def test_degenerate_noise_distribution_can_retain_a_delay_grid_boundary(monkeypa
         assert noise.percentile_05_delay_ms == pytest.approx(1.5)
         assert noise.percentile_95_delay_ms == pytest.approx(1.5)
         assert noise.unique_delay_fraction == pytest.approx(0.1)
+
+
+def test_positive_phase_noise_that_underflows_during_degree_conversion_is_rejected():
+    frequency, reference, target, delays = _fixture()
+    smallest_positive = np.nextafter(0.0, 1.0)
+
+    with pytest.raises(ValueError, match="too small to represent in radians"):
+        analyze_delay_robustness(
+            frequency, reference, target, delays,
+            phase_noise_rms_levels_deg=(smallest_positive,),
+            trials_per_level=10,
+        )
+
+
+def test_positive_phase_noise_with_representable_radian_scale_is_accepted():
+    frequency, reference, target, delays = _fixture()
+
+    result = analyze_delay_robustness(
+        frequency, reference, target, delays,
+        phase_noise_rms_levels_deg=(1e-300,),
+        trials_per_level=10,
+    )
+
+    assert result.noise_results[0].phase_noise_rms_deg == 1e-300
