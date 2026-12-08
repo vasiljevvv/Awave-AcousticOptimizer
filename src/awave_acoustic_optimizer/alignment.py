@@ -128,6 +128,12 @@ class PhaseRotationTransferModel:
     provenance: str = ""
     validation_evidence: PhaseRotationValidationEvidence | None = None
     source_model_sha256: str | None = None
+    _validation_source_model: PhaseRotationTransferModel | None = field(
+        default=None, repr=False, compare=False
+    )
+    _source_frequency_indices: tuple[int, ...] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         try:
@@ -175,19 +181,89 @@ class PhaseRotationTransferModel:
         if np.any(np.abs(h) <= 0.0):
             raise ValueError("Phase Rotation transfer values must be non-zero")
         if self.validated:
-            fingerprint = _phase_rotation_model_fingerprint(f, angles, h)
-            source_fingerprint = self.source_model_sha256 or fingerprint
-            if (not isinstance(source_fingerprint, str)
-                    or source_fingerprint != self.validation_evidence.source_model_sha256):
-                raise ValueError("Phase Rotation transfer matrix does not match its validation evidence fingerprint")
+            source_model = self._validation_source_model
+            source_indices = self._source_frequency_indices
+            if source_model is None:
+                if source_indices is not None:
+                    raise ValueError("root Phase Rotation models cannot declare source frequency indices")
+                fingerprint = _phase_rotation_model_fingerprint(f, angles, h)
+                source_fingerprint = fingerprint
+                if (self.source_model_sha256 is not None
+                        and self.source_model_sha256 != fingerprint):
+                    raise ValueError("Phase Rotation transfer matrix does not match its supplied source fingerprint")
+                if fingerprint != self.validation_evidence.source_model_sha256:
+                    raise ValueError("Phase Rotation transfer matrix does not match its validation evidence fingerprint")
+            else:
+                if (not isinstance(source_model, PhaseRotationTransferModel)
+                        or not source_model.validated
+                        or source_model._validation_source_model is not None):
+                    raise ValueError("derived Phase Rotation model requires its validated root source model")
+                if source_indices is None:
+                    raise ValueError("derived Phase Rotation model requires source frequency indices")
+                source_indices = tuple(source_indices)
+                if (len(source_indices) != len(f)
+                        or any(type(index) is not int for index in source_indices)
+                        or any(index < 0 or index >= len(source_model.frequency_hz)
+                               for index in source_indices)
+                        or any(right <= left for left, right in zip(source_indices, source_indices[1:]))):
+                    raise ValueError("derived Phase Rotation source frequency indices are invalid")
+                if (source_model.validation_evidence != self.validation_evidence
+                        or source_model.source_model_sha256 != self.source_model_sha256
+                        or not np.array_equal(f, source_model.frequency_hz[list(source_indices)])
+                        or not np.array_equal(h, source_model.transfer[:, list(source_indices)])):
+                    raise ValueError("derived Phase Rotation transfer does not match its validated source model")
+                object.__setattr__(self, "_source_frequency_indices", source_indices)
+                source_fingerprint = source_model.source_model_sha256
             object.__setattr__(self, "source_model_sha256", source_fingerprint)
-        elif self.source_model_sha256 is not None:
-            raise ValueError("unvalidated Phase Rotation models cannot carry a validated source fingerprint")
+        elif (self.source_model_sha256 is not None
+              or self._validation_source_model is not None
+              or self._source_frequency_indices is not None):
+            raise ValueError("unvalidated Phase Rotation models cannot carry validation lineage")
         f.setflags(write=False)
         h.setflags(write=False)
         object.__setattr__(self, "frequency_hz", f)
         object.__setattr__(self, "angles_deg", angles)
         object.__setattr__(self, "transfer", h)
+
+    def restrict_frequency(self, mask: np.ndarray) -> PhaseRotationTransferModel:
+        """Return a frequency subset while preserving verifiable validation lineage.
+
+        A validated subset is accepted only when its bins and complex transfer
+        values exactly match the corresponding bins of the original validated
+        model. This prevents callers from reusing a source digest with altered
+        transfer data.
+        """
+        selection = np.asarray(mask)
+        if selection.dtype != np.bool_ or selection.ndim != 1 or selection.shape != self.frequency_hz.shape:
+            raise ValueError("Phase Rotation frequency mask must be a boolean vector matching the model grid")
+        indices = np.flatnonzero(selection)
+        if len(indices) < 3 or np.any(np.diff(indices) != 1):
+            raise ValueError("Phase Rotation frequency subset must contain at least three contiguous bins")
+        if not self.validated:
+            return PhaseRotationTransferModel(
+                frequency_hz=self.frequency_hz[selection],
+                angles_deg=self.angles_deg,
+                transfer=self.transfer[:, selection],
+                provenance=self.provenance,
+            )
+        root = self._validation_source_model or self
+        current_indices = (
+            np.arange(len(self.frequency_hz), dtype=np.int64)
+            if self._source_frequency_indices is None
+            else np.asarray(self._source_frequency_indices, dtype=np.int64)
+        )
+        root_indices = tuple(int(index) for index in current_indices[indices])
+        return PhaseRotationTransferModel(
+            frequency_hz=self.frequency_hz[selection],
+            angles_deg=self.angles_deg,
+            transfer=self.transfer[:, selection],
+            validated=True,
+            provenance=self.provenance,
+            validation_evidence=self.validation_evidence,
+            source_model_sha256=self.source_model_sha256,
+            _validation_source_model=root,
+            _source_frequency_indices=root_indices,
+        )
 
     def relative_response(self, angle_deg: int) -> np.ndarray:
         """Return the complex change from the 0-degree DSP setting."""
