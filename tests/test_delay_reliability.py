@@ -369,3 +369,21 @@ def test_duplicate_phase_noise_levels_are_rejected():
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
     assert any("robustness result is invalid" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("changes", [
+    {"low_band_delay_ms": 0.8},
+    {"high_band_delay_ms": 1.0},
+    {"spread_ms": 0.5},
+])
+def test_band_sensitivity_must_match_delay_grid_and_reported_spread(changes):
+    pair, band, robust = _evidence()
+    band = DelayBandSensitivity(**{**band.__dict__, **changes})
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+    assert any("sensitivity result is invalid" in reason for reason in result.reasons)
+
+
+def test_band_sensitivity_accepts_consistent_grid_optima():
+    result = _assess(_evidence())
+    assert result.status == "supported"
