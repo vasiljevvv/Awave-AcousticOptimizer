@@ -211,11 +211,12 @@ def assess_delay_reliability(
             blockers.append("A frequency gap is too large relative to the median frequency step")
     if resolution / step > policy.maximum_resolution_to_delay_step_ratio:
         blockers.append("Frequency bandwidth cannot resolve Delay changes at the supplied candidate-grid spacing")
+    raw_alias_period = pair_result.delay_alias_period_ms
     alias_period = None
     search_span_alias_fraction = None
-    if alias_period is not None:
+    if raw_alias_period is not None:
         try:
-            alias_period = float(pair_result.delay_alias_period_ms)
+            alias_period = float(raw_alias_period)
             if not math.isfinite(alias_period) or alias_period <= 0.0:
                 raise ValueError
             search_span_alias_fraction = float(delays[-1] - delays[0]) / alias_period
