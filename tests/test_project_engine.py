@@ -785,3 +785,25 @@ def test_stage_acceptance_rejects_non_python_integer_emitter_keys(emitter_key):
             user_confirmed=True,
             result_summary="invalid emitter key type",
         )
+
+
+def test_project_snapshot_rejects_pending_measurements_out_of_workflow_order():
+    engine = make_engine()
+    r6_measurements = StageMeasurementSet(
+        "r6_pair",
+        (make_measurement(2), make_measurement(3)),
+        ValidationPolicy(),
+    )
+    with pytest.raises(ValueError, match="pending measurements.*workflow dependencies"):
+        replace(engine.snapshot, measurement_sets=(r6_measurements,))
+
+    cdt_measurements = StageMeasurementSet(
+        "cdt_pair",
+        (make_measurement(0), make_measurement(1)),
+        ValidationPolicy(),
+    )
+    with pytest.raises(ValueError, match="at most one unaccepted workflow stage"):
+        replace(
+            engine.snapshot,
+            measurement_sets=(cdt_measurements, r6_measurements),
+        )
