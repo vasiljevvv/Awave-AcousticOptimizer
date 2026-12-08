@@ -20,6 +20,14 @@ def finite_real_float(value: object, label: str) -> float:
     return normalized
 
 
+def nonnegative_real_float(value: object, label: str) -> float:
+    """Accept a finite non-negative real scalar, excluding bool, as float."""
+    normalized = finite_real_float(value, label)
+    if normalized < 0.0:
+        raise ValueError(f"{label} must be non-negative")
+    return normalized
+
+
 def real_float_array(values: object, label: str) -> np.ndarray:
     """Accept real integer/float arrays only; reject bool, complex, text and object."""
     try:
