@@ -117,6 +117,10 @@ def optimize_a10d_pair(
             raise ValueError(f"{label} must be a physical emitter index in range 0..6")
     if reference_emitter_index == target_emitter_index:
         raise ValueError("reference and target emitters must be different")
+    if target_emitter_index == 1:
+        raise ValueError(
+            "right CDT emitter 1 is the fixed A10D timing reference and cannot be optimized as a target"
+        )
     if not isinstance(reference_state, A10DEmitterState) or not isinstance(target_state, A10DEmitterState):
         raise TypeError("reference_state and target_state must be A10DEmitterState instances")
     if phase_rotation_model is not None and not isinstance(
