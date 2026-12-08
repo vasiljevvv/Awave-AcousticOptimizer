@@ -75,7 +75,14 @@ def impulse_responses_share_timing(
         return False
     first_reference = " ".join(first.timing_reference.split()).casefold()
     second_reference = " ".join(second.timing_reference.split()).casefold()
-    if not first_reference or first_reference != second_reference:
+    unavailable_references = {
+        "", "none", "no timing reference", "no reference", "not set", "disabled", "off"
+    }
+    if (
+        first_reference in unavailable_references
+        or second_reference in unavailable_references
+        or first_reference != second_reference
+    ):
         return False
     # REW time axes are expressed in seconds relative to the selected timing
     # reference. Different sample clocks are valid: each trace is plotted at
