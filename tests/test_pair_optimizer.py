@@ -166,3 +166,50 @@ def test_pair_optimizer_requires_zero_and_feasible_delay_candidate_grid():
         optimize_a10d_pair(delay_corrections_ms=np.array([1.0, 2.0]), **kwargs)
     decision = optimize_a10d_pair(delay_corrections_ms=np.array([-1.0, 0.0]), **kwargs)
     assert decision.proposed_target_state.delay_ms == 0.0
+
+
+def test_pair_optimizer_uses_only_contiguous_validated_frequency_bins():
+    f = np.geomspace(100.0, 1000.0, 81)
+    mask = np.ones(len(f), dtype=bool)
+    mask[:5] = False
+    mask[-4:] = False
+    reference = FrequencyResponse(f, np.zeros(len(f)), np.zeros(len(f)))
+    target = FrequencyResponse(f, np.zeros(len(f)), np.zeros(len(f)))
+    measurements = {
+        1: MeasurementEvidence(1, "right-cdt", reference, "ref", 48000,
+                              reference_drift_ms=0.0, clipped=False, valid_mask=mask),
+        0: MeasurementEvidence(0, "left-cdt", target, "ref", 48000,
+                              reference_drift_ms=0.0, clipped=False, valid_mask=mask),
+    }
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([0.0]),
+    )
+    assert decision.validation.common_valid_bin_count == 72
+    assert decision.alignment.overlap_bins == 72
+
+
+def test_pair_optimizer_rejects_disjoint_valid_frequency_segments():
+    f = np.geomspace(100.0, 1000.0, 81)
+    mask = np.ones(len(f), dtype=bool)
+    mask[30:35] = False
+    reference = FrequencyResponse(f, np.zeros(len(f)), np.zeros(len(f)))
+    measurements = {
+        1: MeasurementEvidence(1, "right-cdt", reference, "ref", 48000,
+                              clipped=False, valid_mask=mask),
+        0: MeasurementEvidence(0, "left-cdt", reference, "ref", 48000,
+                              clipped=False, valid_mask=mask),
+    }
+    with pytest.raises(ValueError, match="contiguous common valid frequency band"):
+        optimize_a10d_pair(
+            reference_emitter_index=1,
+            target_emitter_index=0,
+            measurements=measurements,
+            reference_state=A10DEmitterState(2.0, 0, 0),
+            target_state=A10DEmitterState(3.0, 0, 0),
+            delay_corrections_ms=np.array([0.0]),
+        )
