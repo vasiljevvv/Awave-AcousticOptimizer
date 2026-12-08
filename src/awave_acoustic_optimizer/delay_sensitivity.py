@@ -157,7 +157,8 @@ def analyze_delay_band_sensitivity(
         raise ValueError("complex FRFs must match the frequency grid")
     if (not np.all(np.isfinite(a.real)) or not np.all(np.isfinite(a.imag))
             or not np.all(np.isfinite(b.real)) or not np.all(np.isfinite(b.imag))
-            or np.any(np.abs(a) == 0.0) or np.any(np.abs(b) == 0.0)):
+            or np.any((a.real == 0.0) & (a.imag == 0.0))
+            or np.any((b.real == 0.0) & (b.imag == 0.0))):
         raise ValueError("complex FRFs must be finite and non-zero")
     if (delays.ndim != 1 or len(delays) < 2 or not np.all(np.isfinite(delays))
             or np.any(np.diff(delays) <= 0.0) or not np.any(delays == 0.0)):
