@@ -384,3 +384,32 @@ def test_front_joint_rejects_wrong_phase_rotation_model_type():
             candidate_states=candidates, crossovers=crossovers,
             phase_rotation_models={0: object()},
         )
+
+
+def test_front_protected_pair_scores_use_measured_crossover_focused_weights():
+    from awave_acoustic_optimizer.alignment import (
+        coherent_energy_ratio, crossover_weighted_log_frequency_weights,
+    )
+
+    f, measurements, crossovers, states, candidates = front_fixture(
+        phases={0: np.linspace(0.0, 100.0, 121),
+                1: np.zeros(121), 2: np.linspace(0.0, 80.0, 121),
+                3: np.zeros(121)}
+    )
+    result = optimize_front_joint(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+        crossover_multiplier=11.0,
+    )
+    anchors = tuple(item.frequency_hz for item in result.measured_junctions.values())
+    weights = crossover_weighted_log_frequency_weights(f, anchors, multiplier=11.0)
+    expected_cdt = coherent_energy_ratio(
+        (measurements[0].response.complex_response,
+         measurements[1].response.complex_response), weights
+    )
+    expected_midbass = coherent_energy_ratio(
+        (measurements[2].response.complex_response,
+         measurements[3].response.complex_response), weights
+    )
+    assert result.baseline_pair_scores[(0, 1)] == pytest.approx(expected_cdt)
+    assert result.baseline_pair_scores[(2, 3)] == pytest.approx(expected_midbass)
