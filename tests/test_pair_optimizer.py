@@ -318,3 +318,63 @@ def test_pair_baseline_and_candidate_scores_are_scale_invariant(magnitude_db):
     assert decision.baseline_score == pytest.approx(0.0, abs=1e-12)
     assert np.isfinite(decision.alignment.score)
     assert 0.0 <= decision.alignment.score <= 1.0
+
+
+
+@pytest.mark.parametrize("invalid", [
+    np.array([True, False]),
+    np.array([0.0 + 1j, 1.0 + 0j]),
+    np.array(["-1", "0", "1"]),
+    np.array([object(), object()], dtype=object),
+])
+def test_pair_optimizer_rejects_non_real_delay_candidate_arrays(invalid):
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    with pytest.raises(ValueError, match="real numeric array"):
+        optimize_a10d_pair(
+            reference_emitter_index=1,
+            target_emitter_index=0,
+            measurements=measurements,
+            reference_state=A10DEmitterState(2.0, 0, 0),
+            target_state=A10DEmitterState(3.0, 0, 0),
+            delay_corrections_ms=invalid,
+        )
+
+
+def test_pair_optimizer_accepts_numpy_real_scalar_objective_parameters():
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    decision = optimize_a10d_pair(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([-1.0, 0.0, 1.0]),
+        minimum_score_improvement=np.float32(0.005),
+        crossover_priority_hz=np.float32(400.0),
+        crossover_priority_multiplier=np.float64(8.0),
+    )
+    assert np.isfinite(decision.baseline_score)
+
+
+@pytest.mark.parametrize("parameter", [
+    "minimum_score_improvement",
+    "crossover_priority_hz",
+    "crossover_priority_multiplier",
+])
+@pytest.mark.parametrize("invalid", [True, np.bool_(False), "1.0", 1.0 + 0j])
+def test_pair_optimizer_rejects_non_real_objective_parameters(parameter, invalid):
+    f = np.geomspace(100.0, 1000.0, 81)
+    _, measurements = pair_evidence(np.zeros(len(f)), np.zeros(len(f)))
+    kwargs = dict(
+        reference_emitter_index=1,
+        target_emitter_index=0,
+        measurements=measurements,
+        reference_state=A10DEmitterState(2.0, 0, 0),
+        target_state=A10DEmitterState(3.0, 0, 0),
+        delay_corrections_ms=np.array([-1.0, 0.0, 1.0]),
+    )
+    kwargs[parameter] = invalid
+    with pytest.raises(ValueError):
+        optimize_a10d_pair(**kwargs)
