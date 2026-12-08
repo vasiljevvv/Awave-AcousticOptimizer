@@ -77,6 +77,42 @@ def complex_float_array(values: object, label: str) -> np.ndarray:
     except (OverflowError, TypeError, ValueError) as exc:
         raise ValueError(f"{label} cannot be represented as complex128") from exc
 
+def scale_complex_arrays(
+    values: object, label: str
+) -> tuple[float, tuple[np.ndarray, ...]]:
+    """Normalize finite complex arrays by their largest Cartesian component.
+
+    Complex magnitude (hypot) may overflow although both float64 components
+    are finite. Component scaling avoids that false rejection and detects
+    non-zero components lost during normalization.
+    """
+    try:
+        items = tuple(complex_float_array(item, label) for item in values)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must contain numeric real/complex arrays") from exc
+    if not items:
+        raise ValueError(f"{label} must contain at least one array")
+    shape = items[0].shape
+    if len(shape) != 1 or any(item.shape != shape for item in items):
+        raise ValueError(f"{label} arrays must be one-dimensional and share a grid")
+    if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
+           for item in items):
+        raise ValueError(f"{label} arrays must contain only finite values")
+    scale = max(
+        float(max(np.max(np.abs(item.real)), np.max(np.abs(item.imag))))
+        for item in items
+    )
+    if scale == 0.0:
+        return 0.0, tuple(np.zeros(shape, dtype=np.complex128) for _ in items)
+    normalized = tuple(item / scale for item in items)
+    if any(
+        np.any((item.real != 0.0) & (scaled.real == 0.0))
+        or np.any((item.imag != 0.0) & (scaled.imag == 0.0))
+        for item, scaled in zip(items, normalized)
+    ):
+        raise ValueError(f"{label} loses a non-zero component during float64 normalization")
+    return scale, normalized
+
 
 def require_below_nyquist(
     frequency_hz: np.ndarray, sample_rate_hz: float, label: str = "frequency grid"
