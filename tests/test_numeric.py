@@ -8,6 +8,25 @@ from awave_acoustic_optimizer.numeric import (
 )
 
 
+@pytest.mark.parametrize("value,expected", [
+    (0, 0.0), (np.float32(1.25), 1.25), (np.float64(2.5), 2.5),
+])
+def test_nonnegative_real_float_accepts_and_normalizes_real_scalars(value, expected):
+    from awave_acoustic_optimizer.numeric import nonnegative_real_float
+
+    result = nonnegative_real_float(value, "value")
+    assert result == expected
+    assert type(result) is float
+
+
+@pytest.mark.parametrize("value", [True, np.bool_(False), "1", 1.0 + 0j, -0.01, float("inf")])
+def test_nonnegative_real_float_rejects_invalid_values(value):
+    from awave_acoustic_optimizer.numeric import nonnegative_real_float
+
+    with pytest.raises((TypeError, ValueError)):
+        nonnegative_real_float(value, "value")
+
+
 def test_real_float_array_accepts_real_integer_and_float_arrays():
     result = real_float_array([1, 2.5, np.float32(3.0)], "values")
     assert result.dtype == np.float64
