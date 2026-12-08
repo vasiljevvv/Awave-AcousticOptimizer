@@ -576,3 +576,35 @@ def test_pair_optimizer_rejects_unresolvable_delay_phase_advance(frequency_hz, d
             delay_candidates_ms=np.array([-delay_ms, 0.0, delay_ms]),
             dsp_profile=AWAVE_A10D_PROFILE,
         )
+
+
+def test_delay_phase_transfer_matches_delay_convention_for_normal_values():
+    from awave_acoustic_optimizer.alignment import delay_phase_transfer
+
+    frequency = np.array([100.0, 250.0, 1000.0])
+    delay_ms = 1.25
+    expected = np.exp(-2j * np.pi * frequency * delay_ms / 1000.0)
+    np.testing.assert_allclose(
+        delay_phase_transfer(frequency, delay_ms), expected, atol=1e-14
+    )
+
+
+@pytest.mark.parametrize("delay_ms", [True, float("nan"), float("inf"), "1"])
+def test_delay_phase_transfer_rejects_invalid_delay(delay_ms):
+    from awave_acoustic_optimizer.alignment import delay_phase_transfer
+
+    with pytest.raises(ValueError, match="delay must be a finite real number"):
+        delay_phase_transfer(np.array([100.0, 200.0, 300.0]), delay_ms)
+
+
+@pytest.mark.parametrize("frequency, delay_ms", [
+    (np.array([1e6, 1.1e6, 1.2e6]), 1e308),
+    (np.array([1e19, 1.1e19, 1.2e19]), 15.0),
+])
+def test_delay_phase_transfer_rejects_overflow_and_lost_fractional_cycles(
+    frequency, delay_ms
+):
+    from awave_acoustic_optimizer.alignment import delay_phase_transfer
+
+    with pytest.raises(ValueError, match="unresolvable float64 phase advance"):
+        delay_phase_transfer(frequency, delay_ms)
