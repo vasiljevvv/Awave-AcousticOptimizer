@@ -597,7 +597,10 @@ def delay_phase_transfer(
     fractional part is no longer representable in float64. Shared by search,
     prediction and all group optimizers so every path uses the same convention.
     """
-    f = np.asarray(frequency_hz, dtype=np.float64)
+    try:
+        f = real_float_array(frequency_hz, "delay phase frequency grid")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("delay phase frequency grid must be a real numeric array") from exc
     if (f.ndim != 1 or len(f) < 1 or not np.all(np.isfinite(f))
             or np.any(f <= 0.0)):
         raise ValueError("delay phase frequency grid must be finite and positive")
@@ -628,8 +631,16 @@ def coherent_energy_ratio(
     response. A shared normalization is therefore performed before summing
     complex pressure and incoherent magnitude bounds.
     """
-    items = tuple(np.asarray(item, dtype=np.complex128) for item in responses)
-    w = np.asarray(weights, dtype=np.float64)
+    try:
+        items = tuple(
+            complex_float_array(item, "coherent response") for item in responses
+        )
+        w = real_float_array(weights, "energy weights")
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "coherent responses must be numeric real/complex arrays and "
+            "energy weights must be real numeric arrays"
+        ) from exc
     if not items:
         raise ValueError("at least one complex response is required")
     if (w.ndim != 1 or len(w) < 1 or not np.all(np.isfinite(w))
