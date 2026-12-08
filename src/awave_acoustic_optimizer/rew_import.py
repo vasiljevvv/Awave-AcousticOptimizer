@@ -13,13 +13,17 @@ class REWImportError(ValueError):
     """Raised when a REW text export cannot be interpreted safely."""
 
 
-def parse_rew_text(text: str, *, source_name: str = "") -> FrequencyResponse:
-    """Parse whitespace/comma/semicolon separated REW frequency, dB, phase columns.
+def parse_rew_text(
+    text: str, *, source_name: str = "", magnitude_unit: str = "db"
+) -> FrequencyResponse:
+    """Parse REW frequency, magnitude and optional phase columns using explicit units.
 
     Comment/header lines are ignored. Two numeric columns are accepted as
     magnitude-only data; such a response must never enter a phase optimizer.
-    Three or more numeric columns use the first three as Hz, dB, degrees.
+    magnitude_unit is dB by default or linear pressure amplitude when explicitly requested.
     """
+    if not isinstance(magnitude_unit, str) or magnitude_unit not in ("db", "linear"):
+        raise REWImportError("magnitude_unit must be explicitly 'db' or 'linear'")
     if not isinstance(text, str) or not text.strip():
         raise REWImportError("file is empty")
     rows: list[tuple[float, ...]] = []
@@ -29,11 +33,22 @@ def parse_rew_text(text: str, *, source_name: str = "") -> FrequencyResponse:
             continue
         fields = [part for part in re.split(r"[\s,;]+", line) if part]
         try:
-            values = tuple(float(part.replace(",", ".")) for part in fields)
-        except ValueError:
-            continue
+            values = tuple(float(part) for part in fields)
+        except ValueError as exc:
+            # Header/comment text may be skipped, but a row whose first
+            # token is numeric is measurement data and must not disappear
+            # silently when one of its remaining columns is malformed.
+            try:
+                float(fields[0])
+            except (ValueError, IndexError):
+                continue
+            raise REWImportError(
+                f"malformed numeric row on line {line_number}"
+            ) from exc
         if len(values) < 2:
-            continue
+            raise REWImportError(
+                f"numeric row on line {line_number} has fewer than two columns"
+            )
         if not np.all(np.isfinite(values)):
             raise REWImportError(f"non-finite numeric value on line {line_number}")
         rows.append(values)
@@ -47,10 +62,17 @@ def parse_rew_text(text: str, *, source_name: str = "") -> FrequencyResponse:
     if width not in (2, 3):
         raise REWImportError("expected 2 columns (Hz, dB) or 3 columns (Hz, dB, phase degrees)")
     data = np.asarray(rows, dtype=np.float64)
+    magnitude = data[:, 1]
+    if magnitude_unit == "linear":
+        if np.any(magnitude <= 0.0):
+            raise REWImportError(
+                "linear magnitude values must be strictly positive pressure ratios"
+            )
+        magnitude = 20.0 * np.log10(magnitude)
     try:
         return FrequencyResponse(
             frequency_hz=data[:, 0],
-            magnitude_db=data[:, 1],
+            magnitude_db=magnitude,
             phase_deg=data[:, 2] if width == 3 else None,
             source_name=source_name,
         )
@@ -58,7 +80,9 @@ def parse_rew_text(text: str, *, source_name: str = "") -> FrequencyResponse:
         raise REWImportError(str(exc)) from exc
 
 
-def load_rew_text(path: str | Path) -> FrequencyResponse:
+def load_rew_text(
+    path: str | Path, *, magnitude_unit: str = "db"
+) -> FrequencyResponse:
     file_path = Path(path)
     try:
         text = file_path.read_text(encoding="utf-8-sig")
@@ -66,4 +90,6 @@ def load_rew_text(path: str | Path) -> FrequencyResponse:
         raise REWImportError("file is not valid UTF-8 text; try exporting REW data as UTF-8") from exc
     except OSError as exc:
         raise REWImportError(f"cannot read file: {exc}") from exc
-    return parse_rew_text(text, source_name=file_path.name)
+    return parse_rew_text(
+        text, source_name=file_path.name, magnitude_unit=magnitude_unit
+    )
