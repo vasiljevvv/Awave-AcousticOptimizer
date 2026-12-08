@@ -68,8 +68,9 @@ def ir(*, reference="acoustic-ref", start=0.0, rate=48000.0):
     )
 
 
-def test_impulses_compare_only_with_same_declared_reference_and_clock():
-    assert impulse_responses_share_timing(ir(start=-0.001), ir(start=0.002))
+def test_impulses_compare_with_same_reference_even_at_different_sample_rates():
+    assert impulse_responses_share_timing(ir(start=-0.001), ir(start=0.002, rate=44100))
+    assert impulse_responses_share_timing(ir(reference=" Acoustic timing   reference "),
+                                          ir(reference="acoustic timing reference", rate=96000))
     assert not impulse_responses_share_timing(ir(), ir(reference=""))
     assert not impulse_responses_share_timing(ir(), ir(reference="other"))
-    assert not impulse_responses_share_timing(ir(), ir(rate=44100))
