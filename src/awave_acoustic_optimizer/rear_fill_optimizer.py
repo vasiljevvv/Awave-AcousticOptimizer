@@ -8,7 +8,7 @@ from typing import Mapping
 
 import numpy as np
 
-from .alignment import PhaseRotationTransferModel, _log_frequency_weights
+from .alignment import PhaseRotationTransferModel, _log_frequency_weights, delay_phase_transfer
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
 from .models import A10DEmitterState
@@ -252,7 +252,7 @@ def optimize_rear_fill(
         for index, state in ((4, left_state), (5, right_state)):
             baseline = baseline_states[index]
             delta_ms = state.delay_ms - baseline.delay_ms
-            adjusted = source_responses[index] * np.exp(-2j * np.pi * frequency * delta_ms / 1000.0)
+            adjusted = source_responses[index] * delay_phase_transfer(frequency, delta_ms)
             if state.polarity_deg != baseline.polarity_deg:
                 adjusted = -adjusted
             if state.phase_rotation_deg != 0:
@@ -301,9 +301,7 @@ def optimize_rear_fill(
                 state = best_states[idx]
                 base_state = baseline_states[idx]
                 delta_ms = state.delay_ms - base_state.delay_ms
-                trial_base[idx] = source_responses[idx] * np.exp(
-                    -2j * np.pi * frequency * delta_ms / 1000.0
-                )
+                trial_base[idx] = source_responses[idx] * delay_phase_transfer(frequency, delta_ms)
                 if state.polarity_deg != base_state.polarity_deg:
                     trial_base[idx] = -trial_base[idx]
                 if state.phase_rotation_deg != 0:
