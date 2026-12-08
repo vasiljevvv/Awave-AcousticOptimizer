@@ -80,11 +80,18 @@ def test_gui_pair_optimizer_uses_validated_engine_evidence_and_explicit_acceptan
     assert "np.arange(count, dtype=np.float64)" in source
 
 
-def test_gui_pair_optimizer_never_enables_unvalidated_phase_rotation():
+def test_gui_pair_optimizer_disables_unvalidated_phase_rotation_control():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
-    block = source.split("def _run_pair_optimization", 1)[1].split("def _accept_pair_optimization", 1)[0]
-    assert "phase_rotation_model=" not in block
-    assert "не оптимизировался" in block
+    block = source.split("self.phase_rotation_toggle = QCheckBox", 1)[1].split(
+        "feature_controls.addWidget(self.phase_rotation_toggle)", 1
+    )[0]
+    assert "self.phase_rotation_toggle.setEnabled(False)" in block
+    assert "всех 61 положений Phase Rotation A10D" in block
+    run_block = source.split("def _run_pair_optimization", 1)[1].split(
+        "def _accept_pair_optimization", 1
+    )[0]
+    assert "phase_rotation_model=" not in run_block
+    assert "не оптимизировался" in run_block
 
 
 def test_gui_front_and_sub_optimizers_preserve_stage_fixed_emitters():
