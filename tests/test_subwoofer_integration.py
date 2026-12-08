@@ -390,3 +390,19 @@ def test_subwoofer_rejects_pair_floor_tolerance_above_score_range(tolerance):
             crossovers=crossovers,
             pair_floor_tolerance=tolerance,
         )
+
+
+def test_subwoofer_result_is_independent_of_baseline_mapping_insertion_order():
+    _, measurements, crossovers, states, candidates = sub_fixture()
+    first = optimize_subwoofer_integration(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+    )
+    reordered_states = dict(reversed(tuple(states.items())))
+    second = optimize_subwoofer_integration(
+        measurements=measurements, baseline_states=reordered_states,
+        candidate_states=candidates, crossovers=crossovers,
+    )
+    assert second.proposed_states == first.proposed_states
+    assert second.proposed_integration_score == pytest.approx(first.proposed_integration_score)
+    assert second.recommendation_ready == first.recommendation_ready
