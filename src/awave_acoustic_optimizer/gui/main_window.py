@@ -1685,7 +1685,7 @@ class MainWindow(QMainWindow):
                         f"{float(paired_times[paired_sample_index]):.4f} ms · "
                         f"{float(paired_impulse.amplitude[paired_sample_index]):.6g} %"
                     )
-                self.plot_cursor_readout.setText("\\n".join(rows))
+                self.plot_cursor_readout.setText("\n".join(rows))
             else:
                 self.plot_cursor_readout.setText(
                     f"Время: {sample_time:.4f} ms    |    "
