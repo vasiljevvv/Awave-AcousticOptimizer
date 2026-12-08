@@ -161,6 +161,11 @@ class StageAcceptance:
             evidence_fingerprints = (None if self.evidence_fingerprints is None else tuple(self.evidence_fingerprints))
         except TypeError as exc:
             raise TypeError("stage acceptance states and measurement IDs must be iterable") from exc
+        if evidence_fingerprints is not None:
+            evidence_fingerprints = tuple(
+                tuple(entry) if isinstance(entry, (tuple, list)) else entry
+                for entry in evidence_fingerprints
+            )
         object.__setattr__(self, "before_states", before_states)
         object.__setattr__(self, "after_states", after_states)
         object.__setattr__(self, "measurement_ids", measurement_ids)
