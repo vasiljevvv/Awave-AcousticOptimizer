@@ -11,13 +11,22 @@ import json
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, build_opener
 
 import numpy as np
 
 from .numeric import finite_real_float
 
 from .models import FrequencyResponse, ImpulseResponse
+
+
+class _RejectRedirectHandler(HTTPRedirectHandler):
+    """Keep the loopback-only REW client from following redirects off-host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 
 
 @dataclass(frozen=True)
@@ -158,11 +167,12 @@ class RewApiClient:
             raise ValueError("timeout_s must be finite and positive")
         self.base_url = f"http://{host}:{port}"
         self.timeout_s = timeout
+        self._opener = build_opener(_RejectRedirectHandler())
 
     def _get_json(self, path: str) -> object:
         request_url = f"{self.base_url}{path}"
         try:
-            with urlopen(request_url, timeout=self.timeout_s) as response:
+            with self._opener.open(request_url, timeout=self.timeout_s) as response:
                 return json.loads(response.read().decode("utf-8"))
         except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise RuntimeError(
