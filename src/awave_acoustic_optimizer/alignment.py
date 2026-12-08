@@ -81,6 +81,33 @@ class PairAlignmentResult:
     delay_score_spread: float = 0.0
     nonlocal_delay_margin: float | None = None
     alternative_delay_ms: float | None = None
+    delay_resolution_ms: float = 0.0
+    delay_alias_period_ms: float | None = None
+    frequency_step_relative_deviation: float | None = None
+
+
+def _delay_frequency_diagnostics(
+    frequency_hz: np.ndarray,
+) -> tuple[float, float | None, float | None]:
+    """Estimate delay resolution and uniform-grid alias period from bandwidth.
+
+    1000 / bandwidth_hz is the first-null scale for a rectangular frequency
+    aperture, not a confidence interval. A discrete alias period is reported
+    only when frequency spacing is numerically uniform; it is not inferred
+    from logarithmic or irregular grids.
+    """
+    f = np.asarray(frequency_hz, dtype=np.float64)
+    bandwidth = float(f[-1] - f[0])
+    if not math.isfinite(bandwidth) or bandwidth <= 0.0:
+        raise ValueError("frequency bandwidth must be finite and positive")
+    resolution_ms = 1000.0 / bandwidth
+    steps = np.diff(f)
+    median_step = float(np.median(steps))
+    relative_deviation = float(np.max(np.abs(steps - median_step)) / median_step)
+    alias_period_ms = None
+    if relative_deviation <= 1e-6:
+        alias_period_ms = 1000.0 / median_step
+    return resolution_ms, alias_period_ms, relative_deviation
 
 
 def _delay_ambiguity_diagnostics(
@@ -296,6 +323,9 @@ def optimize_pair(
     delay_spread, delay_margin, alternative_delay = _delay_ambiguity_diagnostics(
         delays, delay_best_scores, best_delay
     )
+    delay_resolution, alias_period, frequency_step_deviation = (
+        _delay_frequency_diagnostics(f)
+    )
 
     return PairAlignmentResult(
         delay_correction_ms=best_delay,
@@ -310,4 +340,7 @@ def optimize_pair(
         delay_score_spread=delay_spread,
         nonlocal_delay_margin=delay_margin,
         alternative_delay_ms=alternative_delay,
+        delay_resolution_ms=delay_resolution,
+        delay_alias_period_ms=alias_period,
+        frequency_step_relative_deviation=frequency_step_deviation,
     )
