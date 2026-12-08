@@ -1,0 +1,174 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.alignment import PhaseRotationTransferModel
+from awave_acoustic_optimizer.front_joint_optimizer import optimize_front_joint
+from awave_acoustic_optimizer.models import (
+    A10DAcousticCrossoverSet,
+    A10DEmitterState,
+    AcousticFilterEdge,
+    EmitterAcousticCrossover,
+    FrequencyResponse,
+)
+from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
+from awave_acoustic_optimizer.workflow import CrossoverPair
+
+
+def front_fixture(phases=None, magnitudes=None):
+    f = np.geomspace(80.0, 1200.0, 121)
+    phases = phases or {index: np.zeros(len(f)) for index in range(4)}
+    magnitudes = magnitudes or {index: np.zeros(len(f)) for index in range(4)}
+    measurements = {
+        index: MeasurementEvidence(
+            emitter_index=index,
+            measurement_id=f"front-{index}",
+            response=FrequencyResponse(f, magnitudes[index], phases[index]),
+            timing_reference_id="front-independent-ref",
+            sample_rate_hz=48000,
+            phase_rotation_deg=0,
+            reference_drift_ms=0.0,
+            clipped=False,
+        )
+        for index in range(4)
+    }
+    edge = AcousticFilterEdge(400.0, 24.0)
+    declarations = tuple(
+        EmitterAcousticCrossover(
+            physical_index=index,
+            high_pass=edge if index in (0, 1) else None,
+            low_pass=edge if index in (2, 3) else None,
+        )
+        for index in range(7)
+    )
+    crossovers = A10DAcousticCrossoverSet(declarations)
+    states = {index: A10DEmitterState(0.0, 0, 0) for index in range(4)}
+    candidates = {
+        index: (states[index],)
+        for index in (0, 2, 3)
+    }
+    return f, measurements, crossovers, states, candidates
+
+
+def test_front_joint_optimizer_improves_group_and_keeps_right_cdt_fixed():
+    f, measurements, crossovers, states, candidates = front_fixture(
+        phases={0: np.full(121, 180.0),
+                1: np.zeros(121), 2: np.zeros(121), 3: np.zeros(121)}
+    )
+    candidates[0] = (states[0], A10DEmitterState(0.0, 180, 0))
+    result = optimize_front_joint(
+        measurements=measurements,
+        baseline_states=states,
+        candidate_states=candidates,
+        crossovers=crossovers,
+        validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
+    )
+    assert result.recommendation_ready
+    assert result.proposed_group_score > result.baseline_group_score
+    assert result.proposed_states[0].polarity_deg == 180
+    assert result.proposed_states[1] == states[1]
+    assert result.proposed_pair_scores[(0, 1)] >= result.baseline_pair_scores[(0, 1)]
+    assert result.proposed_pair_scores[(2, 3)] >= result.baseline_pair_scores[(2, 3)]
+    assert set(result.measured_junctions) == {CrossoverPair(2, 0), CrossoverPair(3, 1)}
+
+
+def test_front_joint_optimizer_does_not_degrade_accepted_pair_score():
+    f, measurements, crossovers, states, candidates = front_fixture()
+    phases = {index: np.zeros(len(f)) for index in range(4)}
+    phases[2] = np.full(len(f), 180.0)
+    measurements = {
+        index: MeasurementEvidence(
+            index, f"m-{index}", FrequencyResponse(f, np.zeros(len(f)), phases[index]),
+            "ref", 48000, clipped=False, reference_drift_ms=0.0,
+        )
+        for index in range(4)
+    }
+    candidates[2] = (states[2], A10DEmitterState(0.0, 180, 0))
+    result = optimize_front_joint(
+        measurements=measurements, baseline_states=states,
+        candidate_states=candidates, crossovers=crossovers,
+    )
+    assert result.proposed_states[2] == states[2]
+    assert result.proposed_pair_scores[(2, 3)] >= result.baseline_pair_scores[(2, 3)]
+
+
+def test_front_joint_optimizer_requires_real_measured_junctions():
+    f = np.geomspace(80.0, 1200.0, 121)
+    phases = {index: np.zeros(len(f)) for index in range(4)}
+    magnitudes = {
+        0: np.full(len(f), 10.0),
+        1: np.zeros(len(f)),
+        2: np.full(len(f), -10.0),
+        3: np.zeros(len(f)),
+    }
+    _, measurements, crossovers, states, candidates = front_fixture(phases, magnitudes)
+    with pytest.raises(ValueError, match="junction not found"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+        )
+
+
+def test_front_joint_optimizer_rejects_nonzero_rotation_without_model():
+    f, measurements, crossovers, states, candidates = front_fixture()
+    candidates[0] = (states[0], A10DEmitterState(0.0, 0, 6))
+    with pytest.raises(ValueError, match="requires a validated transfer model"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+        )
+
+
+def test_front_joint_optimizer_rejects_unvalidated_or_incomplete_rotation_model():
+    f, measurements, crossovers, states, candidates = front_fixture()
+    candidates[0] = (states[0], A10DEmitterState(0.0, 0, 6))
+    full_angles = tuple(range(0, 361, 6))
+    unvalidated = PhaseRotationTransferModel(
+        f, full_angles, np.ones((len(full_angles), len(f)), dtype=complex), validated=False
+    )
+    with pytest.raises(ValueError, match="not validated"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+            phase_rotation_models={0: unvalidated},
+        )
+    incomplete = PhaseRotationTransferModel(
+        f, (0, 6), np.ones((2, len(f)), dtype=complex), validated=True
+    )
+    with pytest.raises(ValueError, match="all 61"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+            phase_rotation_models={0: incomplete},
+        )
+
+
+def test_front_joint_optimizer_requires_baseline_state_and_unique_candidates():
+    f, measurements, crossovers, states, candidates = front_fixture()
+    with pytest.raises(ValueError, match="include its current baseline"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states={0: (A10DEmitterState(1.0, 0, 0),), 2: candidates[2], 3: candidates[3]},
+            crossovers=crossovers,
+        )
+    with pytest.raises(ValueError, match="must be unique"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states={0: (states[0], states[0]), 2: candidates[2], 3: candidates[3]},
+            crossovers=crossovers,
+        )
+
+
+def test_front_joint_optimizer_rejects_incomplete_measurement_set_and_bad_policy():
+    f, measurements, crossovers, states, candidates = front_fixture()
+    del measurements[3]
+    with pytest.raises(ValueError, match="measurement validation failed"):
+        optimize_front_joint(
+            measurements=measurements, baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+        )
+    with pytest.raises(ValueError, match="max_iterations"):
+        optimize_front_joint(
+            measurements=front_fixture()[1], baseline_states=states,
+            candidate_states=candidates, crossovers=crossovers,
+            max_iterations=0,
+        )
