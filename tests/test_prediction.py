@@ -299,3 +299,19 @@ def test_coherent_sum_rejects_unrepresentable_final_pressure():
     )
     with pytest.raises(ValueError, match="coherent sum exceeds float64 representability"):
         sum_predicted_responses({0: response_value, 1: response_value})
+
+
+
+def test_coherent_sum_preserves_all_zero_predicted_responses():
+    from awave_acoustic_optimizer.prediction import PredictedResponse
+
+    frequency = np.array([100.0, 200.0, 400.0])
+    zero = np.zeros(3, dtype=complex)
+    silent = PredictedResponse(
+        frequency,
+        np.full(3, 20.0 * np.log10(np.nextafter(0.0, 1.0))),
+        np.zeros(3),
+        zero,
+    )
+    summed = sum_predicted_responses({0: silent, 1: silent})
+    np.testing.assert_array_equal(summed.complex_response, zero)
