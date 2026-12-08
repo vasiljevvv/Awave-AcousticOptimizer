@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .numeric import finite_real_float, real_float_array
+
 
 @dataclass(frozen=True)
 class BiquadCoefficients:
@@ -16,19 +18,25 @@ class BiquadCoefficients:
     a1: float
     a2: float
 
+    def __post_init__(self) -> None:
+        for name in ("b0", "b1", "b2", "a1", "a2"):
+            object.__setattr__(
+                self, name, finite_real_float(getattr(self, name), f"biquad {name}")
+            )
+
 
 def _validate_design(frequency_hz: float, sample_rate_hz: float, q: float | None = None) -> None:
-    if (isinstance(sample_rate_hz, bool) or not isinstance(sample_rate_hz, (int, float))
-            or not math.isfinite(sample_rate_hz) or sample_rate_hz <= 0):
+    try:
+        sample_rate = finite_real_float(sample_rate_hz, "sample rate")
+        frequency = finite_real_float(frequency_hz, "All-Pass frequency")
+        quality = None if q is None else finite_real_float(q, "Q")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("All-Pass design parameters must be finite real numbers") from exc
+    if sample_rate <= 0:
         raise ValueError("sample rate must be finite and positive")
-    if (isinstance(frequency_hz, bool) or not isinstance(frequency_hz, (int, float))
-            or not math.isfinite(frequency_hz) or frequency_hz <= 0
-            or frequency_hz >= sample_rate_hz / 2):
+    if frequency <= 0 or frequency >= sample_rate / 2:
         raise ValueError("All-Pass frequency must be finite, positive and below Nyquist")
-    if q is not None and (
-        isinstance(q, bool) or not isinstance(q, (int, float))
-        or not math.isfinite(q) or q <= 0
-    ):
+    if quality is not None and quality <= 0:
         raise ValueError("Q must be finite and positive")
 
 
@@ -37,6 +45,9 @@ def rbj_second_order_all_pass_coefficients(
 ) -> BiquadCoefficients:
     """RBJ Audio EQ Cookbook second-order digital All-Pass biquad."""
     _validate_design(frequency_hz, sample_rate_hz, q)
+    frequency_hz = finite_real_float(frequency_hz, "All-Pass frequency")
+    q = finite_real_float(q, "Q")
+    sample_rate_hz = finite_real_float(sample_rate_hz, "sample rate")
     omega = 2.0 * math.pi * frequency_hz / sample_rate_hz
     alpha = math.sin(omega) / (2.0 * q)
     cosine = math.cos(omega)
@@ -56,6 +67,8 @@ def rbj_first_order_all_pass_coefficients(
     H(z)=(a+z^-1)/(1+a*z^-1), a=(tan(pi*f/Fs)-1)/(tan(pi*f/Fs)+1).
     """
     _validate_design(frequency_hz, sample_rate_hz)
+    frequency_hz = finite_real_float(frequency_hz, "All-Pass frequency")
+    sample_rate_hz = finite_real_float(sample_rate_hz, "sample rate")
     k = math.tan(math.pi * frequency_hz / sample_rate_hz)
     a = (k - 1.0) / (k + 1.0)
     return BiquadCoefficients(a, 1.0, 0.0, a, 0.0)
@@ -65,10 +78,13 @@ def evaluate_biquad(
     frequency_hz: np.ndarray, coefficients: BiquadCoefficients, sample_rate_hz: float
 ) -> np.ndarray:
     """Evaluate normalized digital transfer coefficients on an Hz grid."""
-    if (isinstance(sample_rate_hz, bool) or not isinstance(sample_rate_hz, (int, float))
-            or not math.isfinite(sample_rate_hz) or sample_rate_hz <= 0):
+    try:
+        sample_rate_hz = finite_real_float(sample_rate_hz, "sample rate")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("sample rate must be finite and positive") from exc
+    if sample_rate_hz <= 0:
         raise ValueError("sample rate must be finite and positive")
-    f = np.asarray(frequency_hz, dtype=np.float64)
+    f = real_float_array(frequency_hz, "frequency grid")
     if (f.ndim != 1 or len(f) < 1 or not np.all(np.isfinite(f))
             or np.any(f < 0.0) or np.any(f >= sample_rate_hz / 2)
             or np.any(np.diff(f) <= 0.0)):
