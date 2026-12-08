@@ -356,3 +356,33 @@ def test_hardware_repeatability_handles_finite_relative_components_with_overflow
         assert np.hypot(extreme.real, extreme.imag) == pytest.approx(1e307, rel=1e-12)
     assert model.validation_evidence.max_complex_nrmse == pytest.approx(0.0)
     assert model.validation_evidence.max_magnitude_delta_rms_db == pytest.approx(0.0)
+
+
+
+def test_independent_validation_runs_require_disjoint_rew_measurement_ids():
+    first = _run("run-A", "fixed-right-cdt-ref")
+    repeat = _run("run-B", "fixed-right-cdt-ref")
+    reused_measurements = tuple(
+        RotationMeasurement(
+            angle_deg=item.angle_deg,
+            frequency_hz=item.frequency_hz,
+            magnitude_db=item.magnitude_db,
+            phase_deg=item.phase_deg,
+            timing_reference_id=item.timing_reference_id,
+            measurement_id=first.measurement_ids[index],
+        )
+        for index, item in enumerate(repeat.measurements)
+    )
+    reused_repeat = PhaseRotationValidationRun(
+        run_id=repeat.run_id,
+        emitter_index=repeat.emitter_index,
+        reference_emitter_index=repeat.reference_emitter_index,
+        sample_rate_hz=repeat.sample_rate_hz,
+        measurement_ids=first.measurement_ids,
+        reference_unchanged=True,
+        conditions_confirmed_by_user=True,
+        measurements=reused_measurements,
+    )
+
+    with pytest.raises(ValueError, match="disjoint REW measurement IDs"):
+        validate_phase_rotation_hardware(first, reused_repeat)
