@@ -731,3 +731,11 @@ def test_crossover_anchor_log_distance_preserves_adjacent_float_frequency():
     assert np.all(np.isfinite(weights))
     assert np.all(weights > 0.0)
     assert np.sum(weights) == pytest.approx(1.0)
+
+
+def test_delay_phase_transfer_rejects_exact_float64_fractional_cycle_boundary():
+    from awave_acoustic_optimizer.alignment import delay_phase_transfer
+
+    delay_ms = (2.0 ** 52) * 1000.0
+    with pytest.raises(ValueError, match="unresolvable float64 phase advance"):
+        delay_phase_transfer(np.array([1.0, 2.0, 3.0]), delay_ms)
