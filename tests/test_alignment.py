@@ -16,7 +16,6 @@ from awave_acoustic_optimizer.models import (
     AcousticFilterEdge,
     EmitterAcousticCrossover,
     AWAVE_A10D_PROFILE,
-    FrequencyResponse,
     GENERIC_DSP_PROFILE,
 )
 
