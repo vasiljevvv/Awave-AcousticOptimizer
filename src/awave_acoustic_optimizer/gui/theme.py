@@ -217,3 +217,16 @@ QToolTip {
     padding: 6px;
 }
 """
+QProgressBar {
+    color: #e8edf5;
+    background: #101720;
+    border: 1px solid #354252;
+    border-radius: 6px;
+    text-align: center;
+    font-weight: 650;
+    min-height: 18px;
+}
+QProgressBar::chunk {
+    background: #43b9c9;
+    border-radius: 5px;
+}
