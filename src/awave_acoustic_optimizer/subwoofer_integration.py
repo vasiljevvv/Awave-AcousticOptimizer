@@ -12,6 +12,7 @@ from .alignment import (
     _log_frequency_weights,
     crossover_weighted_log_frequency_weights,
     delay_phase_transfer,
+    apply_phase_rotation_transfer,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
@@ -208,7 +209,7 @@ def optimize_subwoofer_integration(
             if state.polarity_deg != baseline_sub_state.polarity_deg:
                 response = -response
             if state.phase_rotation_deg != 0:
-                response = response * effective_model.relative_response(state.phase_rotation_deg)
+                response = apply_phase_rotation_transfer(response, effective_model, state.phase_rotation_deg)
             adjusted_cache[state] = response
         response = adjusted_cache[state]
         pair_scores = {
