@@ -1123,7 +1123,7 @@ def test_phase_rotation_objective_normalizes_each_candidate_for_measured_magnitu
 
 @pytest.mark.parametrize("frequency", [
     np.array([100.0, 200.0 + 0.0j, 400.0]),
-    np.array([100.0, True, 400.0], dtype=object),
+    [100.0, True, 400.0],
     np.array(["100", "200", "400"]),
 ])
 def test_crossover_weighting_rejects_lossy_or_non_numeric_frequency_inputs(frequency):
