@@ -309,3 +309,29 @@ def test_subwoofer_rejects_wrong_phase_rotation_model_type():
             candidate_states=candidates, crossovers=crossovers,
             phase_rotation_model=object(),
         )
+
+
+def test_subwoofer_pair_floors_use_each_measured_junction_anchor():
+    from awave_acoustic_optimizer.alignment import (
+        coherent_energy_ratio, crossover_weighted_log_frequency_weights,
+    )
+
+    f, measurements, crossovers, states, candidates = sub_fixture(
+        phases={0: np.zeros(121), 1: np.zeros(121), 2: np.linspace(0, 70, 121),
+                3: np.linspace(0, 110, 121), 6: np.linspace(0, 20, 121)}
+    )
+    result = optimize_subwoofer_integration(
+        measurements=measurements, baseline_states=states,
+        candidate_states=(states[6],), crossovers=crossovers,
+        crossover_multiplier=9.0,
+    )
+    for pair in ((6, 2), (6, 3)):
+        anchor = result.measured_junctions[CrossoverPair(*pair)].frequency_hz
+        weights = crossover_weighted_log_frequency_weights(
+            f, (anchor,), multiplier=9.0
+        )
+        expected = coherent_energy_ratio(
+            (measurements[6].response.complex_response,
+             measurements[pair[1]].response.complex_response), weights
+        )
+        assert result.baseline_pair_scores[pair] == pytest.approx(expected)
