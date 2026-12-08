@@ -347,3 +347,8 @@ GUI позволяет назначить выбранное измерение 
 ## Offscreen Qt smoke tests
 
 GitHub Actions устанавливает необязательные зависимости PySide6 и pyqtgraph и запускает тест создания полного MainWindow с QT_QPA_PLATFORM=offscreen. Проверяются все шесть страниц, таблицы этапов и измерений, Phase Rotation, progress bar и доступность навигации без открытого проекта. Это проверяет реальное создание виджетов, но не заменяет проверку рендеринга, масштабирования и ввода на Windows 11.
+
+
+## Windows Qt smoke test
+
+Отдельная GitHub Actions job запускает тест создания MainWindow на windows-latest с PySide6/pyqtgraph и Qt offscreen. Это выявляет ошибки импорта и создания виджетов на Windows runner, но не является ручной проверкой пользовательского интерфейса на Windows 11: DPI, масштабирование, реальные драйверы дисплея, мышь/клавиатура и REW localhost API проверяются отдельно.
