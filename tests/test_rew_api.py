@@ -1,0 +1,87 @@
+import base64
+
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.rew_api import (
+    RewApiClient,
+    frequency_response_from_api,
+)
+
+
+def api_payload(*, smoothing="None", ppo=2):
+    magnitude = np.asarray([70.0, 71.0, 72.0, 73.0], dtype=">f4")
+    phase = np.asarray([10.0, 20.0, 30.0, 40.0], dtype=">f4")
+    return {
+        "smoothing": smoothing,
+        "startFreq": 100.0,
+        "ppo": ppo,
+        "magnitude": base64.b64encode(magnitude.tobytes()).decode("ascii"),
+        "phase": base64.b64encode(phase.tobytes()).decode("ascii"),
+    }
+
+
+def test_rew_api_decodes_big_endian_complex_frequency_response():
+    response = frequency_response_from_api(api_payload(), source_name="fixture")
+    np.testing.assert_allclose(response.frequency_hz, [100.0, 141.421356, 200.0, 282.842712])
+    np.testing.assert_allclose(response.magnitude_db, [70.0, 71.0, 72.0, 73.0])
+    np.testing.assert_allclose(response.phase_deg, [10.0, 20.0, 30.0, 40.0])
+    assert "smoothing=None" in response.source_name
+
+
+def test_rew_api_supports_linear_frequency_grid():
+    payload = api_payload()
+    payload.pop("ppo")
+    payload["freqStep"] = 25.0
+    response = frequency_response_from_api(payload)
+    np.testing.assert_allclose(response.frequency_hz, [100.0, 125.0, 150.0, 175.0])
+
+
+@pytest.mark.parametrize("smoothing", ["1/48", "1/12", None, ""])
+def test_rew_api_rejects_smoothed_or_unreported_response(smoothing):
+    with pytest.raises(ValueError, match="not explicitly unsmoothed"):
+        frequency_response_from_api(api_payload(smoothing=smoothing))
+
+
+def test_rew_api_rejects_magnitude_only_and_mismatched_arrays():
+    payload = api_payload()
+    payload.pop("phase")
+    with pytest.raises(ValueError, match="missing phase"):
+        frequency_response_from_api(payload)
+    payload = api_payload()
+    payload["phase"] = base64.b64encode(np.asarray([1.0, 2.0, 3.0], dtype=">f4").tobytes()).decode()
+    with pytest.raises(ValueError, match="different lengths"):
+        frequency_response_from_api(payload)
+
+
+def test_rew_api_client_is_loopback_only_and_uses_stable_measurement_uuids():
+    with pytest.raises(ValueError, match="localhost"):
+        RewApiClient(host="192.168.1.10")
+    client = RewApiClient()
+    responses = {
+        "/measurements": [{
+            "uuid": "measurement-uuid",
+            "title": "CDT Left",
+            "sampleRate": 48000,
+            "rewVersion": "V5.40",
+        }],
+        "/measurements/frequency-response/smoothing-choices": ["None", "1/48"],
+        "/measurements/measurement-uuid/frequency-response?smoothing=None": api_payload(),
+    }
+    requested = []
+
+    def fake_get(path):
+        requested.append(path)
+        return responses[path]
+
+    client._get_json = fake_get
+    summaries = client.list_measurements()
+    assert summaries[0].uuid == "measurement-uuid"
+    assert summaries[0].sample_rate_hz == 48000
+    result = client.fetch_frequency_response(summaries[0].uuid)
+    assert result.has_phase
+    assert requested == [
+        "/measurements",
+        "/measurements/frequency-response/smoothing-choices",
+        "/measurements/measurement-uuid/frequency-response?smoothing=None",
+    ]
