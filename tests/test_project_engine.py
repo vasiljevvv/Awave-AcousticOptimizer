@@ -149,6 +149,30 @@ def test_measurement_attachment_is_validated_and_replaceable_before_acceptance()
     )
 
 
+def test_stage_acceptance_rejects_result_from_replaced_measurement_set():
+    engine = make_engine()
+    attach_cdt(engine)
+    attach_cdt(engine, ids={0: "replacement-left", 1: "replacement-right"})
+    with pytest.raises(ValueError, match="optimization result is stale"):
+        engine.accept_stage(
+            "cdt_pair",
+            {0: A10DEmitterState(1.0, 0, 0)},
+            source_measurement_ids=("measurement-0", "measurement-1"),
+            user_confirmed=True,
+            result_summary="candidate calculated from old REW data",
+        )
+    accepted = engine.accept_stage(
+        "cdt_pair",
+        {0: A10DEmitterState(1.0, 0, 0)},
+        source_measurement_ids=("replacement-left", "replacement-right"),
+        user_confirmed=True,
+        result_summary="candidate recalculated from active REW data",
+    )
+    assert accepted.stage_records[0].measurement_ids == (
+        "replacement-left", "replacement-right"
+    )
+
+
 def test_acceptance_rejects_wrong_adjustable_set_and_duplicate_stage():
     engine = make_engine()
     attach_cdt(engine)
