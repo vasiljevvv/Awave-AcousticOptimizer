@@ -233,6 +233,8 @@ def optimize_rear_fill(
             raise ValueError("Phase Rotation models may only be supplied for rear emitters 4 and 5")
         if not model.validated:
             raise ValueError(f"Phase Rotation model for rear emitter {index} is not validated")
+        if model.validation_evidence.emitter_index != index:
+            raise ValueError(f"Phase Rotation validation evidence belongs to a different rear emitter than {index}")
         if model.angles_deg != tuple(range(0, 361, 6)):
             raise ValueError(f"Phase Rotation model for rear emitter {index} must validate all 61 A10D settings")
         if not np.array_equal(original_frequency, model.frequency_hz):
