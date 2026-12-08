@@ -539,3 +539,45 @@ def test_reliability_rejects_corrupted_crossover_objective_metadata():
     result = _assess((pair, band, robust))
     assert result.status == "insufficient_evidence"
     assert any("Pair alignment result contains invalid" in reason for reason in result.reasons)
+
+
+
+def test_integrated_pair_reliability_reuses_pair_crossover_objective():
+    from awave_acoustic_optimizer.alignment import optimize_pair
+    from awave_acoustic_optimizer.delay_reliability import analyze_pair_delay_reliability
+    from awave_acoustic_optimizer.models import FrequencyResponse
+
+    frequency = np.geomspace(80.0, 16000.0, 601)
+    reference = FrequencyResponse(
+        frequency, np.zeros(len(frequency)), np.zeros(len(frequency)),
+    )
+    target = FrequencyResponse(
+        frequency, np.zeros(len(frequency)),
+        360.0 * frequency * 0.75 / 1000.0,
+    )
+    candidates = np.arange(0.0, 1.501, 0.125)
+    pair = optimize_pair(
+        reference, target, delay_candidates_ms=candidates,
+        crossover_priority_hz=1000.0, crossover_priority_multiplier=24.0,
+    )
+    assessment = analyze_pair_delay_reliability(
+        pair, frequency, reference.complex_response, target.complex_response,
+        candidates, phase_noise_rms_levels_deg=(0.0,), trials_per_level=10, seed=4,
+    )
+    assert assessment.status == "supported"
+    assert assessment.candidate_delay_ms == pytest.approx(pair.delay_correction_ms)
+
+
+def test_integrated_pair_reliability_rejects_phase_rotation_optimized_results():
+    from awave_acoustic_optimizer.delay_reliability import analyze_pair_delay_reliability
+
+    pair, _, _ = _evidence()
+    pair = PairAlignmentResult(**{
+        **pair.__dict__, "phase_rotation_optimized": True,
+    })
+    frequency = np.geomspace(100.0, 10000.0, 9)
+    with pytest.raises(ValueError, match="does not support Phase Rotation"):
+        analyze_pair_delay_reliability(
+            pair, frequency, np.ones(9, dtype=complex), np.ones(9, dtype=complex),
+            np.array([-1.0, 0.0, 1.0]),
+        )
