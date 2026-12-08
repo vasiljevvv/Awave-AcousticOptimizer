@@ -741,6 +741,19 @@ def _fingerprints_from_dict(value: object) -> tuple[tuple[int, str], ...] | None
     return tuple(parsed)
 
 
+def _stage_acceptance_required_keys(version: int) -> set[str]:
+    """Return the exact persisted fields for one supported project schema."""
+    fields = {
+        "stage_id", "before_states", "after_states",
+        "measurement_ids", "result_summary", "user_confirmed",
+    }
+    if version == 2:
+        fields.add("evidence_fingerprints")
+    elif version == PROJECT_SCHEMA_VERSION:
+        fields.update({"evidence_fingerprints", "provenance_status"})
+    return fields
+
+
 def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
     data = _require_object_keys(
         data,
@@ -772,14 +785,7 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
     for item in data.get("stage_records", []):
         _require_object_keys(
             item,
-            required={
-                "stage_id", "before_states", "after_states",
-                "measurement_ids", "result_summary", "user_confirmed",
-            } | ((
-                {"evidence_fingerprints", "provenance_status"}
-                if version == PROJECT_SCHEMA_VERSION
-                else ({"evidence_fingerprints"} if version == 2 else set())
-            )),
+            required=_stage_acceptance_required_keys(version),
             label="stage acceptance",
         )
     measurement_sets = tuple(
@@ -798,14 +804,7 @@ def _snapshot_from_dict(data: dict) -> ProjectSnapshot:
         StageAcceptance(
             stage_id=_require_object_keys(
                 item,
-                required={
-                    "stage_id", "before_states", "after_states",
-                    "measurement_ids", "result_summary", "user_confirmed",
-                } | ((
-                {"evidence_fingerprints", "provenance_status"}
-                if version == PROJECT_SCHEMA_VERSION
-                else ({"evidence_fingerprints"} if version == 2 else set())
-            )),
+                required=_stage_acceptance_required_keys(version),
                 label="stage acceptance",
             )["stage_id"],
             before_states=tuple(_state_from_dict(state) for state in item["before_states"]),
