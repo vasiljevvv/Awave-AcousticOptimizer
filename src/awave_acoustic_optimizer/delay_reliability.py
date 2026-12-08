@@ -28,6 +28,35 @@ def _is_real_number(value: object) -> bool:
     return isinstance(value, Real) and not isinstance(value, (bool, np.bool_))
 
 
+def _quantile_is_attainable_on_delay_grid(
+    value: float, delays: np.ndarray, trial_count: int, quantile: float,
+) -> bool:
+    """Check NumPy's linear sample quantile can arise from grid-valued trials."""
+    rank = (trial_count - 1) * quantile
+    lower_rank = math.floor(rank)
+    fraction = rank - lower_rank
+    grid = np.unique(delays)
+    if fraction == 0.0:
+        nearest = int(np.searchsorted(grid, value))
+        candidates = grid[max(0, nearest - 1):min(len(grid), nearest + 1)]
+        return any(
+            abs(float(candidate) - value)
+            <= 4.0 * max(math.ulp(float(candidate)), math.ulp(value))
+            for candidate in candidates
+        )
+    for lower in grid:
+        start = int(np.searchsorted(grid, lower, side="left"))
+        upper_values = grid[start:]
+        expected = float(lower) + (upper_values - float(lower)) * fraction
+        tolerance = 8.0 * max(
+            math.ulp(value), math.ulp(float(lower)),
+            float(np.max(np.spacing(np.abs(expected)))) if len(expected) else 0.0,
+        )
+        if np.any(np.abs(expected - value) <= tolerance):
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class DelayReliabilityPolicy:
     """Explicit tolerances; time tolerances scale from measured bandwidth/grid.
@@ -402,6 +431,11 @@ def assess_delay_reliability(
                     and level >= 0.0 and level not in seen_noise_levels
                     and p05 <= median <= p95
                     and delays[0] <= p05 <= p95 <= delays[-1]
+                    and all(
+                        _quantile_is_attainable_on_delay_grid(value, delays,
+                            robustness.trials_per_noise_level, quantile)
+                        for value, quantile in ((p05, 0.05), (median, 0.50), (p95, 0.95))
+                    )
                     and unique_fraction_valid
                 ):
                     robustness_valid = False
