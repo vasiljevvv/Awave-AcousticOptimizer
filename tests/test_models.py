@@ -224,3 +224,53 @@ def test_impulse_response_normalizes_numpy_real_time_metadata():
     assert type(impulse.start_time_s) is float
     assert type(impulse.sample_interval_s) is float
     assert type(impulse.sample_rate_hz) is float
+
+
+
+@pytest.mark.parametrize("field", ["source_name"])
+@pytest.mark.parametrize("invalid", [None, 1, b"measurement"])
+def test_frequency_response_rejects_non_string_source_metadata(field, invalid):
+    from awave_acoustic_optimizer.models import FrequencyResponse
+
+    with pytest.raises(TypeError, match="source_name must be a string"):
+        FrequencyResponse(
+            np.array([20.0, 40.0, 80.0]),
+            np.array([70.0, 72.0, 74.0]),
+            source_name=invalid,
+        )
+
+
+@pytest.mark.parametrize("field", ["timing_reference", "source_name"])
+@pytest.mark.parametrize("invalid", [None, 1, b"reference"])
+def test_impulse_response_rejects_non_string_provenance_metadata(field, invalid):
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    metadata = {field: invalid}
+    with pytest.raises(TypeError, match=f"{field} must be a string"):
+        ImpulseResponse(
+            0.0, 1 / 48000, 48000, np.array([0.0, 1.0, 0.0]), **metadata
+        )
+
+
+def test_impulse_response_rejects_millisecond_axis_overflow():
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    with np.errstate(over="ignore", invalid="ignore"):
+        with pytest.raises(ValueError, match="millisecond time axis exceeds"):
+            ImpulseResponse(
+                0.0,
+                1e306,
+                1e-306,
+                np.array([0.0, 1.0, 0.0]),
+            )
+
+
+def test_impulse_response_time_axis_is_finite_and_strictly_increasing():
+    from awave_acoustic_optimizer.models import ImpulseResponse
+
+    impulse = ImpulseResponse(
+        -0.001, 1 / 48000, 48000, np.array([0.0, 1.0, 0.0])
+    )
+    axis = impulse.time_ms
+    assert np.all(np.isfinite(axis))
+    assert np.all(np.diff(axis) > 0.0)
