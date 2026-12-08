@@ -133,6 +133,10 @@ def optimize_a10d_pair(
         raise ValueError("Phase Rotation model supplied while its optimization option is disabled")
     if phase_rotation_model is not None and not phase_rotation_model.validated:
         raise ValueError("Phase Rotation model must be validated before it can drive a DSP recommendation")
+    if phase_rotation_model is not None and (
+        phase_rotation_model.validation_evidence.emitter_index != target_emitter_index
+    ):
+        raise ValueError("Phase Rotation validation evidence belongs to a different target emitter")
     ap_items = tuple(all_pass_candidates)
     if not enable_all_pass and ap_items:
         raise ValueError("All-Pass candidates supplied while All-Pass optimization is disabled")
