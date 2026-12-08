@@ -514,3 +514,31 @@ def test_crossover_weighting_is_normalized_without_changing_relative_shape():
     assert emphasized[np.argmin(np.abs(frequency - 1000.0))] > (
         baseline[np.argmin(np.abs(frequency - 1000.0))]
     )
+
+
+def test_phase_rotation_relative_response_rejects_overflowing_ratio():
+    frequency = np.array([100.0, 200.0, 400.0])
+    transfer = np.array([
+        [1e-308 + 0j, 1e-308 + 0j, 1e-308 + 0j],
+        [1e308 + 0j, 1e308 + 0j, 1e308 + 0j],
+    ])
+    model = PhaseRotationTransferModel(
+        frequency, (0, 6), transfer, validated=True,
+        provenance="extreme finite values regression",
+    )
+    with pytest.raises(ValueError, match="relative response is not numerically representable"):
+        model.relative_response(6)
+
+
+def test_phase_rotation_relative_response_rejects_underflow_to_zero():
+    frequency = np.array([100.0, 200.0, 400.0])
+    transfer = np.array([
+        [1e308 + 0j, 1e308 + 0j, 1e308 + 0j],
+        [1e-308 + 0j, 1e-308 + 0j, 1e-308 + 0j],
+    ])
+    model = PhaseRotationTransferModel(
+        frequency, (0, 6), transfer, validated=True,
+        provenance="extreme finite values regression",
+    )
+    with pytest.raises(ValueError, match="relative response is not numerically representable"):
+        model.relative_response(6)
