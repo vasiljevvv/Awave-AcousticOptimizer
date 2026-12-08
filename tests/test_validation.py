@@ -485,3 +485,19 @@ def test_session_comparison_report_normalizes_sequences_and_checks_status():
 def test_session_comparison_report_rejects_inconsistent_contract(kwargs):
     with pytest.raises((TypeError, ValueError)):
         SessionComparisonReport(**kwargs)
+
+
+
+def test_measurement_validation_fails_closed_when_drift_spread_overflows_float64():
+    report = validate_measurement_set(
+        {
+            0: evidence(0, drift=-1e308),
+            1: evidence(1, drift=1e308),
+        },
+        required_emitters=(0, 1),
+    )
+    assert not report.valid
+    assert report.reference_drift_spread_ms is None
+    assert "reference_drift_spread_unrepresentable" in {
+        issue.code for issue in report.errors
+    }
