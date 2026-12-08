@@ -833,10 +833,6 @@ def optimize_pair(
         f, () if crossover_priority_hz is None else (float(crossover_priority_hz),),
         multiplier=float(crossover_priority_multiplier),
     )
-    denominator = float(np.sum(weights * np.square(np.abs(a) + np.abs(b))))
-    if not math.isfinite(denominator) or denominator <= 0.0:
-        raise ValueError("pair overlap has no usable energy")
-
     best_score = -1.0
     best_delay = 0.0
     best_polarity = 0
@@ -855,10 +851,12 @@ def optimize_pair(
                 else:
                     rotation_response = phase_rotation_model.relative_response(rotation_deg)[usable]
                 adjusted = delayed * polarity_factor * rotation_response
-                score = float(
-                    np.sum(weights * np.square(np.abs(a + adjusted))) / denominator
-                )
-                score = min(1.0, max(0.0, score))
+                # The measured Phase Rotation transfer can include a small
+                # magnitude deviation from unity. Normalize each candidate by
+                # its own incoherent energy bound rather than the unrotated
+                # target magnitude; otherwise a candidate can exceed 1 and be
+                # clipped into a false tie with a genuinely coherent solution.
+                score = coherent_energy_ratio((a, adjusted), weights)
                 evaluated += 1
                 delay_best_scores[delay_index] = max(
                     delay_best_scores[delay_index], score
