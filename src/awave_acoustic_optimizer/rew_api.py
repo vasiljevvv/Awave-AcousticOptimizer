@@ -16,6 +16,8 @@ from urllib.request import urlopen
 
 import numpy as np
 
+from .numeric import finite_real_float
+
 from .models import FrequencyResponse, ImpulseResponse
 
 
@@ -62,26 +64,31 @@ def frequency_response_from_api(payload: dict, *, source_name: str = "REW API") 
         raise ValueError("REW magnitude and phase arrays have different lengths")
 
     try:
-        start_hz = float(payload["startFreq"])
+        start_hz = finite_real_float(payload["startFreq"], "REW startFreq")
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("REW frequency response has no valid startFreq") from exc
-    if not math.isfinite(start_hz) or start_hz <= 0:
+    if start_hz <= 0:
         raise ValueError("REW startFreq must be finite and positive")
 
     ppo = payload.get("ppo")
     if ppo is not None:
-        ppo_value = float(ppo)
-        if not math.isfinite(ppo_value) or ppo_value <= 0:
+        try:
+            ppo_value = finite_real_float(ppo, "REW ppo")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("REW ppo must be a finite real number") from exc
+        if ppo_value <= 0:
             raise ValueError("REW ppo must be finite and positive")
-        frequency = start_hz * np.power(2.0, np.arange(len(magnitude)) / ppo_value)
+        with np.errstate(over="ignore", invalid="ignore"):
+            frequency = start_hz * np.power(2.0, np.arange(len(magnitude)) / ppo_value)
     else:
         try:
-            step_hz = float(payload["freqStep"])
+            step_hz = finite_real_float(payload["freqStep"], "REW freqStep")
         except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("REW response requires ppo or freqStep") from exc
-        if not math.isfinite(step_hz) or step_hz <= 0:
+            raise ValueError("REW response requires a finite real ppo or freqStep") from exc
+        if step_hz <= 0:
             raise ValueError("REW freqStep must be finite and positive")
-        frequency = start_hz + np.arange(len(magnitude)) * step_hz
+        with np.errstate(over="ignore", invalid="ignore"):
+            frequency = start_hz + np.arange(len(magnitude)) * step_hz
 
     return FrequencyResponse(
         frequency_hz=frequency,
@@ -98,14 +105,16 @@ def impulse_response_from_api(payload: dict, *, source_name: str = "REW API") ->
     encoded = payload.get("response", payload.get("data"))
     values = _decode_float32_array(encoded, label="impulse response")
     try:
-        start_time_s = float(payload["startTime"])
-        sample_interval_s = float(payload["timeStep"])
-        sample_rate_hz = float(payload["sampleRate"])
+        start_time_s = finite_real_float(payload["startTime"], "REW startTime")
+        sample_interval_s = finite_real_float(payload["timeStep"], "REW timeStep")
+        sample_rate_hz = finite_real_float(payload["sampleRate"], "REW sampleRate")
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(
-            "REW impulse response requires startTime, timeStep and sampleRate"
+            "REW impulse response requires finite real startTime, timeStep and sampleRate"
         ) from exc
     timing_reference = payload.get("timingRef", payload.get("timingReference", ""))
+    if timing_reference is not None and not isinstance(timing_reference, str):
+        raise ValueError("REW timing reference metadata must be a string")
     return ImpulseResponse(
         start_time_s=start_time_s,
         sample_interval_s=sample_interval_s,
@@ -124,11 +133,14 @@ class RewApiClient:
             raise ValueError("REW API client may connect only to localhost")
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError("REW API port must be an integer in range 1024..65535")
-        if (isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float))
-                or not math.isfinite(timeout_s) or timeout_s <= 0):
+        try:
+            timeout = finite_real_float(timeout_s, "timeout_s")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("timeout_s must be finite and positive") from exc
+        if timeout <= 0:
             raise ValueError("timeout_s must be finite and positive")
         self.base_url = f"http://{host}:{port}"
-        self.timeout_s = float(timeout_s)
+        self.timeout_s = timeout
 
     def _get_json(self, path: str) -> object:
         request_url = f"{self.base_url}{path}"
