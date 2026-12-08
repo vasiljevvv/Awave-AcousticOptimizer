@@ -264,9 +264,18 @@ def assess_delay_reliability(
                 *band_sensitivity.band_edges_hz,
             )
             band_numeric = tuple(float(value) for value in band_values)
+            band_optima = band_numeric[:4]
+            measured_band_spread = max(band_optima) - min(band_optima)
             band_valid = (
                 all(math.isfinite(value) for value in band_numeric)
+                and all(np.any(np.isclose(
+                    delays, optimum, atol=1e-9, rtol=0.0
+                )) for optimum in band_optima)
                 and band_numeric[4] >= 0.0
+                and math.isclose(
+                    band_numeric[4], measured_band_spread,
+                    rel_tol=1e-7, abs_tol=1e-9,
+                )
                 and band_numeric[5] > 0.0
                 and band_numeric[6] > band_numeric[5]
             )
