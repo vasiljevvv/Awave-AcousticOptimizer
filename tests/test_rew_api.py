@@ -143,3 +143,64 @@ def test_impulse_response_rejects_non_finite_total_time_span():
             sample_rate_hz=1e-308,
             amplitude=np.ones(8),
         )
+
+
+
+@pytest.mark.parametrize("field,invalid", [
+    ("startFreq", True),
+    ("startFreq", "100"),
+    ("startFreq", 100.0 + 0j),
+    ("ppo", False),
+    ("ppo", "2"),
+    ("ppo", 2.0 + 0j),
+])
+def test_rew_frequency_api_rejects_non_real_numeric_metadata(field, invalid):
+    payload = api_payload()
+    payload[field] = invalid
+    with pytest.raises(ValueError):
+        frequency_response_from_api(payload)
+
+
+@pytest.mark.parametrize("field,invalid", [
+    ("startTime", True),
+    ("startTime", "0"),
+    ("timeStep", False),
+    ("timeStep", "0.00002"),
+    ("sampleRate", True),
+    ("sampleRate", "48000"),
+])
+def test_rew_impulse_api_rejects_non_real_numeric_metadata(field, invalid):
+    samples = np.asarray([0.0, 0.5, 1.0], dtype=">f4")
+    payload = {
+        "startTime": 0.0,
+        "timeStep": 1.0 / 48000.0,
+        "sampleRate": 48000.0,
+        "response": base64.b64encode(samples.tobytes()).decode("ascii"),
+    }
+    payload[field] = invalid
+    with pytest.raises(ValueError, match="finite real"):
+        impulse_response_from_api(payload)
+
+
+def test_rew_impulse_api_rejects_non_string_timing_reference():
+    samples = np.asarray([0.0, 0.5, 1.0], dtype=">f4")
+    payload = {
+        "startTime": 0.0,
+        "timeStep": 1.0 / 48000.0,
+        "sampleRate": 48000.0,
+        "timingRef": 123,
+        "response": base64.b64encode(samples.tobytes()).decode("ascii"),
+    }
+    with pytest.raises(ValueError, match="timing reference metadata"):
+        impulse_response_from_api(payload)
+
+
+@pytest.mark.parametrize("timeout", [True, "2.5", 2.5 + 0j])
+def test_rew_api_client_rejects_non_real_timeout(timeout):
+    with pytest.raises(ValueError, match="timeout_s"):
+        RewApiClient(timeout_s=timeout)
+
+
+def test_rew_api_client_rejects_non_string_host():
+    with pytest.raises(ValueError, match="localhost"):
+        RewApiClient(host=["localhost"])
