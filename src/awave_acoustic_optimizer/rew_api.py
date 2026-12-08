@@ -1,0 +1,176 @@
+"""Read-only adapter for importing measurements from a running REW instance.
+
+REW loads its native .mdat files itself. This adapter reads the resulting
+measurement list and raw (unsmoothed) frequency-response arrays over REW's
+localhost HTTP API; it never invokes measurement, processing, or write commands.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import math
+from dataclasses import dataclass
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import urlopen
+
+import numpy as np
+
+from .models import FrequencyResponse
+
+
+@dataclass(frozen=True)
+class RewMeasurementSummary:
+    uuid: str
+    title: str
+    sample_rate_hz: float | None
+    rew_version: str | None = None
+
+
+def _decode_float32_array(encoded: str, *, label: str) -> np.ndarray:
+    if not isinstance(encoded, str) or not encoded:
+        raise ValueError(f"REW API response is missing {label} float data")
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise ValueError(f"REW API returned invalid Base64 for {label}") from exc
+    if len(raw) % 4:
+        raise ValueError(f"REW API {label} byte count is not divisible by four")
+    values = np.frombuffer(raw, dtype=">f4").astype(np.float64)
+    if len(values) < 3 or not np.all(np.isfinite(values)):
+        raise ValueError(f"REW API {label} must contain at least three finite float samples")
+    return values
+
+
+def frequency_response_from_api(payload: dict, *, source_name: str = "REW API") -> FrequencyResponse:
+    """Decode one REW FrequencyResponse object without resampling or smoothing."""
+    if not isinstance(payload, dict):
+        raise TypeError("REW frequency response payload must be an object")
+    smoothing = payload.get("smoothing")
+    if not isinstance(smoothing, str) or smoothing.strip().casefold() not in {
+        "none", "no smoothing", "off"
+    }:
+        raise ValueError(
+            f"REW response is not explicitly unsmoothed (reported smoothing: {smoothing!r}); "
+            "disable smoothing in REW and retry"
+        )
+    magnitude_data = payload.get("magnitude", payload.get("magnitudes"))
+    phase_data = payload.get("phase", payload.get("phases"))
+    magnitude = _decode_float32_array(magnitude_data, label="magnitude")
+    phase = _decode_float32_array(phase_data, label="phase")
+    if magnitude.shape != phase.shape:
+        raise ValueError("REW magnitude and phase arrays have different lengths")
+
+    try:
+        start_hz = float(payload["startFreq"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("REW frequency response has no valid startFreq") from exc
+    if not math.isfinite(start_hz) or start_hz <= 0:
+        raise ValueError("REW startFreq must be finite and positive")
+
+    ppo = payload.get("ppo")
+    if ppo is not None:
+        ppo_value = float(ppo)
+        if not math.isfinite(ppo_value) or ppo_value <= 0:
+            raise ValueError("REW ppo must be finite and positive")
+        frequency = start_hz * np.power(2.0, np.arange(len(magnitude)) / ppo_value)
+    else:
+        try:
+            step_hz = float(payload["freqStep"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("REW response requires ppo or freqStep") from exc
+        if not math.isfinite(step_hz) or step_hz <= 0:
+            raise ValueError("REW freqStep must be finite and positive")
+        frequency = start_hz + np.arange(len(magnitude)) * step_hz
+
+    return FrequencyResponse(
+        frequency_hz=frequency,
+        magnitude_db=magnitude,
+        phase_deg=phase,
+        source_name=f"{source_name} [smoothing=None]",
+    )
+
+
+class RewApiClient:
+    """Read-only client restricted to REW's loopback API."""
+
+    def __init__(self, *, host: str = "127.0.0.1", port: int = 4735, timeout_s: float = 2.5):
+        if host not in {"127.0.0.1", "localhost", "::1"}:
+            raise ValueError("REW API client may connect only to localhost")
+        if type(port) is not int or not 1024 <= port <= 65535:
+            raise ValueError("REW API port must be an integer in range 1024..65535")
+        if (isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float))
+                or not math.isfinite(timeout_s) or timeout_s <= 0):
+            raise ValueError("timeout_s must be finite and positive")
+        self.base_url = f"http://{host}:{port}"
+        self.timeout_s = float(timeout_s)
+
+    def _get_json(self, path: str) -> object:
+        request_url = f"{self.base_url}{path}"
+        try:
+            with urlopen(request_url, timeout=self.timeout_s) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError(
+                "Не удалось прочитать REW API на localhost:4735. "
+                "Запустите REW и включите API в Preferences → API."
+            ) from exc
+
+    def list_measurements(self) -> tuple[RewMeasurementSummary, ...]:
+        payload = self._get_json("/measurements")
+        if isinstance(payload, dict):
+            payload = payload.get("measurements", payload.get("items"))
+        if not isinstance(payload, list):
+            raise ValueError("REW API /measurements did not return a measurement list")
+        summaries = []
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            measurement_uuid = item.get("uuid")
+            if not isinstance(measurement_uuid, str) or not measurement_uuid.strip():
+                continue
+            title = item.get("title") or measurement_uuid
+            sample_rate = item.get("sampleRate")
+            try:
+                sample_rate_hz = None if sample_rate is None else float(sample_rate)
+            except (TypeError, ValueError):
+                sample_rate_hz = None
+            if sample_rate_hz is not None and (
+                not math.isfinite(sample_rate_hz) or sample_rate_hz <= 0
+            ):
+                sample_rate_hz = None
+            summaries.append(RewMeasurementSummary(
+                uuid=measurement_uuid,
+                title=str(title),
+                sample_rate_hz=sample_rate_hz,
+                rew_version=str(item["rewVersion"]) if item.get("rewVersion") else None,
+            ))
+        return tuple(summaries)
+
+    def fetch_frequency_response(self, measurement_uuid: str) -> FrequencyResponse:
+        if not isinstance(measurement_uuid, str) or not measurement_uuid.strip():
+            raise ValueError("measurement UUID must not be empty")
+        choices = self._get_json("/measurements/frequency-response/smoothing-choices")
+        if isinstance(choices, dict):
+            choices = choices.get("choices", choices.get("smoothingChoices", []))
+        if not isinstance(choices, list):
+            raise ValueError("REW API returned an invalid smoothing-choice list")
+        no_smoothing = next(
+            (
+                str(choice.get("value", choice.get("name", ""))) if isinstance(choice, dict)
+                else str(choice)
+                for choice in choices
+                if str(choice.get("value", choice.get("name", "")) if isinstance(choice, dict)
+                       else choice).strip().casefold() in {"none", "no smoothing", "off"}
+            ),
+            None,
+        )
+        if no_smoothing is None:
+            raise ValueError("REW API does not expose a no-smoothing option")
+        query = urlencode({"smoothing": no_smoothing})
+        payload = self._get_json(
+            f"/measurements/{quote(measurement_uuid, safe='')}/frequency-response?{query}"
+        )
+        if not isinstance(payload, dict):
+            raise ValueError("REW API frequency response is not an object")
+        return frequency_response_from_api(payload, source_name=f"REW:{measurement_uuid}")
