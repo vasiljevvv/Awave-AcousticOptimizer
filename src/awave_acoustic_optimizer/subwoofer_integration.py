@@ -13,6 +13,7 @@ from .alignment import (
     delay_phase_transfer,
     apply_phase_rotation_transfer,
     coherent_energy_ratio,
+    scaled_complex_sum,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .front_joint_optimizer import _pair_score
@@ -187,7 +188,9 @@ def optimize_subwoofer_integration(
         raise ValueError("non-zero subwoofer Phase Rotation candidates require a validated transfer model")
 
     baseline_sub_state = baseline_states[SUBWOOFER_EMITTER]
-    front_sum = sum(source_responses[index] for index in SUB_FRONT_FIXED_EMITTERS)
+    front_sum = scaled_complex_sum(
+        tuple(source_responses[index] for index in SUB_FRONT_FIXED_EMITTERS)
+    )
     baseline_sub = source_responses[SUBWOOFER_EMITTER]
     baseline_pair_scores = {
         pair: _pair_score(
