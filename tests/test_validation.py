@@ -41,6 +41,9 @@ def test_valid_measurement_set_reports_common_band_and_drift():
     assert report.common_valid_bin_count == 24
     assert report.reference_drift_spread_ms == pytest.approx(0.003)
     assert report.common_timing_reference_id == "ref-A"
+    assert report.common_valid_mask is not None
+    assert np.all(report.common_valid_mask)
+    assert not report.common_valid_mask.flags.writeable
     assert not report.errors
 
 
