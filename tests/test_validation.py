@@ -149,3 +149,74 @@ def test_evidence_and_policy_reject_invalid_metadata():
 def test_measurement_valid_mask_rejects_numeric_truthiness(mask):
     with pytest.raises(TypeError, match="boolean values"):
         evidence(0, valid_mask=mask)
+
+
+from awave_acoustic_optimizer.validation import compare_measurement_sessions
+
+
+def test_sessions_with_matching_contract_are_comparable_but_not_certified_repeatable():
+    reference = {0: evidence(0), 1: evidence(1)}
+    candidate = {
+        0: evidence(0, drift=0.001),
+        1: evidence(1, drift=0.002),
+    }
+    # Measurement IDs must differ between sessions.
+    candidate = {
+        key: MeasurementEvidence(
+            emitter_index=value.emitter_index,
+            measurement_id=f"second-{key}",
+            response=value.response,
+            timing_reference_id=value.timing_reference_id,
+            sample_rate_hz=value.sample_rate_hz,
+            phase_rotation_deg=value.phase_rotation_deg,
+            reference_drift_ms=value.reference_drift_ms,
+            clipped=value.clipped,
+        ) for key, value in candidate.items()
+    }
+    report = compare_measurement_sessions(reference, candidate)
+    assert report.comparable
+    assert report.compared_emitters == (0, 1)
+    assert "session_comparability_is_not_repeatability" in {item.code for item in report.issues}
+
+
+@pytest.mark.parametrize(("kwargs", "code"), [
+    ({"timing": "ref-other"}, "session_timing_reference_mismatch"),
+    ({"sample_rate": 44100}, "session_sample_rate_mismatch"),
+    ({"rotation": 6}, "session_phase_rotation_mismatch"),
+])
+def test_sessions_reject_incompatible_acquisition_metadata(kwargs, code):
+    reference = {0: evidence(0)}
+    changed = evidence(0, **kwargs)
+    candidate = {0: MeasurementEvidence(
+        emitter_index=0, measurement_id="second-session-0", response=changed.response,
+        timing_reference_id=changed.timing_reference_id,
+        sample_rate_hz=changed.sample_rate_hz,
+        phase_rotation_deg=changed.phase_rotation_deg,
+    )}
+    report = compare_measurement_sessions(reference, candidate)
+    assert not report.comparable
+    assert code in {item.code for item in report.errors}
+
+
+def test_sessions_reject_grid_emitter_and_measurement_id_mismatches():
+    reference = {0: evidence(0), 1: evidence(1)}
+    altered_grid = np.geomspace(20.0, 20000.0, 24)
+    altered_grid[8] *= 1.01
+    candidate = {
+        0: MeasurementEvidence(0, "second-0", evidence(0, grid=altered_grid).response,
+                               "ref-A", 48000),
+        1: MeasurementEvidence(1, "measurement-1", evidence(1).response,
+                               "ref-A", 48000),
+    }
+    report = compare_measurement_sessions(reference, candidate)
+    assert not report.comparable
+    assert {item.code for item in report.errors} >= {
+        "session_frequency_grid_mismatch", "session_measurement_id_collision"
+    }
+    missing = compare_measurement_sessions(reference, {0: candidate[0]})
+    assert "session_emitter_set_mismatch" in {item.code for item in missing.errors}
+
+
+def test_session_comparison_rejects_malformed_mapping_entries():
+    with pytest.raises(ValueError, match="does not match emitter key"):
+        compare_measurement_sessions({0: evidence(1)}, {0: evidence(0)})
