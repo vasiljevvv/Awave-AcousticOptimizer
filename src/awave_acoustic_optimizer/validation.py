@@ -11,7 +11,7 @@ from typing import Mapping
 
 import numpy as np
 
-from .numeric import finite_real_float, real_float_array
+from .numeric import finite_real_float, real_float_array, require_below_nyquist
 
 from .models import FrequencyResponse
 
@@ -52,6 +52,9 @@ class MeasurementEvidence:
         if sample_rate <= 0:
             raise ValueError("sample_rate_hz must be finite and positive")
         object.__setattr__(self, "sample_rate_hz", sample_rate)
+        require_below_nyquist(
+            self.response.frequency_hz, sample_rate, "measurement FRF frequency grid"
+        )
         if (type(self.phase_rotation_deg) is not int
                 or not 0 <= self.phase_rotation_deg <= 360
                 or self.phase_rotation_deg % 6):
