@@ -64,6 +64,8 @@ class PhaseRotationValidationRun:
         by_angle = {item.angle_deg: item for item in items}
         if len(by_angle) != len(items) or tuple(sorted(by_angle)) != REQUIRED_ANGLES:
             raise ValueError("validation run must contain every 6-degree setting from 0 to 360 exactly once")
+        if tuple(item.angle_deg for item in items) != REQUIRED_ANGLES:
+            raise ValueError("measurements must be ordered by ascending angle to match the supplied REW measurement IDs")
         timing_ids = {item.timing_reference_id for item in items}
         if len(timing_ids) != 1:
             raise ValueError("all measurements in one run must share one timing reference")
