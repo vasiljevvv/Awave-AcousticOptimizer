@@ -121,3 +121,24 @@ def test_stage_junctions_resolve_both_front_sides():
     results = stage_crossover_junctions("front_joint", responses, config)
     assert len(results) == 2
     assert all(value is not None for value in results.values())
+
+
+def test_measured_junction_does_not_invent_crossing_from_underflowed_same_sign_product():
+    frequency = np.array([100.0, 200.0, 400.0, 800.0])
+    low = make_response(frequency, [1e-200, 2e-200, 3e-200, 4e-200],
+                        np.zeros(4))
+    high = make_response(frequency, np.zeros(4), np.zeros(4))
+    assert find_measured_acoustic_junction(
+        low, high, hint_frequency_hz=200.0, search_half_width_octaves=1.0
+    ) is None
+
+
+def test_measured_junction_uses_log_distance_without_frequency_window_overflow():
+    frequency = np.geomspace(100.0, 800.0, 20)
+    low = make_response(frequency, np.linspace(10.0, -10.0, 20), np.zeros(20))
+    high = make_response(frequency, np.zeros(20), np.zeros(20))
+    junction = find_measured_acoustic_junction(
+        low, high, hint_frequency_hz=200.0, search_half_width_octaves=1e6
+    )
+    assert junction is not None
+    assert junction.frequency_hz == pytest.approx(np.sqrt(100.0 * 800.0), rel=0.1)
