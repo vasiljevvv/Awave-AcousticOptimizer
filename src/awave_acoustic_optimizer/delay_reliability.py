@@ -387,12 +387,22 @@ def assess_delay_reliability(
                 level, median, p05, p95, unique = tuple(
                     float(value) for value in raw_noise_values
                 )
+                unique_count_estimate = unique * robustness.trials_per_noise_level
+                nearest_unique_count = round(unique_count_estimate)
+                unique_count_roundoff = 4.0 * math.ulp(
+                    max(1.0, abs(unique_count_estimate))
+                )
+                unique_fraction_valid = (
+                    1 <= nearest_unique_count <= robustness.trials_per_noise_level
+                    and abs(unique_count_estimate - nearest_unique_count)
+                    <= unique_count_roundoff
+                )
                 if not (
                     all(math.isfinite(v) for v in (level, median, p05, p95, unique))
                     and level >= 0.0 and level not in seen_noise_levels
                     and p05 <= median <= p95
                     and delays[0] <= p05 <= p95 <= delays[-1]
-                    and 0.0 <= unique <= 1.0
+                    and unique_fraction_valid
                 ):
                     robustness_valid = False
                     break
