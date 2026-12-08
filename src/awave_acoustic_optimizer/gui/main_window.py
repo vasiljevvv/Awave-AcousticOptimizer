@@ -50,6 +50,7 @@ from ..rear_fill_optimizer import RearFillPolicy, optimize_rear_fill
 from ..reporting import build_project_report, render_markdown_report, save_report
 from ..rew_import import load_rew_text
 from ..rew_api import RewApiClient
+from ..comparison import compare_magnitude_responses, impulse_responses_share_timing
 from ..phase_identification import RotationMeasurement, identify_phase_rotation
 from ..phase_rotation_reporting import (
     build_phase_rotation_report_payload,
@@ -462,6 +463,10 @@ class MainWindow(QMainWindow):
         self.plot_cursor_readout.setObjectName("CursorReadout")
         self.plot_cursor_readout.setWordWrap(True)
         layout.addWidget(self.plot_cursor_readout)
+        self.graph_comparison_readout = QLabel("Метрики сравнения появятся при включении сравнения АЧХ.")
+        self.graph_comparison_readout.setObjectName("CursorReadout")
+        self.graph_comparison_readout.setWordWrap(True)
+        layout.addWidget(self.graph_comparison_readout)
         self.graph_reset_button.setEnabled(False)
 
         actions = QHBoxLayout()
