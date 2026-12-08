@@ -366,3 +366,29 @@ QPushButton#GraphReset:disabled {
     background: #18212b;
     border-color: #293645;
 }
+
+
+/* Package 25: restrained comparison-mode control states. */
+QPushButton#GraphCompare {
+    color: #b9c9d9;
+    background: #1b2835;
+    border: 1px solid #40566d;
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-weight: 700;
+}
+QPushButton#GraphCompare:hover {
+    color: #ffffff;
+    background: #263b4e;
+    border-color: #5a829b;
+}
+QPushButton#GraphCompare:checked {
+    color: #07151b;
+    background: #d6a85b;
+    border-color: #f0c77d;
+}
+QPushButton#GraphCompare:disabled {
+    color: #68798d;
+    background: #1a222d;
+    border-color: #293645;
+}
