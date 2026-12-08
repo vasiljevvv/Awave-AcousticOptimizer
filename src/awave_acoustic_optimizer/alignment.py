@@ -78,6 +78,38 @@ class PairAlignmentResult:
     phase_rotation_optimized: bool = False
     optimization_method: str = "exhaustive_pair_grid"
     crossover_priority_hz: float | None = None
+    delay_score_spread: float = 0.0
+    nonlocal_delay_margin: float | None = None
+    alternative_delay_ms: float | None = None
+
+
+def _delay_ambiguity_diagnostics(
+    delays_ms: np.ndarray, best_by_delay: np.ndarray, best_delay_ms: float
+) -> tuple[float, float | None, float | None]:
+    """Quantify tested-grid flatness and the strongest nonlocal alternative.
+
+    Alternatives must be at least two minimum grid steps from the selected
+    delay, avoiding the immediate neighboring samples of the same peak.
+    These are search-grid diagnostics, not statistical confidence estimates.
+    """
+    scores = np.asarray(best_by_delay, dtype=np.float64)
+    delays = np.asarray(delays_ms, dtype=np.float64)
+    spread = float(np.max(scores) - np.min(scores))
+    if len(delays) < 3:
+        return spread, None, None
+    minimum_step = float(np.min(np.diff(delays)))
+    separation = 2.0 * minimum_step - 1e-12
+    alternatives = np.abs(delays - best_delay_ms) >= separation
+    if not np.any(alternatives):
+        return spread, None, None
+    indices = np.flatnonzero(alternatives)
+    alternative_index = int(indices[np.argmax(scores[indices])])
+    alternative_score = float(scores[alternative_index])
+    return (
+        spread,
+        max(0.0, float(np.max(scores)) - alternative_score),
+        float(delays[alternative_index]),
+    )
 
 
 def _log_frequency_weights(frequency_hz: np.ndarray) -> np.ndarray:
@@ -229,8 +261,9 @@ def optimize_pair(
     best_rotation: int | None = 0 if dsp_profile.supports_phase_rotation else None
     best_preference: tuple[float, int, int] | None = None
     evaluated = 0
+    delay_best_scores = np.full(len(delays), -np.inf, dtype=np.float64)
     polarities = (0, 180)
-    for delay_ms in delays:
+    for delay_index, delay_ms in enumerate(delays):
         delayed = b * np.exp(-2j * np.pi * f * delay_ms / 1000.0)
         for polarity_deg in polarities:
             polarity_factor = -1.0 if polarity_deg == 180 else 1.0
@@ -245,6 +278,9 @@ def optimize_pair(
                 )
                 score = min(1.0, max(0.0, score))
                 evaluated += 1
+                delay_best_scores[delay_index] = max(
+                    delay_best_scores[delay_index], score
+                )
                 rotation_preference = 0 if rotation_deg is None else rotation_deg
                 preference = (abs(float(delay_ms)), polarity_deg, rotation_preference)
                 if (score > best_score + 1e-12
@@ -257,6 +293,10 @@ def optimize_pair(
                     if rotation_deg is not None:
                         best_rotation = rotation_deg
 
+    delay_spread, delay_margin, alternative_delay = _delay_ambiguity_diagnostics(
+        delays, delay_best_scores, best_delay
+    )
+
     return PairAlignmentResult(
         delay_correction_ms=best_delay,
         polarity_deg=best_polarity,
@@ -267,4 +307,7 @@ def optimize_pair(
         phase_model_verified=bool(phase_rotation_model and phase_rotation_model.validated),
         phase_rotation_optimized=bool(phase_rotation_model),
         crossover_priority_hz=crossover_priority_hz,
+        delay_score_spread=delay_spread,
+        nonlocal_delay_margin=delay_margin,
+        alternative_delay_ms=alternative_delay,
     )
