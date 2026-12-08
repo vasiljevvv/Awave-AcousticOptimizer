@@ -208,7 +208,14 @@ def analyze_delay_robustness(
         estimates = np.empty(trials_per_level, dtype=np.float64)
         sigma_rad = sigma_radians_by_level[float(level)]
         for trial in range(trials_per_level):
-            phase_error = rng.normal(0.0, sigma_rad, size=len(f))
+            if sigma_rad >= 20.0:
+                # For a wrapped normal, all non-zero Fourier coefficients are
+                # below exp(-200) at this threshold. Uniform circular noise is
+                # therefore indistinguishable at float64 precision and avoids
+                # unreliable argument reduction of enormous Gaussian angles.
+                phase_error = rng.uniform(-np.pi, np.pi, size=len(f))
+            else:
+                phase_error = rng.normal(0.0, sigma_rad, size=len(f))
             noisy_target = b * np.exp(1j * phase_error)
             estimates[trial] = _best_delay(f, a, noisy_target, delays, **objective)
         unique_fraction = len(np.unique(estimates)) / trials_per_level
