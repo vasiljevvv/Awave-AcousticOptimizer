@@ -144,10 +144,23 @@ class MeasurementValidationReport:
     def warnings(self) -> tuple[ValidationIssue, ...]:
         return tuple(issue for issue in self.issues if issue.severity == "warning")
 
+    @property
+    def quality_status(self) -> str:
+        """blocked, qualified, or qualified_with_warnings; warnings never imply certification."""
+        if not self.valid:
+            return "blocked"
+        return "qualified_with_warnings" if self.warnings else "qualified"
+
     def require_valid(self) -> MeasurementValidationReport:
         if not self.valid:
             details = "; ".join(issue.message for issue in self.errors)
             raise ValueError(f"measurement validation failed: {details}")
+        return self
+
+    def require_warning_free(self) -> MeasurementValidationReport:
+        if not self.valid or self.warnings:
+            details = "; ".join(issue.message for issue in (*self.errors, *self.warnings))
+            raise ValueError(f"measurement quality is not warning-free: {details}")
         return self
 
 
@@ -314,10 +327,24 @@ class SessionComparisonReport:
     def errors(self) -> tuple[ValidationIssue, ...]:
         return tuple(issue for issue in self.issues if issue.severity == "error")
 
+    @property
+    def quality_status(self) -> str:
+        if not self.comparable:
+            return "blocked"
+        return "qualified_with_warnings" if any(
+            issue.severity == "warning" for issue in self.issues
+        ) else "qualified"
+
     def require_comparable(self) -> SessionComparisonReport:
         if not self.comparable:
             details = "; ".join(issue.message for issue in self.errors)
             raise ValueError(f"measurement sessions are not comparable: {details}")
+        return self
+
+    def require_warning_free(self) -> SessionComparisonReport:
+        if not self.comparable or any(issue.severity == "warning" for issue in self.issues):
+            details = "; ".join(issue.message for issue in self.issues)
+            raise ValueError(f"session quality is not warning-free: {details}")
         return self
 
 
