@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .models import DSPProfile, FrequencyResponse, GENERIC_DSP_PROFILE
-from .numeric import complex_float_array, finite_real_float, real_float_array
+from .numeric import complex_float_array, finite_real_float, real_float_array, scale_complex_arrays
 
 
 _PHASE_ROTATION_VALIDATION_ISSUER = object()
@@ -629,37 +629,11 @@ def scaled_complex_sum(
     Scaling prevents intermediate overflow when the final sum is representable.
     An all-zero input set is a valid all-zero pressure sum.
     """
-    try:
-        items = tuple(
-            complex_float_array(item, "coherent response") for item in responses
-        )
-    except (TypeError, ValueError) as exc:
-        raise ValueError("coherent responses must be numeric real/complex arrays") from exc
-    if not items:
-        raise ValueError("at least one complex response is required")
-    shape = items[0].shape
-    if len(shape) != 1 or any(item.shape != shape for item in items):
-        raise ValueError("all complex responses must be one-dimensional and share a grid")
-    if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
-           for item in items):
-        raise ValueError("complex responses must contain only finite values")
-    # Scale by the largest Cartesian component, not complex magnitude:
-    # hypot(real, imag) can overflow even when both finite components are
-    # representable. Component scaling also permits exact cancellation of
-    # very large complex pressures before restoring the final scale.
-    scale = max(
-        float(max(np.max(np.abs(item.real)), np.max(np.abs(item.imag))))
-        for item in items
+    scale, normalized_items = scale_complex_arrays(
+        responses, "coherent response"
     )
     if scale == 0.0:
-        return np.zeros(shape, dtype=np.complex128)
-    normalized_items = tuple(item / scale for item in items)
-    if any(
-        np.any((item.real != 0.0) & (normalized.real == 0.0))
-        or np.any((item.imag != 0.0) & (normalized.imag == 0.0))
-        for item, normalized in zip(items, normalized_items)
-    ):
-        raise ValueError("coherent input is lost during float64 normalization")
+        return np.zeros(normalized_items[0].shape, dtype=np.complex128)
     normalized = np.sum(np.stack(normalized_items), axis=0)
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         total = normalized * scale
@@ -683,30 +657,21 @@ def coherent_energy_ratio(
     complex pressure and incoherent magnitude bounds.
     """
     try:
-        items = tuple(
-            complex_float_array(item, "coherent response") for item in responses
-        )
         w = real_float_array(weights, "energy weights")
+        scale, normalized = scale_complex_arrays(responses, "coherent response")
     except (TypeError, ValueError) as exc:
         raise ValueError(
             "coherent responses must be numeric real/complex arrays and "
             "energy weights must be real numeric arrays"
         ) from exc
-    if not items:
-        raise ValueError("at least one complex response is required")
     if (w.ndim != 1 or len(w) < 1 or not np.all(np.isfinite(w))
             or np.any(w < 0.0) or not np.any(w > 0.0)):
         raise ValueError("energy weights must be finite, non-negative and non-zero")
     w = w / float(np.max(w))
-    if any(item.ndim != 1 or item.shape != w.shape for item in items):
+    if any(item.shape != w.shape for item in normalized):
         raise ValueError("all complex responses must match the energy weight grid")
-    if any(not np.all(np.isfinite(item.real)) or not np.all(np.isfinite(item.imag))
-           for item in items):
-        raise ValueError("complex responses must contain only finite values")
-    scale = max(float(np.max(np.abs(item))) for item in items)
-    if not math.isfinite(scale) or scale <= 0.0:
+    if scale <= 0.0:
         raise ValueError("complex responses have no usable energy")
-    normalized = tuple(item / scale for item in items)
     coherent = np.sum(np.stack(normalized), axis=0)
     magnitude_bound = np.sum(np.stack([np.abs(item) for item in normalized]), axis=0)
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
@@ -854,7 +819,7 @@ def optimize_pair(
     # The score is homogeneous in a common positive amplitude scale.
     # Normalize both FRFs before squaring so valid finite REW levels near
     # float64 limits cannot overflow the energy sums (or underflow them).
-    amplitude_scale = float(max(np.max(np.abs(a)), np.max(np.abs(b))))
+    amplitude_scale, (a, b) = scale_complex_arrays((a, b), "pair responses")
     if not math.isfinite(amplitude_scale) or amplitude_scale <= 0.0:
         raise ValueError("pair overlap has no numerically usable amplitude")
     a = a / amplitude_scale
