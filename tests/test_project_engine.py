@@ -1,0 +1,231 @@
+import json
+
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.models import (
+    A10DAcousticCrossoverSet,
+    A10DEmitterState,
+    EmitterAcousticCrossover,
+    FrequencyResponse,
+)
+from awave_acoustic_optimizer.project_engine import (
+    ProjectEngine,
+    ProjectSnapshot,
+    StageAcceptance,
+    PROJECT_SCHEMA_VERSION,
+)
+from awave_acoustic_optimizer.validation import MeasurementEvidence, ValidationPolicy
+
+
+def make_crossovers():
+    return A10DAcousticCrossoverSet(tuple(
+        EmitterAcousticCrossover(index, None, None) for index in range(7)
+    ))
+
+
+def make_states():
+    return tuple(A10DEmitterState(0.0, 0, 0) for _ in range(7))
+
+
+def make_measurement(index, *, measurement_id=None, clipped=False):
+    f = np.geomspace(30.0, 20000.0, 20)
+    response = FrequencyResponse(f, np.zeros(len(f)), np.zeros(len(f)),
+                                 source_name=f"emitter-{index}.txt")
+    return MeasurementEvidence(
+        emitter_index=index,
+        measurement_id=measurement_id or f"measurement-{index}",
+        response=response,
+        timing_reference_id="independent-project-ref",
+        sample_rate_hz=48000,
+        phase_rotation_deg=0,
+        reference_drift_ms=0.0,
+        clipped=clipped,
+    )
+
+
+def make_engine():
+    return ProjectEngine.create(
+        "UNI-S SQ",
+        make_states(),
+        make_crossovers(),
+        baseline_user_confirmed=True,
+    )
+
+
+def attach_cdt(engine, *, ids=None):
+    ids = ids or {0: "cdt-left", 1: "cdt-right"}
+    return engine.attach_measurements(
+        "cdt_pair",
+        {index: make_measurement(index, measurement_id=ids[index]) for index in (0, 1)},
+        validation_policy=ValidationPolicy(maximum_reference_drift_ms=0.01),
+    )
+
+
+def test_project_creation_requires_explicit_baseline_confirmation():
+    with pytest.raises(ValueError, match="explicitly confirmed"):
+        ProjectEngine.create("test", make_states(), make_crossovers(),
+                             baseline_user_confirmed=False)
+    engine = make_engine()
+    assert engine.snapshot.project_name == "UNI-S SQ"
+    assert engine.snapshot.dsp_profile_id == "awave_a10d"
+    assert len(engine.snapshot.current_states) == 7
+    assert engine.snapshot.progress.completed_stage_ids == frozenset()
+
+
+def test_stage_cannot_be_accepted_without_measurements_or_confirmation():
+    engine = make_engine()
+    with pytest.raises(ValueError, match="no validated REW measurement set"):
+        engine.accept_stage(
+            "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+            user_confirmed=True, result_summary="test",
+        )
+    attach_cdt(engine)
+    with pytest.raises(ValueError, match="explicit user confirmation"):
+        engine.accept_stage(
+            "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+            user_confirmed=False, result_summary="test",
+        )
+
+
+def test_stage_acceptance_updates_only_adjustable_emitter_and_history():
+    engine = make_engine()
+    attach_cdt(engine)
+    before = engine.snapshot.current_states
+    after = engine.accept_stage(
+        "cdt_pair",
+        {0: A10DEmitterState(1.25, 180, 0)},
+        user_confirmed=True,
+        result_summary="Pair score improved from 0.62 to 0.91.",
+    )
+    assert after.current_states[0] == A10DEmitterState(1.25, 180, 0)
+    assert after.current_states[1] == before[1]
+    assert len(after.stage_records) == 1
+    assert after.stage_records[0].before_states == before
+    assert after.stage_records[0].after_states == after.current_states
+    assert after.progress.completed_stage_ids == frozenset({"cdt_pair"})
+
+
+def test_workflow_blocks_skipping_and_accepts_stages_in_dependency_order():
+    engine = make_engine()
+    with pytest.raises(ValueError, match="blocked"):
+        engine.attach_measurements(
+            "front_joint", {index: make_measurement(index) for index in (0, 1, 2, 3)}
+        )
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        user_confirmed=True, result_summary="CDT pair accepted.",
+    )
+    engine.attach_measurements("r6_pair", {2: make_measurement(2), 3: make_measurement(3)})
+    engine.accept_stage(
+        "r6_pair", {3: A10DEmitterState(2.0, 180, 0)},
+        user_confirmed=True, result_summary="R6 pair accepted.",
+    )
+    assert engine.snapshot.progress.can_start("front_joint")
+    assert engine.snapshot.current_states[0].delay_ms == 1.0
+    assert engine.snapshot.current_states[3].delay_ms == 2.0
+
+
+def test_measurement_attachment_is_validated_and_replaceable_before_acceptance():
+    engine = make_engine()
+    with pytest.raises(ValueError, match="measurement validation failed"):
+        engine.attach_measurements("cdt_pair", {0: make_measurement(0, clipped=True),
+                                                1: make_measurement(1)})
+    attach_cdt(engine)
+    report = attach_cdt(engine, ids={0: "cdt-left-repeat", 1: "cdt-right-repeat"})
+    assert report.valid
+    stored = engine.snapshot.measurement_sets[0]
+    assert tuple(item.measurement_id for item in stored.measurements) == (
+        "cdt-left-repeat", "cdt-right-repeat"
+    )
+
+
+def test_acceptance_rejects_wrong_adjustable_set_and_duplicate_stage():
+    engine = make_engine()
+    attach_cdt(engine)
+    with pytest.raises(ValueError, match="adjustable emitters"):
+        engine.accept_stage(
+            "cdt_pair", {1: A10DEmitterState(1.0, 0, 0)},
+            user_confirmed=True, result_summary="invalid",
+        )
+    engine.accept_stage(
+        "cdt_pair", {0: make_states()[0]},
+        user_confirmed=True, result_summary="accepted",
+    )
+    with pytest.raises(ValueError, match="already been accepted"):
+        engine.accept_stage(
+            "cdt_pair", {0: make_states()[0]},
+            user_confirmed=True, result_summary="duplicate",
+        )
+
+
+def test_json_round_trip_preserves_measurements_states_and_progress():
+    engine = make_engine()
+    attach_cdt(engine)
+    engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.5, 180, 0)},
+        user_confirmed=True, result_summary="Accepted after listening confirmation.",
+    )
+    engine.attach_measurements("r6_pair", {2: make_measurement(2), 3: make_measurement(3)})
+    payload = engine.to_json()
+    restored = ProjectEngine.from_json(payload)
+    assert restored.snapshot == engine.snapshot
+    assert restored.snapshot.current_states[0] == A10DEmitterState(1.5, 180, 0)
+    assert restored.snapshot.progress == engine.snapshot.progress
+    assert restored.snapshot.measurement_sets[-1].stage_id == "r6_pair"
+
+
+def test_project_save_and_load_uses_atomic_file_replacement(tmp_path):
+    engine = make_engine()
+    attach_cdt(engine)
+    destination = tmp_path / "projects" / "test.awaveopt"
+    saved = engine.save(destination)
+    assert saved.exists()
+    assert not (destination.parent / (destination.name + ".tmp")).exists()
+    restored = ProjectEngine.load(destination)
+    assert restored.snapshot.project_name == engine.snapshot.project_name
+    assert restored.snapshot.measurement_sets == engine.snapshot.measurement_sets
+
+
+def test_schema_version_and_corrupt_json_are_rejected():
+    engine = make_engine()
+    data = json.loads(engine.to_json())
+    data["schema_version"] = PROJECT_SCHEMA_VERSION + 1
+    with pytest.raises(ValueError, match="schema version"):
+        ProjectEngine.from_json(json.dumps(data))
+    with pytest.raises(ValueError, match="valid JSON"):
+        ProjectEngine.from_json("{broken")
+
+
+def test_project_rejects_nonzero_initial_rotation_and_tampered_fixed_state():
+    states = list(make_states())
+    states[0] = A10DEmitterState(0.0, 0, 6)
+    with pytest.raises(ValueError, match="initial project baseline"):
+        ProjectEngine.create("invalid", states, make_crossovers(), baseline_user_confirmed=True)
+
+    engine = make_engine()
+    attach_cdt(engine)
+    accepted = engine.accept_stage(
+        "cdt_pair", {0: A10DEmitterState(1.0, 0, 0)},
+        user_confirmed=True, result_summary="accepted",
+    )
+    record = accepted.stage_records[0]
+    tampered_after = list(record.after_states)
+    tampered_after[1] = A10DEmitterState(2.0, 0, 0)
+    tampered_record = StageAcceptance(
+        record.stage_id, record.before_states, tuple(tampered_after),
+        record.measurement_ids, record.result_summary,
+    )
+    with pytest.raises(ValueError, match="changed non-adjustable emitter"):
+        ProjectSnapshot(
+            project_id=accepted.project_id,
+            project_name=accepted.project_name,
+            dsp_profile_id=accepted.dsp_profile_id,
+            initial_states=accepted.initial_states,
+            current_states=tuple(tampered_after),
+            crossovers=accepted.crossovers,
+            progress=accepted.progress,
+            measurement_sets=accepted.measurement_sets,
+            stage_records=(tampered_record,),
+        )
