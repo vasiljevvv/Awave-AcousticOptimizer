@@ -28,6 +28,11 @@ def test_main_window_constructs_all_pages_and_controls_offscreen():
         assert window.stage_progress.maximum() == 6
         assert not window.rotation_export_json_button.isEnabled()
         assert not window.rotation_export_markdown_button.isEnabled()
+        assert not window.front_all_pass_toggle.isChecked()
+        assert not window.sub_all_pass_toggle.isChecked()
+        assert not window.rear_all_pass_toggle.isChecked()
+        assert not window.group_all_pass_frequency_candidates.isEnabled()
+        assert not window.rear_all_pass_frequency_candidates.isEnabled()
         assert window.nav_buttons[5].isEnabled()
         assert not window.nav_buttons[1].isEnabled()
     finally:

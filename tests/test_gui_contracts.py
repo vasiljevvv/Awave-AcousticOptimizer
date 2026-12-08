@@ -125,6 +125,35 @@ def test_gui_rear_fill_preserves_front_and_sub_and_does_not_invent_policy_defaul
     assert "self.rear_degradation.text()" in block
 
 
+def test_gui_group_all_pass_controls_are_independent_and_default_off():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert 'self.front_all_pass_toggle = QCheckBox("All-Pass: фронт")' in source
+    assert 'self.sub_all_pass_toggle = QCheckBox("All-Pass: саб + фронт")' in source
+    assert "self.front_all_pass_toggle.setChecked(False)" in source
+    assert "self.sub_all_pass_toggle.setChecked(False)" in source
+    block = source.split("def _run_group_optimization", 1)[1].split(
+        "def _accept_group_optimization", 1
+    )[0]
+    assert "enable_all_pass=self.front_all_pass_toggle.isChecked()" in block
+    assert "enable_all_pass=self.sub_all_pass_toggle.isChecked()" in block
+    assert "self._read_group_all_pass_candidates(stage_id)" in block
+    assert "Не подтверждено для A10D; принять результат нельзя." in block
+    assert "self.accept_group_button.setEnabled(result.recommendation_ready)" in block
+
+
+def test_gui_rear_fill_all_pass_is_independent_default_off_and_never_accepted_as_exploratory():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "self.rear_all_pass_toggle = QCheckBox(" in source
+    assert "self.rear_all_pass_toggle.setChecked(False)" in source
+    block = source.split("def _run_rear_fill_optimization", 1)[1].split(
+        "def _accept_rear_fill_optimization", 1
+    )[0]
+    assert "enable_all_pass=self.rear_all_pass_toggle.isChecked()" in block
+    assert "self._read_rear_all_pass_candidates()" in block
+    assert "Не подтверждено для A10D; принять результат нельзя." in block
+    assert "self.accept_rear_button.setEnabled(result.recommendation_ready)" in block
+
+
 def test_gui_stage_dashboard_has_progress_and_semantic_status_colors():
     source = (GUI / "main_window.py").read_text(encoding="utf-8")
     theme = (GUI / "theme.py").read_text(encoding="utf-8")

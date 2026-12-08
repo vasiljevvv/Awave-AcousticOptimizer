@@ -514,11 +514,44 @@ class MainWindow(QMainWindow):
         self.group_polarity_toggle = QCheckBox("Проверять 0° / 180°")
         self.group_polarity_toggle.setChecked(False)
         group_controls.addWidget(self.group_polarity_toggle)
+        self.front_all_pass_toggle = QCheckBox("All-Pass: фронт")
+        self.front_all_pass_toggle.setChecked(False)
+        self.front_all_pass_toggle.setToolTip("Экспериментальный резервный поиск только для совместного фронта.")
+        self.sub_all_pass_toggle = QCheckBox("All-Pass: саб + фронт")
+        self.sub_all_pass_toggle.setChecked(False)
+        self.sub_all_pass_toggle.setToolTip("Экспериментальный резервный поиск только для сабвуфера; фронт фиксирован.")
+        group_controls.addWidget(self.front_all_pass_toggle)
+        group_controls.addWidget(self.sub_all_pass_toggle)
         self.run_group_button = QPushButton("Рассчитать группу")
         self.run_group_button.setObjectName("Primary")
         self.run_group_button.clicked.connect(self._run_group_optimization)
         group_controls.addWidget(self.run_group_button)
         layout.addLayout(group_controls)
+        group_ap_controls = QHBoxLayout()
+        self.group_all_pass_order = QComboBox()
+        self.group_all_pass_order.addItem("AP 1-й порядок", 1)
+        self.group_all_pass_order.addItem("AP 2-й порядок", 2)
+        self.group_all_pass_order.setEnabled(False)
+        self.group_all_pass_frequency_candidates = QLineEdit()
+        self.group_all_pass_frequency_candidates.setPlaceholderText("Частоты AP, Hz через ;")
+        self.group_all_pass_frequency_candidates.setEnabled(False)
+        self.group_all_pass_q_candidates = QLineEdit()
+        self.group_all_pass_q_candidates.setPlaceholderText("Q для AP 2-го порядка через ;")
+        self.group_all_pass_q_candidates.setEnabled(False)
+        group_ap_controls.addWidget(self.group_all_pass_order)
+        group_ap_controls.addWidget(self.group_all_pass_frequency_candidates, 2)
+        group_ap_controls.addWidget(self.group_all_pass_q_candidates, 2)
+        layout.addLayout(group_ap_controls)
+        self.front_all_pass_toggle.toggled.connect(self._sync_group_all_pass_controls)
+        self.sub_all_pass_toggle.toggled.connect(self._sync_group_all_pass_controls)
+        group_ap_hint = QLabel(
+            "Частоты и Q задаются вручную только по значениям, проверенным на A10D. "
+            "All-Pass рассматривается после обычного Delay/Polarity и остаётся исследовательским "
+            "кандидатом: его нельзя принять как готовую настройку DSP."
+        )
+        group_ap_hint.setWordWrap(True)
+        group_ap_hint.setObjectName("Hint")
+        layout.addWidget(group_ap_hint)
         self.group_result_view = QTextBrowser()
         self.group_result_view.setMinimumHeight(130)
         self.group_result_view.setMarkdown(
@@ -564,6 +597,35 @@ class MainWindow(QMainWindow):
             rear_grid.addWidget(control, 1, column)
             control.setMinimumWidth(120)
         layout.addLayout(rear_grid)
+        rear_ap_controls = QHBoxLayout()
+        self.rear_all_pass_toggle = QCheckBox("All-Pass — экспериментальный последний резерв")
+        self.rear_all_pass_toggle.setChecked(False)
+        self.rear_all_pass_order = QComboBox()
+        self.rear_all_pass_order.addItem("1-й порядок", 1)
+        self.rear_all_pass_order.addItem("2-й порядок", 2)
+        self.rear_all_pass_frequency_candidates = QLineEdit()
+        self.rear_all_pass_frequency_candidates.setPlaceholderText("Частоты AP, Hz через ;")
+        self.rear_all_pass_q_candidates = QLineEdit()
+        self.rear_all_pass_q_candidates.setPlaceholderText("Q для AP 2-го порядка через ;")
+        self.rear_all_pass_order.setEnabled(False)
+        self.rear_all_pass_frequency_candidates.setEnabled(False)
+        self.rear_all_pass_q_candidates.setEnabled(False)
+        self.rear_all_pass_toggle.toggled.connect(self.rear_all_pass_order.setEnabled)
+        self.rear_all_pass_toggle.toggled.connect(self.rear_all_pass_frequency_candidates.setEnabled)
+        self.rear_all_pass_toggle.toggled.connect(self.rear_all_pass_q_candidates.setEnabled)
+        rear_ap_controls.addWidget(self.rear_all_pass_toggle)
+        rear_ap_controls.addWidget(self.rear_all_pass_order)
+        rear_ap_controls.addWidget(self.rear_all_pass_frequency_candidates, 2)
+        rear_ap_controls.addWidget(self.rear_all_pass_q_candidates, 2)
+        layout.addLayout(rear_ap_controls)
+        rear_ap_hint = QLabel(
+            "AP-кандидат проверяется только на тыловых каналах 5/6 при сохранении фронта и сабвуфера. "
+            "Параметры должны быть предварительно проверены на A10D. Результат не является "
+            "подтверждённой аппаратной рекомендацией и не может быть принят."
+        )
+        rear_ap_hint.setWordWrap(True)
+        rear_ap_hint.setObjectName("Hint")
+        layout.addWidget(rear_ap_hint)
         self.run_rear_button = QPushButton("Рассчитать Rear Fill")
         self.run_rear_button.setObjectName("Primary")
         self.run_rear_button.clicked.connect(self._run_rear_fill_optimization)
@@ -579,6 +641,66 @@ class MainWindow(QMainWindow):
         self.accept_rear_button.clicked.connect(self._accept_rear_fill_optimization)
         layout.addWidget(self.accept_rear_button)
         return page
+
+    def _sync_group_all_pass_controls(self, *_args) -> None:
+        enabled = self.front_all_pass_toggle.isChecked() or self.sub_all_pass_toggle.isChecked()
+        self.group_all_pass_order.setEnabled(enabled)
+        self.group_all_pass_frequency_candidates.setEnabled(enabled)
+        self.group_all_pass_q_candidates.setEnabled(enabled)
+
+    @staticmethod
+    def _parse_all_pass_candidates(
+        enabled: bool,
+        order_control: QComboBox,
+        frequency_control: QLineEdit,
+        q_control: QLineEdit,
+        label: str,
+    ) -> tuple[A10DAllPassSetting, ...]:
+        """Parse explicit user-supplied AP candidates without assuming A10D limits."""
+        if not enabled:
+            return ()
+
+        def parse_values(value: str, field: str) -> tuple[float, ...]:
+            try:
+                values = tuple(float(part.strip().replace(",", ".")) for part in value.split(";"))
+            except ValueError as exc:
+                raise ValueError(f"{label}: {field}: разделяйте значения точкой с запятой.") from exc
+            if not values or any(not np.isfinite(item) or item <= 0 for item in values):
+                raise ValueError(f"{label}: {field}: нужны конечные положительные значения.")
+            if len(set(values)) != len(values):
+                raise ValueError(f"{label}: {field}: значения должны быть уникальными.")
+            return values
+
+        frequencies = parse_values(frequency_control.text(), "частоты")
+        order = int(order_control.currentData())
+        q_values = parse_values(q_control.text(), "Q") if order == 2 else (None,)
+        candidates = tuple(
+            A10DAllPassSetting(order, frequency, q, invert)
+            for frequency in frequencies for q in q_values for invert in (False, True)
+        )
+        if len(candidates) > 500:
+            raise ValueError(f"{label}: максимум 500 All-Pass кандидатов.")
+        return candidates
+
+    def _read_group_all_pass_candidates(self, stage_id: str) -> tuple[A10DAllPassSetting, ...]:
+        toggle = {
+            "front_joint": self.front_all_pass_toggle,
+            "sub_front": self.sub_all_pass_toggle,
+        }.get(stage_id)
+        if toggle is None:
+            raise ValueError(f"Unsupported group stage for All-Pass: {stage_id}")
+        return self._parse_all_pass_candidates(
+            toggle.isChecked(), self.group_all_pass_order,
+            self.group_all_pass_frequency_candidates, self.group_all_pass_q_candidates,
+            "Групповой All-Pass",
+        )
+
+    def _read_rear_all_pass_candidates(self) -> tuple[A10DAllPassSetting, ...]:
+        return self._parse_all_pass_candidates(
+            self.rear_all_pass_toggle.isChecked(), self.rear_all_pass_order,
+            self.rear_all_pass_frequency_candidates, self.rear_all_pass_q_candidates,
+            "Rear Fill All-Pass",
+        )
 
     def _build_phase_rotation_page(self) -> QWidget:
         page = QWidget()
@@ -1436,6 +1558,8 @@ class MainWindow(QMainWindow):
                     candidate_states=candidates,
                     crossovers=snapshot.crossovers,
                     validation_policy=measurement_sets[stage_id].validation_policy,
+                    enable_all_pass=self.front_all_pass_toggle.isChecked(),
+                    all_pass_candidates=self._read_group_all_pass_candidates(stage_id),
                 )
                 adjustable = (0, 2, 3)
                 baseline_score = result.baseline_group_score
@@ -1451,6 +1575,8 @@ class MainWindow(QMainWindow):
                     candidate_states=candidates,
                     crossovers=snapshot.crossovers,
                     validation_policy=measurement_sets[stage_id].validation_policy,
+                    enable_all_pass=self.sub_all_pass_toggle.isChecked(),
+                    all_pass_candidates=self._read_group_all_pass_candidates(stage_id),
                 )
                 adjustable = (6,)
                 baseline_score = result.baseline_integration_score
@@ -1474,11 +1600,18 @@ class MainWindow(QMainWindow):
                 f"- {EMITTER_NAMES[index]}: Delay {before.delay_ms:.3f} → {after.delay_ms:.3f} ms; "
                 f"Polarity {before.polarity_deg}° → {after.polarity_deg}°"
             )
+        exploratory_ap = (
+            f"\n- Экспериментальный All-Pass: **излучатель {result.exploratory_all_pass_emitter_index}, "
+            f"{result.exploratory_all_pass_setting}**; оценка **{result.exploratory_all_pass_score:.4f}**. "
+            "Не подтверждено для A10D; принять результат нельзя."
+            if result.exploratory_all_pass_setting is not None else ""
+        )
         self.group_result_view.setMarkdown(
             f"### {'Кандидат найден' if result.recommendation_ready else 'Изменение не рекомендовано'}\n\n"
             f"- Оценка до / после: **{baseline_score:.4f} / {proposed_score:.4f}**\n"
             f"- Изменение: **{improvement:+.4f}**\n"
             + "\n".join(changes)
+            + exploratory_ap
             + f"\n\n{result.explanation}\n\nPhase Rotation не оптимизировался. "
               "DSP не изменён; настройки необходимо внести вручную."
         )
@@ -1576,6 +1709,8 @@ class MainWindow(QMainWindow):
                 policy=policy,
                 validation_policy=measurement_sets[stage_id].validation_policy,
                 maximum_candidate_combinations=100_000,
+                enable_all_pass=self.rear_all_pass_toggle.isChecked(),
+                all_pass_candidates=self._read_rear_all_pass_candidates(),
             )
         except (TypeError, ValueError, OverflowError) as exc:
             self.latest_rear_decision = None
@@ -1596,7 +1731,13 @@ class MainWindow(QMainWindow):
             f"{after.rear_pair_score:.4f}**\n"
             f"- Проверено комбинаций: **{result.evaluated_combinations}**\n\n"
             f"{result.explanation}\n\n"
-            "Передняя группа и сабвуфер не изменялись. Phase Rotation не оптимизировался. "
+            + (
+                f"**Экспериментальный All-Pass:** излучатель {result.exploratory_all_pass_emitter_index}, "
+                f"{result.exploratory_all_pass_setting}; оценка {result.exploratory_all_pass_score:.4f}. "
+                "Не подтверждено для A10D; принять результат нельзя.\n\n"
+                if result.exploratory_all_pass_setting is not None else ""
+            )
+            + "Передняя группа и сабвуфер не изменялись. Phase Rotation не оптимизировался. "
             "DSP не изменён; настройки необходимо внести вручную."
         )
         self.accept_rear_button.setEnabled(result.recommendation_ready)
