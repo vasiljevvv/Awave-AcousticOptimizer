@@ -1,0 +1,165 @@
+"""Explainable, fail-closed synthesis of Delay recommendation diagnostics."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+
+from .alignment import PairAlignmentResult
+from .delay_robustness import DelayRobustnessResult
+from .delay_sensitivity import DelayBandSensitivity
+
+
+ReliabilityStatus = Literal["supported", "caution", "insufficient_evidence"]
+
+
+@dataclass(frozen=True)
+class DelayReliabilityPolicy:
+    """Explicit tolerances; time tolerances scale from measured bandwidth/grid.
+
+    No combined confidence score is calculated. The defaults compare band
+    disagreement and noise spread with the first-null delay-resolution scale,
+    and grid refinement with half the coarsest candidate interval.
+    """
+
+    max_band_spread_resolution_factor: float = 1.0
+    max_noise_interval_resolution_factor: float = 1.0
+    max_grid_refinement_step_factor: float = 0.5
+    minimum_nonlocal_margin_fraction: float = 0.05
+
+    def __post_init__(self) -> None:
+        values = (
+            self.max_band_spread_resolution_factor,
+            self.max_noise_interval_resolution_factor,
+            self.max_grid_refinement_step_factor,
+            self.minimum_nonlocal_margin_fraction,
+        )
+        if any(isinstance(v, bool) or not isinstance(v, (int, float))
+               or not math.isfinite(v) or v < 0.0 for v in values):
+            raise ValueError("policy thresholds must be finite non-negative numbers")
+        if self.minimum_nonlocal_margin_fraction > 1.0:
+            raise ValueError("minimum_nonlocal_margin_fraction cannot exceed 1")
+
+
+@dataclass(frozen=True)
+class DelayReliabilityAssessment:
+    """Evidence and conservative disposition for one Delay candidate."""
+
+    status: ReliabilityStatus
+    candidate_delay_ms: float
+    reasons: tuple[str, ...]
+    delay_resolution_ms: float | None
+    nonlocal_margin_fraction: float | None
+    band_spread_ms: float | None
+    worst_noise_interval_ms: float | None
+    grid_refinement_delta_ms: float | None
+    delay_alias_period_ms: float | None
+    diagnostics_complete: bool
+
+
+def assess_delay_reliability(
+    pair_result: PairAlignmentResult,
+    band_sensitivity: DelayBandSensitivity | None,
+    robustness: DelayRobustnessResult | None,
+    delay_candidates_ms: np.ndarray,
+    *,
+    policy: DelayReliabilityPolicy = DelayReliabilityPolicy(),
+) -> DelayReliabilityAssessment:
+    """Combine independent diagnostics without averaging unlike quantities.
+
+    Missing diagnostics, a flat objective, absent nonlocal alternative, or
+    inconsistent baseline optima withhold support. Caution is returned when
+    supplied evidence exceeds explicit policy tolerances. This is a decision
+    aid, not a probability that the delay is physically correct.
+    """
+    raw = np.asarray(delay_candidates_ms)
+    if raw.dtype.kind not in "iuf":
+        raise ValueError("delay candidates must be numeric")
+    delays = np.asarray(raw, dtype=np.float64)
+    if (delays.ndim != 1 or len(delays) < 2 or not np.all(np.isfinite(delays))
+            or np.any(np.diff(delays) <= 0.0)
+            or not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0))):
+        raise ValueError("delay candidates must be finite, increasing and include zero")
+
+    resolution = float(pair_result.delay_resolution_ms)
+    if not math.isfinite(resolution) or resolution <= 0.0:
+        raise ValueError("pair result must contain a positive delay resolution")
+    step = float(np.min(np.diff(delays)))
+    candidate = float(pair_result.delay_correction_ms)
+    reasons: list[str] = []
+    blockers: list[str] = []
+    cautions: list[str] = []
+
+    spread = float(pair_result.delay_score_spread)
+    margin = pair_result.nonlocal_delay_margin
+    margin_fraction = None
+    if not math.isfinite(spread) or spread <= 1e-12:
+        blockers.append("Delay objective is flat or numerically indistinguishable across the tested grid")
+    if margin is None or pair_result.alternative_delay_ms is None:
+        blockers.append("No separated nonlocal Delay alternative is available for comparison")
+    elif spread > 0.0:
+        margin_fraction = float(margin) / spread
+        if not math.isfinite(margin_fraction) or margin_fraction < policy.minimum_nonlocal_margin_fraction:
+            blockers.append("Best Delay is not sufficiently separated from the strongest nonlocal alternative")
+
+    if band_sensitivity is None:
+        blockers.append("Frequency-band sensitivity diagnostics are missing")
+        band_spread = None
+    else:
+        band_spread = float(band_sensitivity.spread_ms)
+        if not math.isfinite(band_spread) or band_spread < 0.0:
+            blockers.append("Frequency-band sensitivity result is invalid")
+        elif band_spread > resolution * policy.max_band_spread_resolution_factor:
+            cautions.append("Low/middle/high frequency bands prefer materially different Delay values")
+        if abs(float(band_sensitivity.full_band_delay_ms) - candidate) > resolution:
+            blockers.append("Full-band sensitivity optimum disagrees with pair optimizer beyond frequency resolution")
+
+    if robustness is None:
+        blockers.append("Phase-noise and grid-refinement diagnostics are missing")
+        noise_width = None
+        refinement_delta = None
+    else:
+        if abs(float(robustness.baseline_delay_ms) - candidate) > resolution:
+            blockers.append("Robustness baseline disagrees with pair optimizer beyond frequency resolution")
+        noise_levels = robustness.noise_results
+        if not noise_levels:
+            blockers.append("Robustness result contains no phase-noise trials")
+            noise_width = None
+        else:
+            worst = max(noise_levels, key=lambda item: item.phase_noise_rms_deg)
+            noise_width = float(worst.percentile_95_delay_ms - worst.percentile_05_delay_ms)
+            if not math.isfinite(noise_width) or noise_width < 0.0:
+                blockers.append("Phase-noise percentile interval is invalid")
+            elif noise_width > resolution * policy.max_noise_interval_resolution_factor:
+                cautions.append("Delay distribution broadens beyond the configured resolution tolerance under phase noise")
+        refinement_delta = abs(float(robustness.grid_refinement_delta_ms))
+        if not math.isfinite(refinement_delta):
+            blockers.append("Delay-grid refinement diagnostic is invalid")
+        elif refinement_delta > step * policy.max_grid_refinement_step_factor:
+            cautions.append("Recommendation moves materially when the Delay candidate grid is refined")
+
+    if blockers:
+        status: ReliabilityStatus = "insufficient_evidence"
+        reasons.extend(blockers)
+        reasons.extend(cautions)
+    elif cautions:
+        status = "caution"
+        reasons.extend(cautions)
+    else:
+        status = "supported"
+        reasons.append("All supplied diagnostics satisfy the explicit reliability policy")
+
+    return DelayReliabilityAssessment(
+        status=status,
+        candidate_delay_ms=candidate,
+        reasons=tuple(reasons),
+        delay_resolution_ms=resolution,
+        nonlocal_margin_fraction=margin_fraction,
+        band_spread_ms=band_spread,
+        worst_noise_interval_ms=noise_width,
+        grid_refinement_delta_ms=refinement_delta,
+        delay_alias_period_ms=pair_result.delay_alias_period_ms,
+        diagnostics_complete=not blockers and band_sensitivity is not None and robustness is not None,
+    )

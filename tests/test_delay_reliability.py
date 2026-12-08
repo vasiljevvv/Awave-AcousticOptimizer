@@ -1,0 +1,94 @@
+import numpy as np
+import pytest
+
+from awave_acoustic_optimizer.alignment import PairAlignmentResult
+from awave_acoustic_optimizer.delay_reliability import (
+    DelayReliabilityPolicy, assess_delay_reliability,
+)
+from awave_acoustic_optimizer.delay_robustness import (
+    DelayNoiseLevelResult, DelayRobustnessResult,
+)
+from awave_acoustic_optimizer.delay_sensitivity import DelayBandSensitivity
+
+
+def _evidence(*, flat=False, band_spread=0.0, noise_width=0.0, refinement=0.0):
+    pair = PairAlignmentResult(
+        delay_correction_ms=0.75, polarity_deg=0, phase_rotation_deg=None,
+        score=1.0, overlap_bins=501, evaluated_candidates=20,
+        delay_score_spread=0.2 if not flat else 0.0,
+        nonlocal_delay_margin=0.1 if not flat else 0.0,
+        alternative_delay_ms=-0.5,
+        delay_resolution_ms=0.084,
+        delay_alias_period_ms=None,
+    )
+    band = DelayBandSensitivity(0.75, 0.75, 0.75 + band_spread, 0.75,
+                                band_spread, (300.0, 1500.0))
+    noise = DelayNoiseLevelResult(2.0, 0.75, 0.75-noise_width/2,
+                                  0.75+noise_width/2, 0.1)
+    robust = DelayRobustnessResult(0.75, 0.75+refinement, refinement,
+                                   100, 0, (noise,))
+    return pair, band, robust
+
+
+def _assess(evidence, **kwargs):
+    return assess_delay_reliability(*evidence, np.arange(-1.0, 2.01, 0.25), **kwargs)
+
+
+def test_consistent_and_stable_evidence_supports_delay():
+    result = _assess(_evidence())
+    assert result.status == "supported"
+    assert result.diagnostics_complete
+    assert result.candidate_delay_ms == pytest.approx(0.75)
+
+
+def test_flat_objective_withholds_recommendation():
+    result = _assess(_evidence(flat=True))
+    assert result.status == "insufficient_evidence"
+    assert any("flat" in reason for reason in result.reasons)
+
+
+def test_conflicting_frequency_bands_raise_caution():
+    result = _assess(_evidence(band_spread=0.2))
+    assert result.status == "caution"
+    assert any("frequency bands" in reason for reason in result.reasons)
+
+
+def test_wide_noise_distribution_raises_caution():
+    result = _assess(_evidence(noise_width=0.2))
+    assert result.status == "caution"
+    assert result.worst_noise_interval_ms == pytest.approx(0.2)
+
+
+def test_large_grid_refinement_change_raises_caution():
+    result = _assess(_evidence(refinement=0.2))
+    assert result.status == "caution"
+
+
+@pytest.mark.parametrize("missing", ["band", "robustness"])
+def test_missing_diagnostic_fails_closed(missing):
+    evidence = list(_evidence())
+    evidence[1 if missing == "band" else 2] = None
+    result = _assess(tuple(evidence))
+    assert result.status == "insufficient_evidence"
+    assert not result.diagnostics_complete
+
+
+def test_inconsistent_diagnostic_baseline_fails_closed():
+    pair, band, robust = _evidence()
+    robust = DelayRobustnessResult(1.5, 1.5, 0.0, 100, 0, robust.noise_results)
+    result = _assess((pair, band, robust))
+    assert result.status == "insufficient_evidence"
+
+
+def test_policy_thresholds_are_explicit_and_validated():
+    with pytest.raises(ValueError):
+        DelayReliabilityPolicy(minimum_nonlocal_margin_fraction=1.1)
+    strict = DelayReliabilityPolicy(max_band_spread_resolution_factor=0.1)
+    result = _assess(_evidence(band_spread=0.02), policy=strict)
+    assert result.status == "caution"
+
+
+def test_delay_candidate_grid_is_validated():
+    pair, band, robust = _evidence()
+    with pytest.raises(ValueError, match="include zero"):
+        assess_delay_reliability(pair, band, robust, np.array([0.1, 0.2]))
