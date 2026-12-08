@@ -67,6 +67,18 @@ def test_all_pass_models_remain_finite_at_extreme_frequency_ratios(function, arg
     assert abs(result[0]) == pytest.approx(1.0, abs=1e-12)
 
 
+def test_second_order_all_pass_matches_polynomial_on_both_sides_of_center():
+    frequency = np.array([100.0, 500.0, 1000.0, 2000.0, 10000.0])
+    center = 1000.0
+    q = 0.707
+    ratio = frequency / center
+    x = 1j * ratio
+    expected = (x * x - x / q + 1.0) / (x * x + x / q + 1.0)
+    actual = second_order_all_pass(frequency, center, q)
+    assert actual == pytest.approx(expected, abs=1e-12)
+    assert np.angle(actual[-1], deg=True) < 0.0
+
+
 def test_invalid_frequency_grid_is_rejected():
     with pytest.raises(ValueError, match="frequency grid"):
         first_order_all_pass(np.array([100.0, 90.0]), 1000.0)
