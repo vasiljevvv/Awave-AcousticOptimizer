@@ -1048,6 +1048,15 @@ def test_scaled_complex_sum_rejects_unrepresentable_final_result():
         scaled_complex_sum((large, large))
 
 
+def test_component_scaler_returns_normalized_complex_arrays_once():
+    from awave_acoustic_optimizer.numeric import scale_complex_arrays
+
+    large = np.full(3, complex(1.7e308, 1.7e308))
+    scale, (normalized,) = scale_complex_arrays((large,), "test response")
+    assert scale == 1.7e308
+    np.testing.assert_array_equal(normalized, np.full(3, 1.0 + 1.0j))
+
+
 def test_coherent_energy_ratio_handles_complex_components_whose_hypot_overflows():
     from awave_acoustic_optimizer.alignment import coherent_energy_ratio
 
