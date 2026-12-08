@@ -208,6 +208,19 @@ def test_identification_metrics_preserve_deep_relative_attenuation(attenuation_d
     assert diagnostic.best_candidate.magnitude_rmse_db == pytest.approx(abs(attenuation_db), abs=1e-6)
 
 
+
+def test_zero_to_360_comparison_preserves_deep_attenuation():
+    frequency = np.geomspace(40.0, 16000.0, 16)
+    baseline = _measurement(0, frequency, np.ones(16, dtype=complex))
+    changed = _measurement(90, frequency, first_order_all_pass(frequency, 800.0))
+    attenuated_360 = _measurement(
+        360, frequency, np.full(16, 10.0 ** (-400.0 / 20.0), dtype=complex)
+    )
+    report = identify_phase_rotation([baseline, changed, attenuated_360])
+    assert report.zero_to_360_magnitude_rms_db == pytest.approx(400.0, abs=1e-9)
+    assert any("360-degree" in warning for warning in report.warnings)
+
+
 def test_phase_identification_rejects_boolean_and_text_tolerance():
     frequency = np.geomspace(40.0, 16000.0, 8)
     measurements = [
