@@ -11,7 +11,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .alignment import PhaseRotationTransferModel, PhaseRotationValidationEvidence
+from .alignment import (
+    PhaseRotationTransferModel,
+    PhaseRotationValidationEvidence,
+    _PHASE_ROTATION_VALIDATION_ISSUER,
+    _phase_rotation_model_fingerprint,
+)
 from .phase_identification import RotationMeasurement
 from .numeric import finite_real_float
 
@@ -173,6 +178,7 @@ def validate_phase_rotation_hardware(
         frequency_bin_count=len(f),
         sample_rate_hz=first_run.sample_rate_hz,
         measurement_ids=first_run.measurement_ids + repeat_run.measurement_ids,
+        source_model_sha256=_phase_rotation_model_fingerprint(f, REQUIRED_ANGLES, first),
         max_complex_nrmse=max_complex,
         max_magnitude_delta_rms_db=max_magnitude,
         max_phase_delta_rms_deg=max_phase,
@@ -181,6 +187,7 @@ def validate_phase_rotation_hardware(
             and first_run.conditions_confirmed_by_user
             and repeat_run.conditions_confirmed_by_user
         ),
+        _issuer_token=_PHASE_ROTATION_VALIDATION_ISSUER,
     )
     return PhaseRotationTransferModel(
         frequency_hz=f,
