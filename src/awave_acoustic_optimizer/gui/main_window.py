@@ -816,8 +816,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(warning)
         instructions = QLabel(
             "Один выбранный излучатель и неподвижный микрофон. Остальные излучатели выключены. "
-            "Polarity = 0°. Не меняйте Delay, EQ, кроссоверы, громкость и timing reference. "
-            "Меняется только Phase Rotation. Все пять измерений должны иметь общую временную опору."
+            "Phase Rotation меняется только на выбранном выходе DSP. Канал 2 (правый CDT, "
+            "временная опора) не трогать: его Phase Rotation, Delay и Polarity остаются неизменными. "
+            "Polarity проверяемого излучателя = 0°. Не меняйте Delay, EQ, кроссоверы, громкость "
+            "и timing reference. Все пять измерений должны иметь общую временную опору."
         )
         instructions.setWordWrap(True)
         instructions.setObjectName("Muted")
@@ -870,8 +872,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.rotation_table)
 
         self.rotation_confirm = QCheckBox(
-            "Подтверждаю: указанные углы соответствуют фактическим настройкам DSP; "
-            "между измерениями менялась только Phase Rotation."
+            "Подтверждаю: Phase Rotation менялась только на выбранном излучателе; "
+            "канал 2 (правый CDT, опора) не изменялся."
         )
         self.rotation_confirm.toggled.connect(self._invalidate_phase_rotation_report)
         self.rotation_emitter_selector.currentIndexChanged.connect(
@@ -1278,6 +1280,14 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self, "Излучатель не выбран",
                 "Укажите один физический излучатель, на котором выполнены все пять измерений.",
+            )
+            return
+        if emitter_index == 1:
+            QMessageBox.warning(
+                self, "Опорный канал",
+                "Канал 2 (правый CDT) является неподвижной временной опорой. "
+                "Для идентификации выберите другой физический излучатель; Phase Rotation "
+                "канала 2 не изменяйте.",
             )
             return
         measurement_uuids = [
