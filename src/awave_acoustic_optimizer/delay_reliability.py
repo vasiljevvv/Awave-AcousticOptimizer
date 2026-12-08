@@ -159,7 +159,7 @@ def assess_delay_reliability(
             and math.isfinite(spread) and spread >= 0.0
             and type(overlap_bins) is int and overlap_bins >= 3
             and type(evaluated) is int and evaluated > 0
-            and polarity in (0, 180)
+            and type(polarity) is int and polarity in (0, 180)
             and type(boundary_peak) is bool
             and type(local_peak_count) is int and local_peak_count >= 0
             and (margin_value is None or (
@@ -231,14 +231,25 @@ def assess_delay_reliability(
     search_span_alias_fraction = None
     if raw_alias_period is not None:
         try:
+            if (isinstance(raw_alias_period, (bool, np.bool_))
+                    or not isinstance(raw_alias_period, (
+                        int, float, np.integer, np.floating
+                    ))):
+                raise ValueError
             alias_period = float(raw_alias_period)
             if not math.isfinite(alias_period) or alias_period <= 0.0:
                 raise ValueError
-            search_span_alias_fraction = float(delays[-1] - delays[0]) / alias_period
+            search_span = float(delays[-1] - delays[0])
+            if not math.isfinite(search_span) or search_span <= 0.0:
+                raise ValueError
+            search_span_alias_fraction = search_span / alias_period
+            if not math.isfinite(search_span_alias_fraction):
+                raise ValueError
             if search_span_alias_fraction > policy.maximum_search_span_alias_fraction:
                 blockers.append("Delay search interval spans more than the permitted fraction of the uniform-grid alias period")
         except (TypeError, ValueError, OverflowError):
             alias_period = None
+            search_span_alias_fraction = None
             blockers.append("Uniform-grid Delay alias period is invalid")
 
     margin_fraction = None
