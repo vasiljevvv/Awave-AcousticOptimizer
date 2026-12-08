@@ -11,6 +11,7 @@ import numpy as np
 from .alignment import PairAlignmentResult
 from .delay_robustness import DelayRobustnessResult
 from .delay_sensitivity import DelayBandSensitivity
+from .numeric import real_float_array
 
 
 ReliabilityStatus = Literal["supported", "caution", "insufficient_evidence"]
@@ -103,13 +104,12 @@ def assess_delay_reliability(
     supplied evidence exceeds explicit policy tolerances. This is a decision
     aid, not a probability that the delay is physically correct.
     """
-    raw = np.asarray(delay_candidates_ms)
-    if raw.dtype.kind not in "iuf":
-        raise ValueError("delay candidates must be numeric")
-    delays = np.asarray(raw, dtype=np.float64)
+    try:
+        delays = real_float_array(delay_candidates_ms, "delay candidates")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("delay candidates must contain real numeric values") from exc
     if (delays.ndim != 1 or len(delays) < 2 or not np.all(np.isfinite(delays))
-            or np.any(np.diff(delays) <= 0.0)
-            or not np.any(np.isclose(delays, 0.0, atol=1e-12, rtol=0.0))):
+            or np.any(np.diff(delays) <= 0.0) or not np.any(delays == 0.0)):
         raise ValueError("delay candidates must be finite, increasing and include zero")
 
     try:
