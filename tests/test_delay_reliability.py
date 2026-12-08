@@ -4,6 +4,7 @@ import pytest
 from awave_acoustic_optimizer.alignment import PairAlignmentResult
 from awave_acoustic_optimizer.delay_reliability import (
     DelayReliabilityPolicy, assess_delay_reliability,
+    _quantile_is_attainable_on_delay_grid,
 )
 from awave_acoustic_optimizer.delay_robustness import (
     DelayNoiseLevelResult, DelayRobustnessResult,
@@ -806,3 +807,10 @@ def test_reliability_accepts_finite_refined_midpoint_at_extreme_delay_scale():
     assert result.status == "caution"
     assert result.diagnostics_complete
     assert result.grid_refinement_delta_ms == pytest.approx(midpoint - 0.75)
+
+
+def test_quantile_attainability_handles_opposite_sign_extreme_delay_values():
+    delays = np.array([-1.0e308, 0.0, 1.0e308])
+
+    assert _quantile_is_attainable_on_delay_grid(0.0, delays, 10, 0.5)
+    assert not _quantile_is_attainable_on_delay_grid(8.0e307, delays, 10, 0.5)
