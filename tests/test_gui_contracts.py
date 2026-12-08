@@ -95,3 +95,31 @@ def test_gui_group_optimizer_keeps_rotation_zero_and_requires_explicit_confirmat
     assert "не оптимизировался" in block
     assert "DSP не изменён" in block
     assert "Групповая сетка после добавления границ" in source
+
+
+def test_gui_rear_fill_requires_explicit_user_policy_and_uses_rear_only_candidates():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    assert "from ..rear_fill_optimizer import RearFillPolicy, optimize_rear_fill" in source
+    assert "evaluation_band_hz=(" in source
+    assert "minimum_rear_to_front_level_db=" in source
+    assert "maximum_rear_to_front_level_db=" in source
+    assert "maximum_system_score_degradation=" in source
+    assert "baseline = {index: snapshot.current_states[index] for index in range(7)}" in source
+    assert "for index in (4, 5)" in source
+    assert "maximum_candidate_combinations=100_000" in source
+    assert "combinations > 100_000" in source
+    assert "user_confirmed=True" in source
+    assert 'self.engine.accept_stage(\n                "rear_fill"' in source
+
+
+def test_gui_rear_fill_preserves_front_and_sub_and_does_not_invent_policy_defaults():
+    source = (GUI / "main_window.py").read_text(encoding="utf-8")
+    block = source.split("def _run_rear_fill_optimization", 1)[1].split(
+        "def _accept_rear_fill_optimization", 1
+    )[0]
+    assert "RearFillPolicy(" in block
+    assert "phase_rotation_models=" not in block
+    assert "Phase Rotation не оптимизировался" in block
+    assert "self.rear_band_low.text()" in block
+    assert "self.rear_level_min.text()" in block
+    assert "self.rear_degradation.text()" in block
