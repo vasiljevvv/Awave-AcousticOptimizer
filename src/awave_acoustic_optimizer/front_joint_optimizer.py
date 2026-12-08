@@ -11,6 +11,7 @@ from .alignment import (
     PhaseRotationTransferModel,
     _log_frequency_weights,
     crossover_weighted_log_frequency_weights,
+    delay_phase_transfer,
 )
 from .all_pass import A10DAllPassSetting, evaluate_a10d_all_pass
 from .models import (
@@ -233,7 +234,7 @@ def optimize_front_joint(
             return adjusted_cache[key]
         baseline = baseline_states[index]
         delay_delta_ms = state.delay_ms - baseline.delay_ms
-        response = source_responses[index] * np.exp(-2j * np.pi * frequency * delay_delta_ms / 1000.0)
+        response = source_responses[index] * delay_phase_transfer(frequency, delay_delta_ms)
         if state.polarity_deg != baseline.polarity_deg:
             response = -response
         if state.phase_rotation_deg != 0:
