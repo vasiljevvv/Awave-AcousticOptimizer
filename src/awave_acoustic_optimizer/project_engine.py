@@ -176,12 +176,13 @@ class StageAcceptance:
         if evidence_fingerprints is not None and (
             not evidence_fingerprints
             or any(
-                type(index) is not int or not 0 <= index < 7
-                or not isinstance(digest, str) or len(digest) != 64
-                or any(ch not in "0123456789abcdef" for ch in digest)
-                for index, digest in evidence_fingerprints
+                not isinstance(entry, (tuple, list)) or len(entry) != 2
+                or type(entry[0]) is not int or not 0 <= entry[0] < 7
+                or not isinstance(entry[1], str) or len(entry[1]) != 64
+                or any(ch not in "0123456789abcdef" for ch in entry[1])
+                for entry in evidence_fingerprints
             )
-            or len({index for index, _ in evidence_fingerprints}) != len(evidence_fingerprints)
+            or len({entry[0] for entry in evidence_fingerprints}) != len(evidence_fingerprints)
         ):
             raise ValueError("evidence_fingerprints must contain unique physical emitters and SHA-256 digests")
         if not isinstance(self.result_summary, str) or not self.result_summary.strip():
