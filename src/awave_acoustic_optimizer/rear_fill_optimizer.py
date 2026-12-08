@@ -117,9 +117,16 @@ def _rear_fill_metrics(
                 "front and rear energy must be positive to calculate a rear/front level ratio"
             )
         normalized = tuple(values / scale for values in amplitudes)
-        energy = float(np.mean(np.sum(np.stack([
+        per_bin_energy = np.sum(np.stack([
             np.square(values) for values in normalized
-        ]), axis=0)))
+        ]), axis=0)
+        # Integrate power over log-frequency rather than averaging bins.
+        # REW grids need not be uniformly spaced; an unweighted mean would
+        # make the reported rear/front level depend on export bin density.
+        weights = _log_frequency_weights(frequency_hz)
+        normalized_weights = weights / float(np.max(weights))
+        normalized_weights /= float(np.sum(normalized_weights))
+        energy = float(np.dot(normalized_weights, per_bin_energy))
         if not math.isfinite(energy) or energy <= 0.0:
             raise ValueError("group energy is not numerically representable")
         return scale, energy
