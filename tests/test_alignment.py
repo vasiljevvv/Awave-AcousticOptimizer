@@ -284,3 +284,53 @@ def test_pair_optimizer_equal_score_tie_prefers_zero_rotation_and_polarity():
     assert result.delay_correction_ms == 0.0
     assert result.polarity_deg == 0
     assert result.phase_rotation_deg == 0
+
+def test_pair_optimizer_recovers_known_positive_delay_with_small_phase_noise():
+    rng = np.random.default_rng(20261208)
+    frequency = np.geomspace(80.0, 12000.0, 501)
+    true_correction_ms = 0.75
+    measured_target_phase = (
+        2.0 * np.pi * frequency * true_correction_ms / 1000.0
+        + rng.normal(0.0, np.deg2rad(0.35), len(frequency))
+    )
+    reference = FrequencyResponse(
+        frequency,
+        np.zeros(len(frequency)),
+        np.zeros(len(frequency)),
+    )
+    target = FrequencyResponse(
+        frequency,
+        np.zeros(len(frequency)),
+        np.rad2deg(measured_target_phase),
+    )
+    candidates = np.arange(0.0, 1.5001, 0.25)
+
+    result = optimize_pair(
+        reference,
+        target,
+        delay_candidates_ms=candidates,
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+
+    assert result.delay_correction_ms == pytest.approx(true_correction_ms)
+    assert result.polarity_deg == 0
+    assert result.score > 0.999
+
+
+def test_pair_optimizer_uses_positive_delay_to_cancel_negative_phase_slope():
+    frequency = np.geomspace(100.0, 10000.0, 401)
+    physical_delay_ms = 1.25
+    reference = response(frequency, np.zeros(len(frequency)))
+    target = response(
+        frequency,
+        -360.0 * frequency * physical_delay_ms / 1000.0,
+    )
+    result = optimize_pair(
+        reference,
+        target,
+        delay_candidates_ms=np.array([-0.25, 0.0, 0.5, 1.0, 1.25, 1.5]),
+        dsp_profile=AWAVE_A10D_PROFILE,
+    )
+    assert result.delay_correction_ms == pytest.approx(physical_delay_ms)
+    assert result.score == pytest.approx(1.0, abs=1e-10)
+
