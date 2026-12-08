@@ -4,6 +4,42 @@ import pytest
 from awave_acoustic_optimizer.delay_sensitivity import analyze_delay_band_sensitivity
 
 
+def test_band_sensitivity_tie_break_cannot_chain_below_global_maximum(monkeypatch):
+    import math
+    import awave_acoustic_optimizer.delay_sensitivity as sensitivity
+
+    frequency = np.geomspace(80.0, 16000.0, 9)
+    target_phase = math.acos(2.0 * (0.8 - 1.8e-12) - 1.0)
+    phases = {-2.0: math.acos(2.0 * 0.8 - 1.0),
+              -1.0: math.acos(2.0 * (0.8 - 0.9e-12) - 1.0), 0.0: target_phase}
+    monkeypatch.setattr(sensitivity, "delay_phase_transfer",
+        lambda f, delay: np.full(len(f), np.exp(1j * (phases[delay] - target_phase))))
+    result = sensitivity._best_delay(frequency, np.ones(9, complex),
+        np.full(9, np.exp(1j * target_phase)), np.array([-2.0, -1.0, 0.0]))
+    assert result == -1.0
+
+
+def test_band_sensitivity_keeps_global_crossover_anchor_in_each_subband(monkeypatch):
+    import awave_acoustic_optimizer.delay_sensitivity as sensitivity
+
+    frequency = np.geomspace(80.0, 16000.0, 601)
+    reference = np.ones(len(frequency), dtype=complex)
+    target = np.exp(2j * np.pi * frequency * 0.75 / 1000.0)
+    original = sensitivity.crossover_weighted_log_frequency_weights
+    calls = []
+    def recording_weights(f, anchors=(), **kwargs):
+        calls.append((float(f[0]), float(f[-1]), tuple(anchors), kwargs))
+        return original(f, anchors, **kwargs)
+    monkeypatch.setattr(sensitivity, "crossover_weighted_log_frequency_weights", recording_weights)
+    sensitivity.analyze_delay_band_sensitivity(frequency, reference, target,
+        np.arange(0.0, 1.501, 0.125), crossover_priority_hz=12000.0,
+        crossover_priority_multiplier=24.0)
+    assert len(calls) == 4
+    assert all(call[2] == (12000.0,) for call in calls)
+    assert any(call[1] < 12000.0 and call[3].get("allow_outside_support") is True
+               for call in calls)
+
+
 def test_band_sensitivity_recovers_same_delay_across_broadband_support():
     frequency = np.geomspace(80.0, 16000.0, 601)
     true_delay = 0.75
